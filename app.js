@@ -25,7 +25,8 @@ let keys = {},
   run = 0,
   limit = 3,
   notice
-const reports = new Map()
+const reports = new Map(),
+  pending = new Map()
 function toast(msg) {
   clearTimeout(notice)
   $('toast').hidden = false
@@ -39,7 +40,12 @@ async function api(path, params = {}) {
     body: JSON.stringify({
       ...params,
       access: sessionKey,
-      keys: path === 'research' ? keys : undefined,
+      keys:
+        path === 'research'
+          ? keys
+          : path === 'discover'
+            ? { tavily: keys.tavily }
+            : undefined,
     }),
   })
   const out = await r.json()
@@ -159,7 +165,8 @@ function size() {
     1e6
   ).toFixed(3)
 }
-let fixedSize = 500
+let discovery = true,
+  fixedSize = 10000
 map.on('dragend', () => {
   if (mode === 'area' && fixedSize) {
     select(centre().toBounds(fixedSize))
@@ -174,8 +181,7 @@ function preset(m) {
     paddingTopLeft: [mobile() ? 15 : 400, 125],
     paddingBottomRight: [30, 55],
   }
-  if (!map.getBounds().contains(bounds) || m > 500 || map.getZoom() < 14)
-    map.fitBounds(bounds, { ...padding, maxZoom: 18, animate: false })
+  map.fitBounds(bounds, { ...padding, maxZoom: 18, animate: false })
   select(bounds)
   area()
 }
@@ -184,6 +190,7 @@ function render(html) {
   panel.scrollTop = 0
 }
 function change(next) {
+  if (data && ['area', 'scan', 'draw'].includes(next)) data.stopped = true
   clearPreview()
   mode = next
   run++
@@ -201,33 +208,47 @@ function change(next) {
 }
 function area() {
   change('area')
-  const c = selection.getBounds().getCenter()
+
   render(
-    '<label>◉ &nbsp; United Kingdom</label><h2>Scan an area</h2><p>Drag the map to move a preset square, or use Draw area to mark two corners.</p><div class="card"><div class="row" style="margin:0"><span class="mono">Selected area</span><b>' +
-      size() +
-      ' km²</b></div><p class="mono">' +
-      c.lat.toFixed(5) +
-      ', ' +
-      c.lng.toFixed(5) +
-      '</p></div><div class="row">' +
-      [250, 500, 1000]
+    '<label>United Kingdom</label><h2>Find a site</h2>' +
+      '<div class="row"><button id="leads" class="' +
+      (discovery ? 'active' : '') +
+      '">Discover</button><button id="local" class="' +
+      (!discovery ? 'active' : '') +
+      '">All buildings</button></div>' +
+      '<p>' +
+      (discovery
+        ? 'Find reports of disuse, local records and street photos across town.'
+        : 'Inspect individual building footprints in a smaller area.') +
+      '</p>' +
+      '<div class="row"><label>Search width</label><span class="mono">' +
+      Number(size()).toFixed(2) +
+      ' km²</span></div>' +
+      '<div class="row">' +
+      (discovery ? [2000, 5000, 10000, 15000] : [250, 500, 1000])
         .map(
           (m) =>
             '<button data-m="' +
             m +
             '" class="' +
-            (Math.abs(size() - (m * m) / 1e6) < 0.002 ? 'active' : '') +
+            (fixedSize === m ? 'active' : '') +
             '">' +
-            (m === 1000 ? '1 km' : m + ' m') +
+            (m >= 1000 ? m / 1000 + ' km' : m + ' m') +
             '</button>',
         )
         .join('') +
-      '</div><hr><label>Research mode</label><div class="row"><b>' +
-      (enabled('gemini') ? 'AI + map signals' : 'Map scan') +
-      '</b><button class="thin" id="configure">Add API keys</button></div>' +
-      (enabled('gemini')
-        ? '<p>Research up to <select id="limit">' +
-          [1, 3, 5, 10]
+      '</div>' +
+      '<p class="hint">Drag the map to move the square or draw a custom area.</p><hr>' +
+      '<div class="row"><label>Evidence</label><button class="thin" id="configure">API keys ↗</button></div>' +
+      '<p class="hint">' +
+      (discovery
+        ? 'Public records & photos' + (enabled('tavily') ? ' · Web search' : '')
+        : 'OpenStreetMap') +
+      (enabled('mapillary') ? ' · Mapillary' : '') +
+      '</p>' +
+      (discovery || enabled('gemini')
+        ? '<p>Check <select id="limit">' +
+          [0, 1, 3, 5, 10]
             .map(
               (v) =>
                 '<option ' +
@@ -237,18 +258,33 @@ function area() {
                 '</option>',
             )
             .join('') +
-          '</select> top buildings per scan.</p>'
-        : '<p>Optional AI reports use Gemini. You can also open individual buildings after scanning.</p>') +
-      '<button class="primary" id="scan">Scan selected area &nbsp; →</button><p class="hint">Results are research leads only. Respect private property and never enter without permission.</p>',
+          '</select> leads for photos' +
+          (enabled('gemini') ? ' and AI review' : '') +
+          '.</p>'
+        : '') +
+      (!enabled('gemini') && discovery
+        ? '<p class="hint">Add Gemini to analyse signs of disuse in photos. Add Tavily to search the wider web.</p>'
+        : '') +
+      '<button class="primary" id="scan">' +
+      (discovery ? 'Find leads' : 'Scan buildings') +
+      ' &nbsp; →</button><p class="hint">Check current use. Never enter without permission.</p>',
   )
   panel
     .querySelectorAll('[data-m]')
     .forEach((b) => (b.onclick = () => preset(+b.dataset.m)))
   $('configure').onclick = () => $('setup').click()
+  $('leads').onclick = () => {
+    discovery = true
+    preset(10000)
+  }
+  $('local').onclick = () => {
+    discovery = false
+    preset(500)
+  }
   if ($('limit')) $('limit').onchange = (e) => (limit = +e.target.value)
   $('scan').onclick = scan
-  $('scan').disabled = +size() > 4 || +size() <= 0
-  if ($('scan').disabled) $('scan').textContent = 'Resize to 0.001–4 km²'
+  $('scan').disabled = +size() > (discovery ? 226 : 4) || +size() <= 0
+  if ($('scan').disabled) $('scan').textContent = 'Choose a smaller preset'
 }
 $('draw').onclick = () => {
   if (mode === 'draw') return area()
@@ -256,7 +292,9 @@ $('draw').onclick = () => {
   $('draw').classList.add('active')
   $('map').style.cursor = 'crosshair'
   render(
-    '<label>Custom boundary</label><h2 id="guide">Click the first corner</h2><p>Select two opposite corners on UK land. Maximum 4 km².</p><button id="cancel">Cancel</button>',
+    '<label>Custom boundary</label><h2 id="guide">Click the first corner</h2><p>Select two opposite corners on UK land. Maximum ' +
+      (discovery ? '15 km across' : '4 km²') +
+      '.</p><button id="cancel">Cancel</button>',
   )
   $('cancel').onclick = area
 }
@@ -304,7 +342,7 @@ $('search').onsubmit = async (e) => {
         $('hits').textContent = ''
         $('place').value = p.display_name
         focus([+p.lat, +p.lon], 16)
-        preset(500)
+        preset(discovery ? 10000 : 500)
       }
       $('hits').append(b)
     }
@@ -331,7 +369,14 @@ function summary(x) {
     ? 'AI · ' + esc(ai.verdict)
     : esc(x.reasons[0] || 'No mapped indicator')
 }
-async function research(x, attachment) {
+function research(x, attachment) {
+  if (!pending.has(x.id)) {
+    const job = fetchReport(x, attachment).finally(() => pending.delete(x.id))
+    pending.set(x.id, job)
+  }
+  return pending.get(x.id)
+}
+async function fetchReport(x, attachment) {
   const r = await api('research', { x, attachment })
   reports.set(x.id, r)
   if (reports.size > 35) reports.delete(reports.keys().next().value)
@@ -356,43 +401,59 @@ function loading(title, desc, stop) {
   $('cancel').onclick = stop
 }
 async function scan() {
-  if (+size() > 4 || +size() <= 0)
+  if (+size() > (discovery ? 226 : 4) || +size() <= 0)
     return toast('Choose between 0.001 and 4 km²')
   change('scan')
   data = undefined
   const token = run,
     b = selection.getBounds()
   loading(
-    'Scanning buildings',
-    'Checking OpenStreetMap for signs of vacancy, disuse and active use…',
+    discovery ? 'Searching local sources' : 'Scanning buildings',
+    discovery
+      ? 'Checking geotagged photos, articles, heritage records and disuse tags. Nearby duplicates will be grouped.'
+      : 'Checking mapped buildings…',
     area,
   )
   try {
-    const found = await api('scan', {
+    const found = await api(discovery ? 'discover' : 'scan', {
       bounds: [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(
         (v) => +v.toFixed(7),
       ),
     })
     if (token !== run) return
     data = found
-    if (enabled('gemini') && !found.footprints) {
-      const top = found.rows.slice(0, limit)
-      found.reviewed = 0
+    const top = found.rows
+      .filter((x) => x.score > 0 && (!found.discovery || x.score > 15))
+      .slice(0, limit)
+    if (
+      (found.discovery || enabled('gemini')) &&
+      !found.footprints &&
+      top.length
+    ) {
+      found.checks = { total: top.length, done: 0, photos: 0, ai: 0 }
+      list(false)
       for (const x of top) {
-        loading(
-          'Researching ' + (found.reviewed + 1) + ' of ' + top.length,
-          name(x) +
-            ' · Checking images, mapping history and available web sources.',
-          () => list(false),
-        )
-        const r = await research(x)
-        if (token !== run) return
-        if (!r.ai) {
-          found.issue = r.notes.join(' · ')
-          break
+        if (data !== found || found.stopped) break
+        try {
+          const r = await research(x)
+          if (r.photos.some((p) => !p.label.startsWith('Sentinel')))
+            found.checks.photos++
+          if (r.ai) found.checks.ai++
+          if (enabled('gemini') && !r.ai) {
+            found.issue =
+              r.notes.find((n) => n.startsWith('AI')) || 'AI unavailable'
+            found.stopped = true
+          }
+        } catch (e) {
+          found.issue = e.message
         }
-        found.reviewed++
+        found.checks.done++
+        if (data === found && mode === 'results' && $('filter')) {
+          $('progress').innerHTML = progress()
+          $('filter').dispatchEvent(new Event('input'))
+        }
       }
+      return
     }
     list(false)
   } catch (e) {
@@ -401,13 +462,13 @@ async function scan() {
         render(
           '<label>Scan paused</label><h2>Couldn’t finish this scan</h2><p>' +
             esc(e.message) +
-            '</p><button id="retry" class="primary">Try again</button><div class="row"><button id="shrink">Use 250 m</button><button id="edit">Edit area</button></div>',
+            '</p><button id="retry" class="primary">Try again</button><div class="row"><button id="shrink">Change size</button><button id="edit">Edit area</button></div>',
         )
         $('retry').onclick = scan
         $('edit').onclick = area
         $('shrink').onclick = () => {
           focus(selection.getBounds().getCenter(), 17)
-          preset(250)
+          preset(discovery ? 5000 : 250)
         }
       } else {
         list(false)
@@ -415,6 +476,54 @@ async function scan() {
       }
     }
   }
+}
+function progress() {
+  const c = data.checks
+  if (!c) return ''
+  const active = !data.stopped && c.done < c.total
+  return (
+    (active ? '<div class="busy"></div>' : '') +
+    '<p class="hint">' +
+    c.done +
+    '/' +
+    c.total +
+    ' checked · ' +
+    c.photos +
+    ' with photos · ' +
+    c.ai +
+    ' AI reports</p>' +
+    (active ? '<button class="thin">Stop checks</button>' : '') +
+    (data.issue ? '<p class="warning">' + esc(data.issue) + '</p>' : '')
+  )
+}
+function leadHeader() {
+  return (
+    '<div class="row"><b>' +
+    data.rows.length +
+    ' leads</b><label>' +
+    data.spacing +
+    ' m apart</label></div><p class="hint">From ' +
+    data.count +
+    ' possible sites. Green marks disuse clues, amber marks risk records and blue marks AI reports. Check the dates.</p><details><summary>Sources & coverage</summary>' +
+    data.status
+      .map(
+        (s) =>
+          '<p class="hint">' +
+          esc(s.source) +
+          ' · ' +
+          (s.error ? 'unavailable' : s.count + ' matches') +
+          '</p>',
+      )
+      .join('') +
+    '</details>' +
+    (data.articles?.length
+      ? '<details><summary>Unmapped web results (' +
+        data.articles.length +
+        ')</summary><p class="hint">No confident location match. Check the source.</p>' +
+        data.articles.map((a) => link(a.url, a.title)).join('') +
+        '</details>'
+      : '')
+  )
 }
 function list(book) {
   change(book ? 'saved' : 'results')
@@ -425,41 +534,63 @@ function list(book) {
       '</h2>' +
       (book
         ? '<p>Saved on this device.</p>'
-        : '<div class="row"><b>' +
-          data.count +
-          ' buildings</b><label>' +
-          size() +
-          ' km²</label></div><p>' +
-          '<b>' +
-          esc(data.source) +
-          '</b> · ' +
-          (data.partial ? 'Some tiles are missing. ' : '') +
-          (data.footprints
-            ? 'Outlines only. No condition tags or edit history. Choose a pin to research it. '
-            : '') +
-          (data.limited
-            ? 'Fallback coverage excludes complex buildings. '
-            : '') +
-          (data.truncated ? 'Partial scan. ' : '') +
-          (data.count > 500 ? 'Showing the top 500. ' : '') +
-          (data.footprints ? '' : 'Ranked by map signals, not probability. ') +
-          (data.reviewed != null
-            ? data.reviewed + ' AI reports completed.'
-            : '') +
-          '</p>' +
-          (data.issue
-            ? '<p class="warning">' + esc(data.issue) + '</p>'
-            : '')) +
+        : data.discovery
+          ? leadHeader()
+          : '<div class="row"><b>' +
+            data.count +
+            ' buildings</b><label>' +
+            size() +
+            ' km²</label></div><p>' +
+            '<b>' +
+            esc(data.source) +
+            '</b> · ' +
+            (data.partial ? 'Some tiles are missing. ' : '') +
+            (data.footprints
+              ? 'Outlines only. No condition tags or edit history. Choose a pin to research it. '
+              : '') +
+            (data.limited
+              ? 'Fallback coverage excludes complex buildings. '
+              : '') +
+            (data.truncated ? 'Partial scan. ' : '') +
+            (data.count > 500 ? 'Showing the top 500. ' : '') +
+            (data.footprints
+              ? ''
+              : 'Ranked by map signals, not probability. ') +
+            (data.reviewed != null
+              ? data.reviewed + ' AI reports completed.'
+              : '') +
+            '</p>' +
+            (data.issue
+              ? '<p class="warning">' + esc(data.issue) + '</p>'
+              : '')) +
+      (book ? '' : '<div id="progress">' + progress() + '</div>') +
       (rows.length
         ? '<input id="filter" class="card" placeholder="Filter by name, type or signal"><div class="row" id="filters"><button class="active" data-filter="all">All</button><button data-filter="signals">Signals</button><button data-filter="ai">AI reports</button></div><div id="rows"></div>'
         : '<p>' +
           (book
             ? 'Save a building from its report to revisit it here.'
-            : 'No buildings found here. Try another area.') +
+            : 'No matching records here. Try a wider area or switch to All buildings.') +
           '</p>'),
   )
-  $('back').onclick = () => preset(500)
+  if ($('progress'))
+    $('progress').onclick = (e) => {
+      if (e.target.closest('button')) {
+        data.stopped = true
+        $('progress').innerHTML = progress()
+      }
+    }
+  $('back').onclick = () => {
+    if (data) data.stopped = true
+    if (book) preset(discovery ? 10000 : 500)
+    else area()
+  }
   if (!rows.length) return
+  if (!book && data.discovery) {
+    $('filters').innerHTML =
+      '<button data-filter="all" class="active">All</button><button data-filter="photos">Photos</button><button data-filter="recent">Recent</button><button data-filter="ai">AI</button>'
+    $('filters').querySelector('[data-filter=recent]').title =
+      'Photos from the last five calendar years'
+  }
   if (!book) {
     map.fitBounds(selection.getBounds(), {
       paddingTopLeft: [mobile() ? 18 : 398, 100],
@@ -477,7 +608,10 @@ function list(book) {
         paddingBottomRight: [25, 30],
       },
     )
-  let filter = 'all'
+  let filter = book ? 'all' : data.filter || 'all'
+  if (!book) $('filter').value = data.query || ''
+  for (const b of $('filters').children)
+    b.classList.toggle('active', b.dataset.filter === filter)
   $('filters').onclick = (e) => {
     const target = e.target.closest('button')
     if (!target) return
@@ -489,13 +623,25 @@ function list(book) {
   function paint() {
     markers.clearLayers()
     const q = $('filter').value.toLowerCase()
+    if (!book) {
+      data.query = q
+      data.filter = filter
+    }
     const filtered = rows
       .filter(
         (x) =>
           filter === 'all' ||
-          (filter === 'signals'
-            ? x.score > 0
-            : !!x.ai || reports.get(x.id)?.ai),
+          (filter === 'photos'
+            ? x.year ||
+              x.id.startsWith('commons/') ||
+              reports
+                .get(x.id)
+                ?.photos.some((p) => !p.label.startsWith('Sentinel'))
+            : filter === 'recent'
+              ? +x.year >= new Date().getFullYear() - 4
+              : filter === 'signals'
+                ? x.score > 0
+                : !!x.ai || reports.get(x.id)?.ai),
       )
       .filter((x) =>
         [name(x), x.t.building, summary(x), ...x.reasons]
@@ -510,12 +656,22 @@ function list(book) {
             '<button class="result" data-i="' +
             i +
             '"><i>›</i>' +
+            (reports.get(x.id)?.photos?.[0]?.label &&
+            !reports.get(x.id).photos[0].label.startsWith('Sentinel')
+              ? '<img alt="" class="thumb" src="data:' +
+                reports.get(x.id).photos[0].mimeType +
+                ';base64,' +
+                reports.get(x.id).photos[0].data +
+                '">'
+              : '') +
             name(x) +
             '<span>' +
             summary(x) +
             ' · ' +
             esc(
-              x.t.building === 'yes' ? 'building' : x.t.building || 'former',
+              x.t.building === 'yes'
+                ? 'building'
+                : x.t.building || x.evidence?.[0]?.kind || 'mapped',
             ) +
             '</span></button>',
         )
@@ -534,7 +690,13 @@ function pin(x, click) {
     radius: x.score > 0 || x.ai ? 8 : 5,
     color: '#161b1c',
     weight: 1.5,
-    fillColor: x.ai ? '#85dcff' : x.score > 0 ? '#c1fa68' : '#f3f3ea',
+    fillColor: x.ai
+      ? '#85dcff'
+      : x.score === 15
+        ? '#ffc688'
+        : x.score > 0
+          ? '#c1fa68'
+          : '#f3f3ea',
     fillOpacity: 0.95,
   })
     .addTo(markers)
@@ -571,13 +733,25 @@ function detail(x, book) {
           esc(ai.summary) +
           '</p></div>'
         : '') +
-      '<h3>Mapping evidence</h3><p>' +
+      (x.evidence || [])
+        .map(
+          (l) =>
+            '<div class="card"><label>' +
+            esc(l.kind) +
+            '</label><p>' +
+            esc(l.text) +
+            '</p>' +
+            link(l.url, 'Open source') +
+            '</div>',
+        )
+        .join('') +
+      '<h3>Evidence</h3><p>' +
       esc(x.reasons.join(' · ') || 'No explicit signs of disuse mapped.') +
       '</p>' +
-      (x.id.startsWith('footprint/')
+      (!/^(node|way|relation)\//.test(x.id)
         ? link(
             'https://www.openstreetmap.org/#map=19/' + x.lat + '/' + x.lon,
-            'View footprint location',
+            'View map location',
           )
         : link(
             'https://www.openstreetmap.org/' + x.id,
@@ -588,7 +762,7 @@ function detail(x, book) {
           x.lat +
           ',' +
           x.lon,
-        'Check Street View manually',
+        'Open Google Street View',
       ) +
       (r
         ? '<p class="warning">' +
@@ -625,6 +799,23 @@ function detail(x, book) {
       '</details><p class="hint">Evidence can be outdated or unrelated. Never assume vacancy or permission to enter.</p>',
   )
   $('back').onclick = () => list(book)
+  if (pending.has(x.id)) {
+    const t = run
+    $('review').disabled = true
+    $('pending').innerHTML =
+      '<div class="busy"></div><p>Reviewing evidence…</p>'
+    pending.get(x.id).then(
+      () => {
+        if (run === t) detail(x, book)
+      },
+      (err) => {
+        if (run === t) {
+          detail(x, book)
+          toast(err.message)
+        }
+      },
+    )
+  }
   $('star').onclick = () => {
     saved = has ? saved.filter((y) => y.id !== x.id) : [x, ...saved]
     persist()
@@ -663,9 +854,9 @@ function detail(x, book) {
   }
 }
 $('saved').onclick = () => list(true)
-$('explore').onclick = () => preset(500)
+$('explore').onclick = () => preset(discovery ? 10000 : 500)
 focus([53.479, -2.225], 16)
-preset(500)
+preset(discovery ? 10000 : 500)
 Promise.resolve(configured)
   .then((v) => {
     env = v

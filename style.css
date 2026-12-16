@@ -497,3 +497,30 @@ aside > * {
 #scan:disabled {
   cursor: not-allowed;
 }
+.thumb {
+  float: left;
+  width: 58px;
+  height: 52px;
+  border-radius: 6px;
+  object-fit: cover;
+  margin: 0 11px 3px 0;
+}
+.result {
+  display: flow-root;
+  line-height: 1.35;
+}
+#progress {
+  margin-top: 12px;
+}
+select {
+  padding: 4px 6px;
+  background: #20262a;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  color: var(--lime);
+}
+#panel details summary {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--dim);
+}

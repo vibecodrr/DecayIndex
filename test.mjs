@@ -181,3 +181,130 @@ test('authorised large scan uses outline tiles if the primary providers fail', a
   assert.equal(r.source, 'OpenFreeMap')
   assert.ok(r.footprints)
 })
+
+import {
+  camera,
+  spread,
+  metres,
+  discover,
+  locateArticles,
+  matchArticles,
+  mergeSites,
+} from './discovery.mjs'
+test('spatial shortlist keeps the strongest lead and spreads equally scored checks', () => {
+  const base = { lat: 53.48, lon: -2.24, score: 55 }
+  const candidates = [
+    base,
+    { ...base, lon: -2.2401 },
+    { ...base, lat: 53.485 },
+    { ...base, lat: 53.51 },
+  ]
+  const chosen = spread(candidates, 350)
+  assert.equal(chosen.length, 3)
+  assert.equal(chosen[0], base)
+  assert.equal(chosen[1].lat, 53.51)
+  for (const a of chosen)
+    for (const b of chosen) if (a !== b) assert.ok(metres(a, b) >= 350)
+})
+test('camera heading distinguishes opposite sides and wraps through north', () => {
+  const image = {
+    geometry: { coordinates: [-2.2, 53.48] },
+    captured_at: Date.now(),
+  }
+  assert.equal(camera({ ...image, compass_angle: 359 }, 53.4802, -2.2).angle, 1)
+  assert.equal(
+    camera({ ...image, compass_angle: 180 }, 53.4802, -2.2).angle,
+    180,
+  )
+  assert.equal(camera(image, 53.4802, -2.2).angle, null)
+})
+test('web search adds exact bounded names, refuses ambiguous results and discounts reuse', async () => {
+  const articles = [
+    {
+      title: 'Plans for derelict Example Mill',
+      content: 'The building is disused',
+      url: 'https://example.org/news',
+    },
+  ]
+  const place = {
+    geometry: { type: 'Point', coordinates: [-2.2, 53.48] },
+    properties: {
+      name: 'Example Mill',
+      countrycode: 'GB',
+      osm_key: 'building',
+      osm_type: 'W',
+      osm_id: 12,
+    },
+  }
+  const bounds = [53.44, -2.3, 53.5, -2.1]
+  const run = (features) =>
+    locateArticles(articles, bounds, async () => ({ features }))
+  const rows = await run([place])
+  assert.equal(rows[0].id, 'way/12')
+  assert.deepEqual(await run([place, place]), [])
+  assert.deepEqual(
+    await run([
+      { ...place, geometry: { type: 'Point', coordinates: [0, 51] } },
+    ]),
+    [],
+  )
+  matchArticles(rows, [
+    {
+      ...articles[0],
+      content: 'Example Mill was abandoned but reopened last year.',
+      url: 'https://example.com/reopened',
+    },
+  ])
+  assert.equal(rows[0].score, 20)
+})
+test('online discovery survives map downtime without inventing buildings, dates or pins', async () => {
+  const json = async (u) => {
+    const url = new URL(u)
+    if (!url.host.includes('commons.')) throw Error('busy')
+    if (url.searchParams.has('list'))
+      return {
+        query: { search: [{ title: 'File:Derelict mill.jpg', pageid: 42 }] },
+      }
+    return {
+      query: {
+        pages: {
+          42: {
+            coordinates: [{ lat: 53.48, lon: -2.2 }],
+            fullurl: 'https://commons.wikimedia.org/example',
+            imageinfo: [
+              { extmetadata: { DateTimeOriginal: { value: '2024-06-01' } } },
+            ],
+          },
+        },
+      },
+    }
+  }
+  const found = await discover([53.44, -2.3, 53.5, -2.1], {
+    json,
+    inUK,
+    score: async () => {},
+  })
+  assert.equal(found.rows.length, 1)
+  assert.equal(found.rows[0].year, '2024')
+  assert.equal(found.rows[0].name, 'Derelict mill')
+  assert.ok(found.status.some((x) => x.error))
+  await assert.rejects(
+    discover([48, 2, 48.05, 2.05], { json, inUK }),
+    /UK area/,
+  )
+})
+import { balanced } from './discovery.mjs'
+test('dense building results rotate through cells and retain strong map signals', () => {
+  const cluster = Array.from({ length: 550 }, (_, id) => ({
+    id,
+    score: 0,
+    lat: 52,
+    lon: -1.99,
+  }))
+  const remote = { id: 900, lat: 52.09, lon: -1.91, score: 0 }
+  const strong = { ...cluster[0], score: 80 }
+  const rows = balanced([...cluster, remote, strong], [52, -2, 52.1, -1.9], 500)
+  assert.equal(rows.length, 500)
+  assert.equal(rows[0], strong)
+  assert.ok(rows.slice(0, 3).includes(remote))
+})
