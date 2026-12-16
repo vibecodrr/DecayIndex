@@ -1,0 +1,76 @@
+﻿<!doctype html>
+<html lang="en-GB">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>DecayIndex · UK Explorer</title>
+  <link rel="stylesheet" href="vendor/dist/leaflet.css" /><link
+    rel="stylesheet"
+    href="style.css"
+  />
+  <header>
+    <strong
+      ><svg
+        width="33"
+        height="34"
+        viewBox="0 0 34 34"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.6"
+      >
+        <path
+          d="M2 11V3h8m14 0h8v8M2 23v8h8m14 0h8v-8M9 24V13l8-5 8 5v11h-5v-8h-6v8z"
+        /></svg
+      >Decay<span>Index</span></strong
+    >
+    <nav>
+      <button id="explore" class="active">Explorer</button
+      ><button id="saved">Saved <small id="total">0</small></button>
+    </nav>
+    <div class="space"></div>
+    <a href="https://github.com/vibecodrr/DecayIndex" target="_blank"
+      >GitHub ↗</a
+    ><a href="https://dcd.gg/decayindex" target="_blank">Discord ↗</a>
+    <button id="setup">⚙ &nbsp; API keys</button>
+  </header>
+  <main>
+    <div id="map"></div>
+    <form id="search">
+      <span>⌕</span
+      ><input
+        id="place"
+        required
+        placeholder="Search UK town, postcode or landmark"
+        aria-label="Search the UK"
+      /><button>↵</button>
+      <div id="hits"></div>
+    </form>
+    <div id="tools">
+      <button id="layer">▱ &nbsp; Street map</button
+      ><button id="draw">⌗ &nbsp; Draw area</button>
+    </div>
+    <aside id="panel"></aside>
+    <div id="toast" hidden></div>
+  </main>
+  <dialog id="settings">
+    <form id="keys">
+      <button type="button" id="close" aria-label="Close">×</button
+      ><label>CONFIGURATION</label>
+      <h2>Research sources</h2>
+      <p>
+        Map scans work without keys. Keys entered here last until you refresh
+        the page. You can also use a local .env file.
+      </p>
+      <div id="inputs"></div>
+      <p>
+        Research sends selected building details and available images to Gemini
+        when enabled. Tavily receives a location query. Provider limits and
+        charges may apply.
+      </p>
+      <button class="primary">Apply settings</button>
+    </form>
+  </dialog>
+  <script src="vendor/dist/leaflet.js"></script>
+  <script src="app.js"></script>
+</html>

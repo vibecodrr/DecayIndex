@@ -1,0 +1,7 @@
+node.exe
+.env
+pw/
+*.tgz
+*.zip
+preview.png
+DecayIndex.exe
