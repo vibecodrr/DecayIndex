@@ -1,4 +1,4 @@
-﻿const $ = (id) => document.getElementById(id)
+const $ = (id) => document.getElementById(id)
 const esc = (x) =>
   String(x ?? '')
     .replaceAll('&', '&amp;')
@@ -15,8 +15,7 @@ const link = (url, title) =>
     : ''
 const panel = $('panel')
 const mobile = () => innerWidth <= 820
-let keys = {},
-  env = [],
+let env = configured,
   saved = JSON.parse(localStorage.sites || '[]'),
   data,
   mode = 'area',
@@ -40,12 +39,6 @@ async function api(path, params = {}) {
     body: JSON.stringify({
       ...params,
       access: sessionKey,
-      keys:
-        path === 'research'
-          ? keys
-          : path === 'discover'
-            ? { tavily: keys.tavily }
-            : undefined,
     }),
   })
   const out = await r.json()
@@ -56,36 +49,130 @@ async function api(path, params = {}) {
   if (out.error) throw Error(out.error)
   return out
 }
-const enabled = (k) => !!keys[k] || env.includes(k)
-for (const [id, text, url] of [
-  ['gemini', 'Gemini · visual analysis', 'https://aistudio.google.com/apikey'],
-  ['tavily', 'Tavily · web research', 'https://app.tavily.com/'],
+const enabled = (k) => env.includes(k)
+const sources = [
+  ['gemini', 'Gemini', 'Visual checks', 'https://aistudio.google.com/apikey'],
   [
     'mapillary',
-    'Mapillary · street imagery',
+    'Mapillary',
+    'Street photos',
     'https://www.mapillary.com/developer',
   ],
-]) {
-  $('inputs').innerHTML +=
+  [
+    'google',
+    'Google Maps Embed',
+    'Automatic Street View display',
+    'https://developers.google.com/maps/documentation/embed/get-api-key',
+  ],
+  ['tavily', 'Tavily', 'Web search', 'https://app.tavily.com/'],
+]
+let keyTimer,
+  changes = {},
+  saving = Promise.resolve(true)
+for (const [id, title, desc, url] of sources) {
+  const wrap = document.createElement('div')
+  wrap.className = 'setting'
+  wrap.innerHTML =
     '<div class="row"><b>' +
-    text +
+    title +
     '</b>' +
     link(url, 'Get key') +
-    '</div><input type="password" autocomplete="off" id="' +
+    '</div><div class="field"><input type="password" autocomplete="off" aria-label="' +
+    title +
+    ' key" placeholder="' +
+    desc +
+    '" id="' +
     id +
-    '" placeholder="Optional">'
+    '"><button class="thin" type="button" id="clear-' +
+    id +
+    '">Remove</button></div>'
+  $('inputs').append(wrap)
+  $(id).oninput = () => {
+    clearTimeout(keyTimer)
+    if ($(id).value.trim()) changes[id] = $(id).value.trim()
+    else delete changes[id]
+    $('saveState').textContent = Object.keys(changes).length
+      ? 'Waiting to save…'
+      : ''
+    keyTimer = setTimeout(saveKeys, 800)
+  }
+  $('clear-' + id).onclick = () => {
+    $(id).value = ''
+    changes[id] = ''
+    saveKeys()
+  }
+}
+function showSettings() {
+  for (const [k, , desc] of sources) {
+    $(k).placeholder = enabled(k) ? 'Configured · paste to replace' : desc
+    $('clear-' + k).hidden = !enabled(k)
+  }
+}
+function saveKeys() {
+  clearTimeout(keyTimer)
+  const patch = changes
+  changes = {}
+  if (!Object.keys(patch).length) return saving
+  $('saveState').textContent = 'Saving securely…'
+  saving = saving.then(async () => {
+    try {
+      env = await api('settings', { changes: patch })
+      for (const k of Object.keys(patch))
+        if ($(k).value.trim() === patch[k]) $(k).value = ''
+      showSettings()
+      $('saveState').textContent =
+        'Saved to this Windows account. Environment defaults still apply.'
+      return true
+    } catch (e) {
+      changes = { ...patch, ...changes }
+      $('saveState').textContent = e.message
+      return false
+    }
+  })
+  return saving
 }
 $('setup').onclick = () => {
+  showSettings()
   $('settings').showModal()
 }
-$('close').onclick = () => $('settings').close()
-$('keys').onsubmit = (e) => {
-  e.preventDefault()
-  for (const k of ['gemini', 'mapillary', 'tavily']) keys[k] = $(k).value.trim()
+async function finishSettings() {
+  if ((await saveKeys()) === false) return
   $('settings').close()
   if (mode === 'area') area()
-  toast('Settings applied for this session')
 }
+$('close').onclick = finishSettings
+$('settings').oncancel = (e) => {
+  e.preventDefault()
+  finishSettings()
+}
+$('keys').onsubmit = (e) => {
+  e.preventDefault()
+  finishSettings()
+}
+let panoSeq = 0
+function closePano() {
+  panoSeq++
+  $('pano').hidden = true
+  $('streetFrame').removeAttribute('src')
+  document.body.classList.remove('showStreet')
+}
+$('returnMap').onclick = closePano
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('settings').open) closePano()
+})
+async function panorama(x) {
+  const seq = ++panoSeq
+  try {
+    const response = await api('panorama', { lat: x.lat, lon: x.lon })
+    if (seq !== panoSeq) return
+    $('pano').hidden = false
+    document.body.classList.add('showStreet')
+    $('streetFrame').src = response.url
+  } catch (e) {
+    toast(e.message)
+  }
+}
+
 const map = L.map('map', {
   zoomControl: false,
   minZoom: 6,
@@ -126,7 +213,7 @@ $('layer').onclick = () => {
   const sat = map.hasLayer(aerial)
   map.removeLayer(sat ? aerial : osm)
   ;(sat ? osm : aerial).addTo(map)
-  $('layer').textContent = sat ? '▱  Satellite' : '▱  Street map'
+  $('layer').textContent = sat ? 'Satellite' : 'Street map'
 }
 const markers = L.layerGroup().addTo(map)
 const centre = () =>
@@ -150,7 +237,7 @@ function select(bounds) {
     dashArray: '9 5',
   }).addTo(map)
   selection
-    .bindTooltip(size() + ' km²', {
+    .bindTooltip(Number(size()).toFixed(2) + ' km²', {
       permanent: true,
       direction: 'top',
       className: 'area',
@@ -165,8 +252,8 @@ function size() {
     1e6
   ).toFixed(3)
 }
-let discovery = true,
-  fixedSize = 10000
+let discovery = false,
+  fixedSize = 2000
 map.on('dragend', () => {
   if (mode === 'area' && fixedSize) {
     select(centre().toBounds(fixedSize))
@@ -174,8 +261,9 @@ map.on('dragend', () => {
   }
 })
 function preset(m) {
+  const c =
+    mode === 'area' && selection ? selection.getBounds().getCenter() : centre()
   fixedSize = m
-  const c = centre()
   const bounds = c.toBounds(m)
   const padding = {
     paddingTopLeft: [mobile() ? 15 : 400, 125],
@@ -187,9 +275,18 @@ function preset(m) {
 }
 function render(html) {
   panel.innerHTML = html
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    panel.animate(
+      [
+        { transform: 'translateY(8px)', opacity: 0.72 },
+        { transform: 'translateY(0)', opacity: 1 },
+      ],
+      { duration: 320, easing: 'cubic-bezier(.18,.86,.28,1)' },
+    )
   panel.scrollTop = 0
 }
 function change(next) {
+  closePano()
   if (data && ['area', 'scan', 'draw'].includes(next)) data.stopped = true
   clearPreview()
   mode = next
@@ -206,26 +303,49 @@ function change(next) {
     else selection.addTo(map)
   }
 }
+let sweep = true,
+  amount = 6,
+  pass = 0,
+  sampled = new Set(),
+  lastArea = ''
+const defaultWidth = () => (sweep ? 2000 : discovery ? 10000 : 500)
 function area() {
   change('area')
-
+  const sizes = sweep
+    ? [500, 1000, 2000, 5000]
+    : discovery
+      ? [2000, 5000, 10000, 15000]
+      : [250, 500, 1000]
+  const title = sweep
+    ? 'Visual scan'
+    : discovery
+      ? 'Discover sites'
+      : 'Building map'
+  const description = sweep
+    ? 'Check street photos across the area, including places with no known disuse record.'
+    : discovery
+      ? 'Search local records, historic photos and mapped signs of disuse.'
+      : 'Browse mapped buildings and inspect individual sites.'
+  const count = sweep ? amount : limit
+  const options = sweep ? [3, 6, 12, 24] : [0, 1, 3, 5, 10]
   render(
-    '<label>United Kingdom</label><h2>Find a site</h2>' +
-      '<div class="row"><button id="leads" class="' +
+    '<div class="segment" id="modes"><button id="sweep" class="' +
+      (sweep ? 'active' : '') +
+      '">Visual</button><button id="leads" class="' +
       (discovery ? 'active' : '') +
       '">Discover</button><button id="local" class="' +
-      (!discovery ? 'active' : '') +
-      '">All buildings</button></div>' +
-      '<p>' +
-      (discovery
-        ? 'Find reports of disuse, local records and street photos across town.'
-        : 'Inspect individual building footprints in a smaller area.') +
+      (!discovery && !sweep ? 'active' : '') +
+      '">Buildings</button></div>' +
+      '<h2>' +
+      title +
+      '</h2><p>' +
+      description +
       '</p>' +
-      '<div class="row"><label>Search width</label><span class="mono">' +
+      '<div class="row"><label>Area width</label><span class="mono">' +
       Number(size()).toFixed(2) +
       ' km²</span></div>' +
-      '<div class="row">' +
-      (discovery ? [2000, 5000, 10000, 15000] : [250, 500, 1000])
+      '<div class="segment widths">' +
+      sizes
         .map(
           (m) =>
             '<button data-m="' +
@@ -238,54 +358,230 @@ function area() {
         )
         .join('') +
       '</div>' +
-      '<p class="hint">Drag the map to move the square or draw a custom area.</p><hr>' +
-      '<div class="row"><label>Evidence</label><button class="thin" id="configure">API keys ↗</button></div>' +
-      '<p class="hint">' +
-      (discovery
-        ? 'Public records & photos' + (enabled('tavily') ? ' · Web search' : '')
-        : 'OpenStreetMap') +
-      (enabled('mapillary') ? ' · Mapillary' : '') +
-      '</p>' +
-      (discovery || enabled('gemini')
-        ? '<p>Check <select id="limit">' +
-          [0, 1, 3, 5, 10]
+      '<p class="hint">Drag the map to reposition or draw a custom area.</p>' +
+      '<div class="configGroup">' +
+      (sweep || discovery || enabled('gemini')
+        ? '<div class="row"><b>' +
+          (sweep ? 'Photo limit' : 'Auto checks') +
+          '</b><select id="limit" aria-label="Review limit">' +
+          options
             .map(
               (v) =>
                 '<option ' +
-                (v === limit ? 'selected' : '') +
-                '>' +
+                (count === v ? 'selected' : '') +
+                ' value="' +
+                v +
+                '">' +
                 v +
                 '</option>',
             )
             .join('') +
-          '</select> leads for photos' +
-          (enabled('gemini') ? ' and AI review' : '') +
-          '.</p>'
+          '</select></div>'
         : '') +
-      (!enabled('gemini') && discovery
-        ? '<p class="hint">Add Gemini to analyse signs of disuse in photos. Add Tavily to search the wider web.</p>'
-        : '') +
-      '<button class="primary" id="scan">' +
-      (discovery ? 'Find leads' : 'Scan buildings') +
-      ' &nbsp; →</button><p class="hint">Check current use. Never enter without permission.</p>',
+      '<div class="row"><span>Sources</span><span class="dim">' +
+      (sweep
+        ? enabled('mapillary')
+          ? 'Mapillary + Commons'
+          : 'Wikimedia Commons'
+        : discovery
+          ? 'Web & maps'
+          : 'OpenStreetMap') +
+      '</span></div>' +
+      '<div class="row"><span>Gemini</span><button id="configure" class="thin">' +
+      (enabled('gemini') ? 'Enabled' : 'Add key') +
+      ' ↗</button></div></div>' +
+      '<p id="budget" class="hint"></p>' +
+      '<button id="scan" class="primary">' +
+      (sweep
+        ? enabled('gemini')
+          ? 'Scan street photos'
+          : 'Preview street photos'
+        : discovery
+          ? 'Find leads'
+          : 'Scan buildings') +
+      ' &nbsp; →</button>' +
+      '<p class="hint">' +
+      (sweep
+        ? 'Google Street View is for review only. Pins mark cameras, not property boundaries.'
+        : 'Check current use. Never enter without permission.') +
+      '</p>',
   )
+  function budget() {
+    $('budget').textContent = sweep
+      ? enabled('gemini')
+        ? 'Up to ' + amount + ' Gemini requests. Charges may apply.'
+        : 'Add your Gemini key for damage detection. Preview uses no AI.'
+      : discovery
+        ? 'Nearby duplicates are grouped. Results load before photo checks finish.'
+        : 'Choose a marker to inspect its evidence.'
+  }
+  budget()
+  $('configure').onclick = () => $('setup').click()
+  for (const k of ['sweep', 'leads', 'local'])
+    $(k).onclick = () => {
+      sweep = k === 'sweep'
+      discovery = k === 'leads'
+      preset(defaultWidth())
+    }
   panel
     .querySelectorAll('[data-m]')
     .forEach((b) => (b.onclick = () => preset(+b.dataset.m)))
-  $('configure').onclick = () => $('setup').click()
-  $('leads').onclick = () => {
-    discovery = true
-    preset(10000)
-  }
-  $('local').onclick = () => {
-    discovery = false
-    preset(500)
-  }
-  if ($('limit')) $('limit').onchange = (e) => (limit = +e.target.value)
-  $('scan').onclick = scan
-  $('scan').disabled = +size() > (discovery ? 226 : 4) || +size() <= 0
-  if ($('scan').disabled) $('scan').textContent = 'Choose a smaller preset'
+  if ($('limit'))
+    $('limit').onchange = (e) => {
+      if (sweep) amount = +e.target.value
+      else limit = +e.target.value
+      budget()
+    }
+  $('scan').onclick = sweep ? visualScan : scan
+  $('scan').disabled =
+    +size() > (sweep ? 25.1 : discovery ? 226 : 4) || +size() <= 0
+  if ($('scan').disabled) $('scan').textContent = 'Resize selection'
 }
+async function visualScan() {
+  change('scan')
+  data = undefined
+  const token = run,
+    b = selection.getBounds()
+  const bounds = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()]
+  loading(
+    'Finding photos',
+    'Checking coverage in four parts of your selection…',
+    area,
+  )
+  try {
+    const here = bounds.map((x) => x.toFixed(5)).join(',')
+    if (lastArea !== here) {
+      sampled.clear()
+      lastArea = here
+    }
+    const plan = await api('photos', {
+      bounds,
+      count: amount,
+      round: pass++,
+      exclude: [...sampled],
+    })
+    if (token !== run) return
+    const result = (data = {
+      visual: true,
+      rows: [],
+      count: plan.total,
+      failed: plan.failures,
+      remaining: plan.remaining,
+      planned: plan.selected.length,
+      ai: plan.ai,
+      done: 0,
+      skipped: 0,
+      finished: false,
+    })
+    if (!plan.selected.length) {
+      result.finished = true
+      list(false)
+      return
+    }
+    for (const pos of plan.selected)
+      L.circleMarker([pos.lat, pos.lon], {
+        radius: 6,
+        weight: 2,
+        color: '#fff',
+        fillColor: '#6788aa',
+        fillOpacity: 0.9,
+      }).addTo(markers)
+    function stop() {
+      result.stopped = true
+      result.finished = true
+      list(false)
+    }
+    render(
+      '<label>Visual scan</label><h2 id="stage"></h2><progress id="bar" value="0" max="' +
+        result.planned +
+        '"></progress><p id="stat"></p><div id="preview"></div><button id="stop">Stop &amp; view results</button>',
+    )
+    $('stop').onclick = stop
+    for (let i = 0; i < result.planned; i++) {
+      if (token !== run || result.stopped) return
+      $('stage').textContent =
+        (plan.ai ? 'Checking ' : 'Loading ') + (i + 1) + ' of ' + result.planned
+      $('stat').textContent =
+        result.rows.filter((x) => x.visual.flagged).length +
+        ' flagged · ' +
+        plan.total +
+        ' photos available'
+      let check
+      try {
+        check = await api('inspect', { id: plan.id, index: i })
+      } catch (e) {
+        result.issue = e.message
+        break
+      }
+      if (token !== run || result.stopped) return
+      result.done++
+      $('bar').value = result.done
+      if (check.skip) {
+        result.skipped++
+        continue
+      }
+      const { row, image } = check
+      sampled.add(row.id)
+      result.rows.push(row)
+      reports.set(row.id, { photos: [image], notes: [], links: [], edits: [] })
+      if (reports.size > 45) reports.delete(reports.keys().next().value)
+      $('preview').innerHTML =
+        '<img alt="Street photograph" class="photo" src="data:' +
+        image.mimeType +
+        ';base64,' +
+        image.data +
+        '"><h3>' +
+        esc(row.visual.status) +
+        '</h3><p>' +
+        esc(row.visual.summary) +
+        '</p>' +
+        link(image.link, image.label)
+      pin(row, () => {})
+    }
+    if (run !== token) return
+    result.finished = true
+    result.rows.sort(
+      (a, b) =>
+        b.score - a.score || b.visual.signs.length - a.visual.signs.length,
+    )
+    list(false)
+  } catch (e) {
+    if (token === run) {
+      area()
+      toast(e.message)
+    }
+  }
+}
+function visualHeader() {
+  const count = data.rows.filter((x) => x.visual.flagged).length
+  return (
+    '<div class="row"><b>' +
+    (data.ai ? count + ' flagged' : 'Photo preview') +
+    '</b><span class="dim">' +
+    data.rows.length +
+    ' of ' +
+    data.count +
+    ' views</span></div>' +
+    '<p class="hint">' +
+    (data.ai
+      ? 'Flags indicate visible damage only. Check the date and current condition.'
+      : 'Add a Gemini key to check these views for damage.') +
+    '</p>' +
+    (Object.keys(data.failed).length
+      ? '<p class="warning">' +
+        esc(Object.keys(data.failed).join(', ')) +
+        ' coverage incomplete.</p>'
+      : '') +
+    (data.issue ? '<p class="warning">' + esc(data.issue) + '</p>' : '') +
+    (data.skipped ? '<p>' + data.skipped + ' images unavailable.</p>' : '') +
+    '<button id="again" class="primary">' +
+    (data.remaining <= data.rows.length && data.count
+      ? 'Review again'
+      : 'Sample new photos') +
+    '</button>'
+  )
+}
+
 $('draw').onclick = () => {
   if (mode === 'draw') return area()
   change('draw')
@@ -293,7 +589,7 @@ $('draw').onclick = () => {
   $('map').style.cursor = 'crosshair'
   render(
     '<label>Custom boundary</label><h2 id="guide">Click the first corner</h2><p>Select two opposite corners on UK land. Maximum ' +
-      (discovery ? '15 km across' : '4 km²') +
+      (sweep ? '5 km across' : discovery ? '15 km across' : '4 km²') +
       '.</p><button id="cancel">Cancel</button>',
   )
   $('cancel').onclick = area
@@ -342,7 +638,8 @@ $('search').onsubmit = async (e) => {
         $('hits').textContent = ''
         $('place').value = p.display_name
         focus([+p.lat, +p.lon], 16)
-        preset(discovery ? 10000 : 500)
+        mode = 'search'
+        preset(defaultWidth())
       }
       $('hits').append(b)
     }
@@ -364,6 +661,7 @@ function name(x) {
   )
 }
 function summary(x) {
+  if (x.visual) return esc(x.visual.status + (x.year ? ' · ' + x.year : ''))
   const ai = reports.get(x.id)?.ai || x.ai
   return ai
     ? 'AI · ' + esc(ai.verdict)
@@ -534,35 +832,37 @@ function list(book) {
       '</h2>' +
       (book
         ? '<p>Saved on this device.</p>'
-        : data.discovery
-          ? leadHeader()
-          : '<div class="row"><b>' +
-            data.count +
-            ' buildings</b><label>' +
-            size() +
-            ' km²</label></div><p>' +
-            '<b>' +
-            esc(data.source) +
-            '</b> · ' +
-            (data.partial ? 'Some tiles are missing. ' : '') +
-            (data.footprints
-              ? 'Outlines only. No condition tags or edit history. Choose a pin to research it. '
-              : '') +
-            (data.limited
-              ? 'Fallback coverage excludes complex buildings. '
-              : '') +
-            (data.truncated ? 'Partial scan. ' : '') +
-            (data.count > 500 ? 'Showing the top 500. ' : '') +
-            (data.footprints
-              ? ''
-              : 'Ranked by map signals, not probability. ') +
-            (data.reviewed != null
-              ? data.reviewed + ' AI reports completed.'
-              : '') +
-            '</p>' +
-            (data.issue
-              ? '<p class="warning">' + esc(data.issue) + '</p>'
-              : '')) +
+        : data.visual
+          ? visualHeader()
+          : data.discovery
+            ? leadHeader()
+            : '<div class="row"><b>' +
+              data.count +
+              ' buildings</b><label>' +
+              size() +
+              ' km²</label></div><p>' +
+              '<b>' +
+              esc(data.source) +
+              '</b> · ' +
+              (data.partial ? 'Some tiles are missing. ' : '') +
+              (data.footprints
+                ? 'Outlines only. No condition tags or edit history. Choose a pin to research it. '
+                : '') +
+              (data.limited
+                ? 'Fallback coverage excludes complex buildings. '
+                : '') +
+              (data.truncated ? 'Partial scan. ' : '') +
+              (data.count > 500 ? 'Showing the top 500. ' : '') +
+              (data.footprints
+                ? ''
+                : 'Ranked by map signals, not probability. ') +
+              (data.reviewed != null
+                ? data.reviewed + ' AI reports completed.'
+                : '') +
+              '</p>' +
+              (data.issue
+                ? '<p class="warning">' + esc(data.issue) + '</p>'
+                : '')) +
       (book ? '' : '<div id="progress">' + progress() + '</div>') +
       (rows.length
         ? '<input id="filter" class="card" placeholder="Filter by name, type or signal"><div class="row" id="filters"><button class="active" data-filter="all">All</button><button data-filter="signals">Signals</button><button data-filter="ai">AI reports</button></div><div id="rows"></div>'
@@ -581,10 +881,31 @@ function list(book) {
     }
   $('back').onclick = () => {
     if (data) data.stopped = true
-    if (book) preset(discovery ? 10000 : 500)
+    if (book) preset(defaultWidth())
     else area()
   }
-  if (!rows.length) return
+  if ($('again'))
+    $('again').onclick = () => {
+      if (data.remaining <= data.rows.length) sampled.clear()
+      visualScan()
+    }
+  if (!rows.length) {
+    if (!book && data.visual)
+      panel.lastElementChild.textContent = data.issue
+        ? 'Check your configuration before retrying.'
+        : !data.remaining && data.count
+          ? 'All available views were sampled.'
+          : data.stopped
+            ? 'Scan stopped.'
+            : 'No usable photos. Move the area, try a wider square or add Mapillary.'
+    return
+  }
+  if (!book && data.visual && !data.ai) $('filters').hidden = true
+  if (!book && data.visual && data.ai) {
+    $('filters').innerHTML =
+      '<button data-filter="all" class="active">All views</button><button data-filter="flagged">Flagged</button><button data-filter="clues">Any clue</button>'
+    if (data.rows.some((x) => x.visual.flagged)) data.filter ??= 'flagged'
+  }
   if (!book && data.discovery) {
     $('filters').innerHTML =
       '<button data-filter="all" class="active">All</button><button data-filter="photos">Photos</button><button data-filter="recent">Recent</button><button data-filter="ai">AI</button>'
@@ -631,6 +952,8 @@ function list(book) {
       .filter(
         (x) =>
           filter === 'all' ||
+          (filter === 'flagged' && x.visual?.flagged) ||
+          (filter === 'clues' && x.visual?.signs.length > 0) ||
           (filter === 'photos'
             ? x.year ||
               x.id.startsWith('commons/') ||
@@ -690,13 +1013,17 @@ function pin(x, click) {
     radius: x.score > 0 || x.ai ? 8 : 5,
     color: '#161b1c',
     weight: 1.5,
-    fillColor: x.ai
-      ? '#85dcff'
-      : x.score === 15
-        ? '#ffc688'
-        : x.score > 0
-          ? '#c1fa68'
-          : '#f3f3ea',
+    fillColor: x.visual
+      ? x.visual.flagged
+        ? '#ffb662'
+        : '#b5d4ff'
+      : x.ai
+        ? '#85dcff'
+        : x.score === 15
+          ? '#ffc688'
+          : x.score > 0
+            ? '#c1fa68'
+            : '#f3f3ea',
     fillOpacity: 0.95,
   })
     .addTo(markers)
@@ -707,7 +1034,7 @@ function persist() {
   localStorage.sites = JSON.stringify(saved)
   $('total').textContent = saved.length
 }
-function detail(x, book) {
+function detail(x, book, auto = true) {
   change(book ? 'saved' : 'detail')
   focus([x.lat, x.lon], 18)
   pin(x, () => {})
@@ -726,6 +1053,15 @@ function detail(x, book) {
       '</button><button id="review">' +
       (r ? 'Refresh' : 'Research') +
       ' ↗</button></div><div id="pending"></div><details><summary>Add your own aerial or exterior image</summary><p class="hint">Only use images you have permission to share with Gemini. Select a file, then run research.</p><input id="upload" type="file" accept="image/jpeg,image/png,image/webp"></details>' +
+      (x.visual
+        ? '<div class="card"><label>' +
+          esc(x.visual.status) +
+          '</label><p>' +
+          esc(x.visual.summary) +
+          '</p><div class="chips">' +
+          x.visual.signs.map((s) => '<span>' + esc(s) + '</span>').join('') +
+          '</div></div>'
+        : '') +
       (ai
         ? '<div class="card"><label>AI · ' +
           esc(ai.verdict) +
@@ -745,6 +1081,9 @@ function detail(x, book) {
             '</div>',
         )
         .join('') +
+      (enabled('google')
+        ? '<button id="showPano">Google Street View</button>'
+        : '') +
       '<h3>Evidence</h3><p>' +
       esc(x.reasons.join(' · ') || 'No explicit signs of disuse mapped.') +
       '</p>' +
@@ -798,6 +1137,10 @@ function detail(x, book) {
         .join('') +
       '</details><p class="hint">Evidence can be outdated or unrelated. Never assume vacancy or permission to enter.</p>',
   )
+  if ($('showPano')) {
+    $('showPano').onclick = () => panorama(x)
+    if (auto) panorama(x)
+  }
   $('back').onclick = () => list(book)
   if (pending.has(x.id)) {
     const t = run
@@ -806,11 +1149,11 @@ function detail(x, book) {
       '<div class="busy"></div><p>Reviewing evidence…</p>'
     pending.get(x.id).then(
       () => {
-        if (run === t) detail(x, book)
+        if (run === t) detail(x, book, false)
       },
       (err) => {
         if (run === t) {
-          detail(x, book)
+          detail(x, book, false)
           toast(err.message)
         }
       },
@@ -819,7 +1162,7 @@ function detail(x, book) {
   $('star').onclick = () => {
     saved = has ? saved.filter((y) => y.id !== x.id) : [x, ...saved]
     persist()
-    detail(x, book)
+    detail(x, book, false)
   }
   $('review').onclick = async () => {
     const t = run
@@ -844,23 +1187,16 @@ function detail(x, book) {
         attachment = canvas.toDataURL('image/jpeg', 0.85).split(',')[1]
       }
       await research(x, attachment)
-      if (t === run) detail(x, book)
+      if (t === run) detail(x, book, false)
     } catch (e) {
       if (t === run) {
-        detail(x, book)
+        detail(x, book, false)
         toast(e.message)
       }
     }
   }
 }
 $('saved').onclick = () => list(true)
-$('explore').onclick = () => preset(discovery ? 10000 : 500)
+$('explore').onclick = () => preset(defaultWidth())
 focus([53.479, -2.225], 16)
-preset(discovery ? 10000 : 500)
-Promise.resolve(configured)
-  .then((v) => {
-    env = v
-    for (const id of v) $(id).placeholder = 'Configured in .env'
-    if (mode === 'area') area()
-  })
-  .catch((e) => toast(e.message))
+preset(defaultWidth())

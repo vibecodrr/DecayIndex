@@ -308,3 +308,141 @@ test('dense building results rotate through cells and retain strong map signals'
   assert.equal(rows[0], strong)
   assert.ok(rows.slice(0, 3).includes(remote))
 })
+
+import { classify, plan, inspect, sample } from './visual.mjs'
+test('visual flags need multiple distinct clues or major damage and a clear inactive view', () => {
+  const v = {
+    clear: true,
+    active: false,
+    summary: 'Visible on the left',
+    signs: ['boarded windows', 'vegetation intrusion'],
+  }
+  assert.ok(classify(v).flagged)
+  assert.ok(classify({ ...v, signs: ['roof damage'] }).flagged)
+  assert.ok(!classify({ ...v, clear: false }).flagged)
+  assert.ok(!classify({ ...v, active: true }).flagged)
+  assert.ok(
+    !classify({ ...v, signs: ['broken windows', 'broken windows', 'grass'] })
+      .flagged,
+  )
+  assert.throws(() => classify({ signs: [] }))
+})
+test('visual discovery excludes known captions, keeps text out of Gemini and checks each view only once', async () => {
+  const bounds = [53.47, -2.25, 53.49, -2.21],
+    keys = { gemini: 'not-a-live-key' }
+  let inference = 0
+  const json = async (u, o) => {
+    if (u.startsWith('https://commons.wikimedia.org/')) {
+      const page = (title) => ({
+        title,
+        pageid: title.includes('Derelict') ? 9 : 8,
+        coordinates: [{ lat: 53.48, lon: -2.23 }],
+        imageinfo: [
+          {
+            mime: 'image/jpeg',
+            thumburl: 'https://upload.wikimedia.org/test.jpg',
+            descriptionurl: 'https://commons.wikimedia.org/wiki/Test',
+          },
+        ],
+      })
+      return {
+        query: {
+          pages: {
+            8: page('File:Example Mill.jpg'),
+            9: page('File:Derelict house.jpg'),
+          },
+        },
+      }
+    }
+    assert.match(u, /^https:\/\/generativelanguage.googleapis.com\//)
+    assert.ok(!o.body.includes('Example Mill'))
+    assert.ok(!o.body.includes('53.48'))
+    assert.equal(o.headers['x-goog-api-key'], keys.gemini)
+    inference++
+    return {
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  clear: true,
+                  active: false,
+                  signs: ['roof damage'],
+                  summary: 'Missing roof sections',
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    }
+  }
+  const inputs = {
+    json,
+    inUK,
+    photo: async () => ({
+      label: 'Commons',
+      data: 'AQ==',
+      mimeType: 'image/jpeg',
+    }),
+  }
+  const p = await plan({ bounds, count: 3 }, keys, inputs)
+  assert.equal(p.total, 1)
+  const check = { id: p.id, index: 0 }
+  const { row } = await inspect(check, keys, inputs)
+  assert.equal(row.id, 'commons/8')
+  assert.ok(row.visual.flagged)
+  await assert.rejects(inspect(check, keys, inputs), /already checked/)
+  assert.equal(inference, 1)
+  const next = await plan({ bounds, count: 3, exclude: [row.id] }, keys, inputs)
+  assert.equal(next.selected.length, 0)
+  await assert.rejects(plan({ bounds, count: 200 }, keys, inputs))
+})
+test('preview uses no Gemini credits even if a key becomes available mid-scan', async () => {
+  const keys = { mapillary: 'mock-token' }
+  const inputs = {
+    inUK,
+    json: async (url) => {
+      if (url.includes('mapillary.com'))
+        return {
+          data: [
+            {
+              id: '91',
+              geometry: { coordinates: [-2.23, 53.48] },
+              thumb_1024_url: 'https://example.com/image',
+              captured_at: 1700000000000,
+            },
+          ],
+        }
+      if (url.includes('commons.wikimedia')) return {}
+      throw Error('Unexpected AI call')
+    },
+    photo: async () => ({
+      label: 'Mapillary',
+      mimeType: 'image/jpeg',
+      data: 'AQ==',
+    }),
+  }
+  const p = await plan(
+    { bounds: [53.47, -2.25, 53.49, -2.21], count: 3 },
+    keys,
+    inputs,
+  )
+  const check = await inspect(
+    { id: p.id, index: 0 },
+    { ...keys, gemini: 'unused' },
+    inputs,
+  )
+  assert.equal(check.row.visual.status, 'Photo only')
+})
+test('photo sampling avoids adjacent camera positions', () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({
+    lat: 53.48,
+    lon: -2.25 + (i < 38 ? i / 100000 : 0.02 + (i - 38) / 100),
+    id: String(i),
+    priority: 1,
+  }))
+  const picks = sample(rows, [53.47, -2.25, 53.49, -2.21], 6)
+  assert.equal(picks.length, 3)
+})

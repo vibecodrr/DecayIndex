@@ -1,3 +1,6 @@
+import { plan, inspect } from './visual.mjs'
+import { providers, vault } from './vault.mjs'
+const storage = vault()
 import { discover, camera, balanced } from './discovery.mjs'
 import { footprints } from './footprints.bundle.mjs'
 import http from 'node:http'
@@ -5,7 +8,7 @@ import { readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 if (existsSync('.env')) process.loadEnvFile()
-const UA = 'DecayIndex/0.3 (https://github.com/vibecodrr/DecayIndex)'
+const UA = 'DecayIndex/0.4 (https://github.com/vibecodrr/DecayIndex)'
 const uk = JSON.parse(await readFile('uk.json', 'utf8')).map(([ring]) => {
   const xs = ring.map((p) => p[0]),
     ys = ring.map((p) => p[1])
@@ -441,7 +444,7 @@ async function web(x, key) {
 }
 export async function investigate(x, k, attachment) {
   check(
-    /^(way|node|relation|footprint|wiki|commons|heritage|ni)\/[0-9]+$/.test(
+    /^(way|node|relation|footprint|wiki|commons|heritage|ni|mapillary)\/[0-9]+$/.test(
       x.id,
     ) &&
       Number.isFinite(x.lat) &&
@@ -555,7 +558,7 @@ export const server = http.createServer(async (req, res) => {
   const host = '127.0.0.1:' + server.address().port
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://server.arcgisonline.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'",
+    "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://server.arcgisonline.com; style-src 'self' 'unsafe-inline'; frame-src https://www.google.com; frame-ancestors 'none'; object-src 'none'",
   )
   res.setHeader('Cache-Control', 'no-store')
   try {
@@ -583,13 +586,40 @@ export const server = http.createServer(async (req, res) => {
       body += chunk
       check(body.length < 3000000)
     }
-    const p = JSON.parse(body),
-      keys = {}
-    for (const name of ['gemini', 'mapillary', 'tavily'])
-      keys[name] = p.keys?.[name] || process.env[name.toUpperCase() + '_KEY']
+    const p = JSON.parse(body)
     let out
     if (file !== 'scan') await hosted(p.access)
-    if (file === 'config') out = Object.keys(keys).filter((k) => keys[k])
+    if (file === 'settings') await storage.save(p.changes || {})
+    const saved = await storage.load()
+    const keys = Object.fromEntries(
+      providers.map((k) => [
+        k,
+        saved[k] || process.env[k.toUpperCase() + '_KEY'],
+      ]),
+    )
+    if (file === 'config' || file === 'settings')
+      out = providers.filter((k) => keys[k])
+    else if (file === 'panorama') {
+      check(
+        keys.google &&
+          Number.isFinite(p.lat) &&
+          Number.isFinite(p.lon) &&
+          inUK(p.lat, p.lon),
+        'Choose a UK location and set your Maps Embed key.',
+      )
+      out = {
+        url:
+          'https://www.google.com/maps/embed/v1/streetview?' +
+          new URLSearchParams({
+            key: keys.google,
+            location: [p.lat, p.lon].join(','),
+            radius: 80,
+            source: 'outdoor',
+            fov: 90,
+          }),
+      }
+    } else if (file === 'photos') out = await plan(p, keys, { json, inUK })
+    else if (file === 'inspect') out = await inspect(p, keys, { photo, json })
     else if (file === 'discover')
       out = await discover(p.bounds, {
         json,
