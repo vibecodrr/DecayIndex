@@ -446,3 +446,64 @@ test('photo sampling avoids adjacent camera positions', () => {
   const picks = sample(rows, [53.47, -2.25, 53.49, -2.21], 6)
   assert.equal(picks.length, 3)
 })
+
+import { headlines, searchName } from './news.mjs'
+test('News headlines require valid dates and Google News links and deduplicate syndication', () => {
+  const item = (url, date, title) =>
+    '<item><title>' +
+    title +
+    '</title><link>' +
+    url +
+    '</link><pubDate>' +
+    date +
+    '</pubDate></item>'
+  const url = 'https://news.google.com/rss/articles/123'
+  const rows = headlines(
+    '<rss>' +
+      item(url, '2025-01-04', 'Mill &amp; Works - Daily') +
+      item(url, '2025-01-04', 'Mill &amp; Works - Times') +
+      item('javascript:alert(1)', '2024-04-01', 'unsafe') +
+      item(url, 'invalid', 'unknown date') +
+      '</rss>',
+  )
+  assert.deepEqual(
+    rows.map((r) => r.title),
+    ['2025-01-04 · Mill & Works - Daily'],
+  )
+  assert.throws(() => headlines('<html>error</html>'))
+})
+test('Caption queries prefer specific street and building names', () => {
+  assert.equal(
+    searchName('The abandoned pub The Jolly Miller, 162 Fernclough Rd'),
+    'The Jolly Miller',
+  )
+  assert.equal(
+    searchName('Derelict building by Shudehill Tram Station'),
+    'Shudehill Tram Station',
+  )
+  assert.equal(searchName('Abandoned pub'), '')
+})
+
+import { areaSearch } from './server.mjs'
+test('Tavily community queries require opt-in and survive a news outage', async (t) => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    const host = new URL(url).hostname
+    if (host === 'nominatim.openstreetmap.org')
+      return Response.json({ address: { city: 'Manchester' } })
+    if (host === 'api.tavily.com') {
+      calls.push(JSON.parse(opts.body))
+      return Response.json({
+        results: [{ title: 'Mill', url: 'https://example.org' }],
+      })
+    }
+    throw Error('Unavailable')
+  })
+  const b = [53.45, -2.25, 53.47, -2.23]
+  await areaSearch(b, 'test', false)
+  assert.equal(calls.length, 1)
+  const result = await areaSearch(b, 'test', true)
+  assert.equal(calls.length, 3)
+  assert.ok(calls[2].include_domains.includes('reddit.com'))
+  assert.equal(result.feeds[2].items.length, 1)
+})

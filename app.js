@@ -252,8 +252,8 @@ function size() {
     1e6
   ).toFixed(3)
 }
-let discovery = false,
-  fixedSize = 2000
+let discovery = true,
+  fixedSize = 10000
 map.on('dragend', () => {
   if (mode === 'area' && fixedSize) {
     select(centre().toBounds(fixedSize))
@@ -303,7 +303,7 @@ function change(next) {
     else selection.addTo(map)
   }
 }
-let sweep = true,
+let sweep = false,
   amount = 6,
   pass = 0,
   sampled = new Set(),
@@ -319,12 +319,12 @@ function area() {
   const title = sweep
     ? 'Visual scan'
     : discovery
-      ? 'Discover sites'
+      ? 'Research an area'
       : 'Building map'
   const description = sweep
     ? 'Check street photos across the area, including places with no known disuse record.'
     : discovery
-      ? 'Search local records, historic photos and mapped signs of disuse.'
+      ? 'Find local reports, mapped sites and historic photos. Works without extra keys.'
       : 'Browse mapped buildings and inspect individual sites.'
   const count = sweep ? amount : limit
   const options = sweep ? [3, 6, 12, 24] : [0, 1, 3, 5, 10]
@@ -333,7 +333,7 @@ function area() {
       (sweep ? 'active' : '') +
       '">Visual</button><button id="leads" class="' +
       (discovery ? 'active' : '') +
-      '">Discover</button><button id="local" class="' +
+      '">Research</button><button id="local" class="' +
       (!discovery && !sweep ? 'active' : '') +
       '">Buildings</button></div>' +
       '<h2>' +
@@ -390,6 +390,9 @@ function area() {
       '<div class="row"><span>Gemini</span><button id="configure" class="thin">' +
       (enabled('gemini') ? 'Enabled' : 'Add key') +
       ' ↗</button></div></div>' +
+      (discovery && enabled('tavily')
+        ? '<label class="community"><input type="checkbox" id="social"> Public posts · 1 extra Tavily search</label>'
+        : '') +
       '<p id="budget" class="hint"></p>' +
       '<button id="scan" class="primary">' +
       (sweep
@@ -412,7 +415,9 @@ function area() {
         ? 'Up to ' + amount + ' Gemini requests. Charges may apply.'
         : 'Add your Gemini key for damage detection. Preview uses no AI.'
       : discovery
-        ? 'Nearby duplicates are grouped. Results load before photo checks finish.'
+        ? enabled('tavily')
+          ? 'Google News + Tavily. Checks may use credits.'
+          : 'Google News included. Add Tavily for web and community search.'
         : 'Choose a marker to inspect its evidence.'
   }
   budget()
@@ -690,17 +695,24 @@ async function fetchReport(x, attachment) {
 }
 function loading(title, desc, stop) {
   render(
-    '<label>DecayIndex / UK</label><h2>' +
+    '<div class="scanner" aria-hidden="true"></div><label role="status">DecayIndex UK · <span id="elapsed">0s</span></label><h2>' +
       title +
       '</h2><div class="busy"></div><p>' +
       desc +
       '</p><button id="cancel">Stop</button>',
   )
+  const clock = $('elapsed'),
+    start = Date.now()
+  const timer = setInterval(() => {
+    if (!clock.isConnected) return clearInterval(timer)
+    clock.textContent = Math.floor((Date.now() - start) / 1000) + 's'
+  }, 1000)
   $('cancel').onclick = stop
 }
 async function scan() {
+  const social = !!$('social')?.checked
   if (+size() > (discovery ? 226 : 4) || +size() <= 0)
-    return toast('Choose between 0.001 and 4 km²')
+    return toast('Resize the selected area')
   change('scan')
   data = undefined
   const token = run,
@@ -708,12 +720,13 @@ async function scan() {
   loading(
     discovery ? 'Searching local sources' : 'Scanning buildings',
     discovery
-      ? 'Checking geotagged photos, articles, heritage records and disuse tags. Nearby duplicates will be grouped.'
+      ? 'Looking for local reports and checking locations against maps, photographs and heritage records.'
       : 'Checking mapped buildings…',
     area,
   )
   try {
     const found = await api(discovery ? 'discover' : 'scan', {
+      social,
       bounds: [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(
         (v) => +v.toFixed(7),
       ),
@@ -794,6 +807,27 @@ function progress() {
     (data.issue ? '<p class="warning">' + esc(data.issue) + '</p>' : '')
   )
 }
+function paths(place) {
+  if (!place) return ''
+  const q = encodeURIComponent(
+    '"' + place + '" UK derelict abandoned buildings',
+  )
+  return (
+    '<div class="paths">' +
+    [
+      ['Google', 'https://www.google.co.uk/search?q='],
+      ['Reddit', 'https://www.reddit.com/search/?q='],
+      ['YouTube', 'https://www.youtube.com/results?search_query='],
+      [
+        'Forums',
+        'https://www.google.co.uk/search?q=site%3A28dayslater.co.uk%20',
+      ],
+    ]
+      .map(([title, url]) => link(url + q, title))
+      .join('') +
+    '</div>'
+  )
+}
 function leadHeader() {
   return (
     '<div class="row"><b>' +
@@ -802,7 +836,9 @@ function leadHeader() {
     data.spacing +
     ' m apart</label></div><p class="hint">From ' +
     data.count +
-    ' possible sites. Green marks disuse clues, amber marks risk records and blue marks AI reports. Check the dates.</p><details><summary>Sources & coverage</summary>' +
+    ' possible sites. Check dates and current use.</p>' +
+    paths(data.locality) +
+    '<details><summary>Sources & coverage</summary>' +
     data.status
       .map(
         (s) =>
@@ -815,10 +851,23 @@ function leadHeader() {
       .join('') +
     '</details>' +
     (data.articles?.length
-      ? '<details><summary>Unmapped web results (' +
+      ? '<details class="stories" open><summary>Read web leads (' +
         data.articles.length +
-        ')</summary><p class="hint">No confident location match. Check the source.</p>' +
-        data.articles.map((a) => link(a.url, a.title)).join('') +
+        ')</summary><p class="hint">Unpinned stories may be outside your selection. Check the original report.</p>' +
+        data.articles
+          .slice(0, 2)
+          .map((a) => link(a.url, a.title))
+          .join('') +
+        (data.articles.length > 2
+          ? '<details><summary>Show ' +
+            (data.articles.length - 2) +
+            ' more</summary>' +
+            data.articles
+              .slice(2)
+              .map((a) => link(a.url, a.title))
+              .join('') +
+            '</details>'
+          : '') +
         '</details>'
       : '')
   )
@@ -1097,6 +1146,20 @@ function detail(x, book, auto = true) {
             'OpenStreetMap · ' + x.id,
           )) +
       link(
+        'https://www.google.co.uk/search?q=' +
+          encodeURIComponent(
+            [
+              x.searchName || x.t.name || x.name,
+              x.t['addr:street'],
+              x.locality,
+              'UK latest news redevelopment reopened demolished',
+            ]
+              .filter(Boolean)
+              .join(' '),
+          ),
+        'Check current use on Google',
+      ) +
+      link(
         'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' +
           x.lat +
           ',' +
@@ -1200,3 +1263,31 @@ $('saved').onclick = () => list(true)
 $('explore').onclick = () => preset(defaultWidth())
 focus([53.479, -2.225], 16)
 preset(defaultWidth())
+
+if (
+  matchMedia(
+    '(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)',
+  ).matches
+) {
+  let frame, point
+  document.addEventListener(
+    'pointermove',
+    (e) => {
+      point = e
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        for (const el of [
+          point.target.closest('#panel,#search,dialog'),
+          point.target.closest('button,.result'),
+        ]) {
+          if (!el) continue
+          const box = el.getBoundingClientRect()
+          el.style.setProperty('--mx', point.clientX - box.left + 'px')
+          el.style.setProperty('--my', point.clientY - box.top + 'px')
+        }
+      })
+    },
+    { passive: true },
+  )
+}

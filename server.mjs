@@ -1,3 +1,4 @@
+import { news } from './news.mjs'
 import { plan, inspect } from './visual.mjs'
 import { providers, vault } from './vault.mjs'
 const storage = vault()
@@ -378,7 +379,7 @@ async function history(id) {
       .slice(0, 350),
   ])
 }
-async function areaSearch([s, w, n, e], key) {
+export async function areaSearch([s, w, n, e], key, social) {
   const lat = (s + n) / 2,
     lon = (w + e) / 2
   const delay = last + 1100 - Date.now()
@@ -391,23 +392,89 @@ async function areaSearch([s, w, n, e], key) {
       '&lon=' +
       lon,
   )
-  const place = [a.suburb || a.village, a.town || a.city || a.county, 'UK']
-    .filter(Boolean)
-    .join(' ')
-  const query =
-    place +
-    ' derelict abandoned empty buildings vacant mills closure plans redevelopment'
-  const result = await json('https://api.tavily.com/search', {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + key,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ query, max_results: 10, search_depth: 'basic' }),
-  })
-  return result.results
+  const place = a.town || a.village || a.city || a.suburb || a.county
+  check(place)
+  const jobs = {
+    'Google News': news(
+      request,
+      '"' +
+        place +
+        '" (derelict OR abandoned OR disused OR boarded-up OR vacant) (building OR mill OR factory OR pub OR cinema OR hotel OR hospital OR site) when:5y',
+    ).then((rows) =>
+      rows
+        .filter((r) =>
+          /derelict|abandoned|disused|boarded.up|vacant|empty|disrepair/i.test(
+            r.title,
+          ),
+        )
+        .slice(0, 35),
+    ),
+  }
+  async function search(query, domains) {
+    const result = await json('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + key,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        query,
+        max_results: 10,
+        search_depth: 'basic',
+        include_domains: domains,
+      }),
+    })
+    return result.results
+  }
+  if (key) {
+    jobs['Web search'] = search(
+      place +
+        ' UK derelict abandoned buildings closures vacant mills redevelopment',
+    )
+    if (social)
+      jobs['Community posts'] = search(
+        '"' + place + '" UK abandoned buildings urbex derelict',
+        [
+          'reddit.com',
+          'youtube.com',
+          '28dayslater.co.uk',
+          'flickr.com',
+          'derelictplaces.co.uk',
+        ],
+      )
+  }
+  const settled = await Promise.allSettled(Object.values(jobs))
+  return {
+    place,
+    feeds: settled.map((r, i) => ({
+      source: Object.keys(jobs)[i],
+      items: r.value,
+    })),
+  }
 }
 async function web(x, key) {
+  const name = x.searchName ?? x.t.name?.trim()
+  const items = await Promise.allSettled([
+    name && x.locality
+      ? news(
+          request,
+          '"' +
+            name.slice(0, 90) +
+            '" "' +
+            x.locality +
+            '" (demolished OR reopened OR converted OR plans OR closed OR abandoned OR derelict) when:5y',
+        ).then((rows) =>
+          rows
+            .filter((r) => r.title.toLowerCase().includes(name.toLowerCase()))
+            .slice(0, 5)
+            .map((r) => ({ ...r, text: r.content })),
+        )
+      : [],
+    key ? widerWeb(x, key) : [],
+  ])
+  return items.flatMap((r) => r.value || [])
+}
+async function widerWeb(x, key) {
   const delay = last + 1100 - Date.now()
   if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
   check(Date.now() - last >= 1000)
@@ -457,7 +524,7 @@ export async function investigate(x, k, attachment) {
     overhead(x.lat, x.lon),
     street(x, k.mapillary),
     history(x.id),
-    k.tavily ? web(x, k.tavily) : [],
+    web(x, k.tavily),
     k.mapillary && x.id.startsWith('commons/') ? commonsPhoto(x) : null,
   ])
   const photos = [view.value, original.value, sky.value].filter(
@@ -489,7 +556,15 @@ export async function investigate(x, k, attachment) {
     result.notes.push('Mapillary unavailable or no coverage')
   if (!edits.value && /^(way|relation|node)\//.test(x.id))
     result.notes.push('Edit history unavailable')
-  if (!result.links.length)
+  if (links.value?.some((l) => l.date))
+    result.notes.push(
+      'News matches are based on headlines. Verify the address, date and current use in the original stories.',
+    )
+  else if (!links.value?.length && x.locality && x.t.name)
+    result.notes.push(
+      'No additional web evidence found. Current use is unverified.',
+    )
+  else if (!result.links.length)
     result.notes.push(
       k.tavily
         ? 'Web search failed or empty'
@@ -625,7 +700,7 @@ export const server = http.createServer(async (req, res) => {
         json,
         inUK,
         score: (rows) => scoreRows(rows, p.access),
-        search: keys.tavily ? (b) => areaSearch(b, keys.tavily) : null,
+        search: (b) => areaSearch(b, keys.tavily, p.social === true),
       })
     else if (file === 'scan') out = await scan(p.bounds, p.access)
     else if (file === 'research')

@@ -1,4 +1,5 @@
-﻿export function camera(p, lat, lon) {
+import { searchName } from './news.mjs'
+export function camera(p, lat, lon) {
   const [x, y] = p.geometry.coordinates
   const east = (lon - x) * Math.cos((lat * Math.PI) / 180)
   const north = lat - y
@@ -225,7 +226,7 @@ async function mapped(json, b) {
       const r = await json(
         'https://' + host + '/api/interpreter?data=' + encodeURIComponent(q),
         undefined,
-        6500,
+        4500,
       )
       if (r.remark || !r.elements) continue
       return r.elements.map((x) => {
@@ -292,9 +293,9 @@ export function matchArticles(rows, articles) {
   for (const item of articles) {
     const text = clean(item.content).slice(0, 750),
       combined = item.title + ' ' + text
-    if (!state.test(combined)) continue
+    if (!state.test(combined) && !counter.test(combined)) continue
     for (const row of rows) {
-      const title = norm(row.name)
+      const title = norm(searchName(row.name) || row.name)
         .replace(/^(the |a )?(derelict |abandoned |disused )/, '')
         .split(' road junction')[0]
         .split(' ')
@@ -314,7 +315,8 @@ export function matchArticles(rows, articles) {
       row.reasons.unshift(
         conflict ? 'Possible reuse or demolition' : 'Web mention of disuse',
       )
-      row.score += conflict ? -35 : 35
+      if (row.reasons.filter((v) => v === row.reasons[0]).length === 1)
+        row.score += conflict ? -35 : 35
     }
   }
 }
@@ -343,6 +345,7 @@ export async function discover(b, { json, inUK, score, search }) {
     jobs['NI Heritage'] = register(json, b, true)
   if (search) jobs['Web search'] = search(b)
   const results = await Promise.allSettled(Object.values(jobs))
+  let locality = ''
   const status = [],
     rows = [],
     articles = []
@@ -353,8 +356,28 @@ export async function discover(b, { json, inUK, score, search }) {
       continue
     }
     if (source === 'Web search') {
-      articles.push(...r.value)
-      status.push({ source, count: r.value.length })
+      locality = r.value.place || ''
+      for (const feed of r.value.feeds || [{ source, items: r.value }]) {
+        status.push({
+          source: feed.source,
+          count: feed.items?.length || 0,
+          error: !feed.items,
+        })
+        for (const [rank, item] of (feed.items || []).entries())
+          if (
+            item.title &&
+            /^https:\/\//.test(item.url) &&
+            !articles.some((a) => a.url === item.url)
+          )
+            articles.push({
+              ...item,
+              rank,
+              title:
+                feed.source === 'Community posts'
+                  ? 'Community · ' + item.title
+                  : item.title,
+            })
+      }
       continue
     }
     const items = r.value.filter(inside)
@@ -363,6 +386,7 @@ export async function discover(b, { json, inUK, score, search }) {
     rows.push(...items)
   }
   if (articles.length) {
+    articles.sort((a, b) => a.rank - b.rank)
     const places = (await locateArticles(articles, b, json)).filter(inside)
     rows.push(...places)
   }
@@ -382,8 +406,13 @@ export async function discover(b, { json, inUK, score, search }) {
   )
   const valid = sites.filter((x) => x.score > 0)
   const selected = spread(valid, spacing)
+  for (const x of selected) {
+    x.locality = locality
+    x.searchName = searchName(x.t.name || x.name || '')
+  }
   return {
     discovery: true,
+    locality,
     source: 'Online research',
     count: valid.length,
     rows: selected,
@@ -391,7 +420,7 @@ export async function discover(b, { json, inUK, score, search }) {
     status,
     articles: articles
       .filter(
-        (a) => !sites.some((x) => x.evidence.some((l) => l.url === a.url)),
+        (a) => !selected.some((x) => x.evidence.some((l) => l.url === a.url)),
       )
       .map(({ title, url }) => ({ title, url })),
   }
@@ -408,14 +437,14 @@ export async function locateArticles(articles, b, json) {
       /\b(?:[A-Z][a-zA-Z'’\-]+\s+){1,4}(?:Mill|Hotel|Hospital|School|Hall|Theatre|House|Cinema|Factory|Works|Brewery|Warehouse|Church|Chapel|Inn|Depot|Baths|Manor|Castle|Prison|Tower|Station)\b/g
     for (const term of body.match(pattern) || []) {
       const name = term.replace(
-        /^(?:The |Former |Abandoned |Derelict |Inside |Disused )+/,
+        /^(?:The |Former |Abandoned |Derelict |Inside |Disused |Vacant |Empty |Old Derelict )+/,
         '',
       )
       if (name.includes(' ') && name.length >= 8) queries.set(name, article)
     }
   }
   const rows = []
-  for (const [name, a] of [...queries].slice(0, 3)) {
+  for (const [name, a] of [...queries].slice(0, 5)) {
     try {
       const u =
         'https://photon.komoot.io/api/?' +
@@ -425,7 +454,7 @@ export async function locateArticles(articles, b, json) {
           lang: 'en',
           limit: 5,
         })
-      const r = await json(u, undefined, 3500)
+      const r = await json(u, undefined, 2100)
       const matches = r.features.filter(
         (f) =>
           norm(f.properties.name) === norm(name) &&
