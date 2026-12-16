@@ -410,6 +410,12 @@ export async function areaSearch([s, w, n, e], key, social) {
         .slice(0, 35),
     ),
   }
+  jobs['Local notices'] = news(
+    request,
+    '"' +
+      place +
+      '" ("section 215" OR "untidy land" OR "dangerous structure" OR "long-term empty" OR "boarded up" OR "derelict premises") when:5y',
+  ).then((rows) => rows.slice(0, 15))
   async function search(query, domains) {
     const result = await json('https://api.tavily.com/search', {
       method: 'POST',
@@ -700,6 +706,7 @@ export const server = http.createServer(async (req, res) => {
         json,
         inUK,
         score: (rows) => scoreRows(rows, p.access),
+        previous: p.previous,
         search: (b) => areaSearch(b, keys.tavily, p.social === true),
       })
     else if (file === 'scan') out = await scan(p.bounds, p.access)

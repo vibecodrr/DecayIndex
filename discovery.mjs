@@ -136,7 +136,11 @@ async function wiki(json, b, commons, term) {
     const name = clean(p.title)
       .replace(/^File:/, '')
       .replace(/( - geograph.org.uk - \d+)?\.(jpg|jpeg|png)$/i, '')
-    const direct = state.test(name)
+    const direct =
+      state.test(name) &&
+      !/\b(?:disused (?:railway (?!building|station building)|canal|line|track|viaduct|bridge|tunnel|platform|siding|road|footpath|tramway)|vacant (?:land|lot|plot|site)|abandoned (?:car|van|boat))\b/i.test(
+        name,
+      )
     if (commons && !direct) return []
     const date = clean(
       r.imageinfo?.[0]?.extmetadata?.DateTimeOriginal?.value,
@@ -244,7 +248,8 @@ async function mapped(json, b) {
   throw Error('No map provider')
 }
 export function spread(rows, spacing, limit = 60) {
-  const todo = [...rows].sort((a, b) => b.score - a.score)
+  const rank = (x) => x.priority ?? x.score
+  const todo = [...rows].sort((a, b) => rank(b) - rank(a))
   const result = []
   while (todo.length && result.length < limit) {
     let best = -1,
@@ -253,7 +258,7 @@ export function spread(rows, spacing, limit = 60) {
       const r = todo[i],
         distance = Math.min(Infinity, ...result.map((x) => metres(x, r)))
       if (distance < spacing) continue
-      const v = r.score + Math.min(26, (distance / spacing) * 2.5)
+      const v = rank(r) + Math.min(26, (distance / spacing) * 2.5)
       if (v > value) {
         value = v
         best = i
@@ -320,7 +325,35 @@ export function matchArticles(rows, articles) {
     }
   }
 }
-export async function discover(b, { json, inUK, score, search }) {
+export function prioritise(sites, previous = []) {
+  const seen = new Set(Array.isArray(previous) ? previous.slice(-1000) : [])
+  const checked = sites.filter((y) => seen.has(y.id))
+  for (const x of sites) {
+    const covered =
+      x.evidence.some((e) => ['wiki', 'web'].includes(e.kind)) ||
+      sites.some(
+        (y) =>
+          y !== x &&
+          metres(x, y) < 65 &&
+          (y.id.startsWith('wiki/') ||
+            y.evidence.some((e) => e.kind === 'web')),
+      )
+    const local =
+      /^(way|node|relation)\//.test(x.id) || x.id.startsWith('commons/')
+    x.lowProfile =
+      local &&
+      !covered &&
+      x.evidence.length <= 1 &&
+      !/\b(?:famous|iconic|urbex)\b/i.test(x.name)
+    x.reviewedBefore = seen.has(x.id) || checked.some((y) => metres(x, y) < 55)
+    x.priority =
+      Math.min(95, x.score) +
+      (x.lowProfile ? 35 : 0) -
+      (covered ? 25 : 0) -
+      (x.reviewedBefore ? 180 : 0)
+  }
+}
+export async function discover(b, { json, inUK, score, search, previous }) {
   if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite))
     throw Error('Invalid area')
   const [s, w, n, e] = b
@@ -337,6 +370,9 @@ export async function discover(b, { json, inUK, score, search }) {
   const jobs = {
     Wikipedia: wiki(json, b, false),
     'Derelict photos': wiki(json, b, true, 'derelict'),
+    'Disused buildings': wiki(json, b, true, 'disused'),
+    'Boarded premises': wiki(json, b, true, '"boarded up"'),
+    'Vacant buildings': wiki(json, b, true, 'vacant'),
     'Abandoned photos': wiki(json, b, true, 'abandoned'),
     OpenStreetMap: mapped(json, b),
   }
@@ -392,12 +428,14 @@ export async function discover(b, { json, inUK, score, search }) {
   }
   if (!status.some((s) => !s.error))
     throw Error('Online sources are busy. Try again in a moment.')
-  const sites = mergeSites(rows.filter((x) => x.score > 0))
+  const sites = mergeSites([
+    ...new Map(rows.filter((x) => x.score > 0).map((x) => [x.id, x])).values(),
+  ])
   matchArticles(sites, articles)
   const spacing = Math.max(
     40,
     Math.min(
-      350,
+      140,
       Math.min(
         111320 * (n - s),
         111320 * (e - w) * Math.cos((s * Math.PI) / 180),
@@ -405,6 +443,7 @@ export async function discover(b, { json, inUK, score, search }) {
     ),
   )
   const valid = sites.filter((x) => x.score > 0)
+  prioritise(valid, previous)
   const selected = spread(valid, spacing)
   for (const x of selected) {
     x.locality = locality

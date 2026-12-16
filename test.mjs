@@ -507,3 +507,23 @@ test('Tavily community queries require opt-in and survive a news outage', async 
   assert.ok(calls[2].include_domains.includes('reddit.com'))
   assert.equal(result.feeds[2].items.length, 1)
 })
+
+import { prioritise } from './discovery.mjs'
+test('fresh single-source leads get priority and previous checks suppress nearby duplicates', () => {
+  const rows = ['wiki/2', 'commons/1', 'commons/3', 'commons/4'].map(
+    (id, i) => ({
+      id,
+      name: 'Example Mill',
+      lat: 53 + [0, 0.01, 0.0101, 0.02][i],
+      lon: -2,
+      score: i ? 65 : 99,
+      evidence: [{ kind: id.split('/')[0] }],
+    }),
+  )
+  prioritise(rows, ['commons/1'])
+  assert.equal(rows[0].lowProfile, false)
+  assert.equal(rows[2].reviewedBefore, true)
+  assert.equal(rows[3].reviewedBefore, false)
+  assert.ok(rows[3].priority > rows[0].priority)
+  assert.equal(rows[3].score, 65)
+})

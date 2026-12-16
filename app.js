@@ -324,7 +324,7 @@ function area() {
   const description = sweep
     ? 'Check street photos across the area, including places with no known disuse record.'
     : discovery
-      ? 'Find local reports, mapped sites and historic photos. Works without extra keys.'
+      ? 'Look for overlooked buildings. Fresh leads with little coverage come first.'
       : 'Browse mapped buildings and inspect individual sites.'
   const count = sweep ? amount : limit
   const options = sweep ? [3, 6, 12, 24] : [0, 1, 3, 5, 10]
@@ -666,6 +666,9 @@ function name(x) {
   )
 }
 function summary(x) {
+  if (x.reviewedBefore) return 'Previously checked · ' + esc(x.reasons[0] || '')
+  if (x.lowProfile && !x.ai)
+    return 'Limited coverage · ' + esc(x.reasons[0] || '')
   if (x.visual) return esc(x.visual.status + (x.year ? ' · ' + x.year : ''))
   const ai = reports.get(x.id)?.ai || x.ai
   return ai
@@ -709,6 +712,13 @@ function loading(title, desc, stop) {
   }, 1000)
   $('cancel').onclick = stop
 }
+const reviewed = new Set(JSON.parse(localStorage.reviewedSites || '[]'))
+function rememberSite(x) {
+  reviewed.add(x.id)
+  try {
+    localStorage.reviewedSites = JSON.stringify([...reviewed].slice(-1000))
+  } catch {}
+}
 async function scan() {
   const social = !!$('social')?.checked
   if (+size() > (discovery ? 226 : 4) || +size() <= 0)
@@ -726,6 +736,7 @@ async function scan() {
   )
   try {
     const found = await api(discovery ? 'discover' : 'scan', {
+      previous: discovery ? [...reviewed].slice(-1000) : undefined,
       social,
       bounds: [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(
         (v) => +v.toFixed(7),
@@ -734,7 +745,11 @@ async function scan() {
     if (token !== run) return
     data = found
     const top = found.rows
-      .filter((x) => x.score > 0 && (!found.discovery || x.score > 15))
+      .filter(
+        (x) =>
+          x.score > 0 &&
+          (!found.discovery || (!x.reviewedBefore && x.score > 15)),
+      )
       .slice(0, limit)
     if (
       (found.discovery || enabled('gemini')) &&
@@ -747,6 +762,7 @@ async function scan() {
         if (data !== found || found.stopped) break
         try {
           const r = await research(x)
+          if (found.discovery) rememberSite(x)
           if (r.photos.some((p) => !p.label.startsWith('Sentinel')))
             found.checks.photos++
           if (r.ai) found.checks.ai++
@@ -836,7 +852,9 @@ function leadHeader() {
     data.spacing +
     ' m apart</label></div><p class="hint">From ' +
     data.count +
-    ' possible sites. Check dates and current use.</p>' +
+    ' possible sites. ' +
+    data.rows.filter((x) => x.lowProfile && !x.reviewedBefore).length +
+    ' fresh leads with limited coverage in these sources.</p><button class="thin" id="fresh">Only show these leads</button>' +
     paths(data.locality) +
     '<details><summary>Sources & coverage</summary>' +
     data.status
@@ -874,7 +892,11 @@ function leadHeader() {
 }
 function list(book) {
   change(book ? 'saved' : 'results')
-  const rows = book ? saved : data.rows
+  const rows = book
+    ? saved
+    : data.fresh
+      ? data.rows.filter((x) => x.lowProfile && !x.reviewedBefore)
+      : data.rows
   render(
     '<button class="thin" id="back">← &nbsp; New scan</button><h2>' +
       (book ? 'Saved buildings' : 'Scan results') +
@@ -918,9 +940,22 @@ function list(book) {
         : '<p>' +
           (book
             ? 'Save a building from its report to revisit it here.'
-            : 'No matching records here. Try a wider area or switch to All buildings.') +
+            : data.fresh
+              ? 'No fresh leads with limited coverage. Widen the area or try Visual.'
+              : 'No matching records here. Try a wider area or switch to All buildings.') +
           '</p>'),
   )
+  if ($('fresh')) {
+    $('fresh').textContent = data.fresh
+      ? 'Show all leads'
+      : 'Only show fresh, limited-coverage leads'
+    $('fresh').onclick = () => {
+      data.fresh = !data.fresh
+      data.filter = 'all'
+      data.query = ''
+      list(false)
+    }
+  }
   if ($('progress'))
     $('progress').onclick = (e) => {
       if (e.target.closest('button')) {
@@ -1084,6 +1119,7 @@ function persist() {
   $('total').textContent = saved.length
 }
 function detail(x, book, auto = true) {
+  if (!book && data?.discovery) rememberSite(x)
   change(book ? 'saved' : 'detail')
   focus([x.lat, x.lon], 18)
   pin(x, () => {})
