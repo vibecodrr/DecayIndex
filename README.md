@@ -1,8 +1,35 @@
-# DecayIndex UK
+[![Join the DecayIndex Discord](https://img.shields.io/badge/dcd.gg%2Fdecayindex%20-%20%235865F2?style=for-the-badge&logo=Discord&logoColor=%23808080&color=%235865F2)](https://dcd.gg/decayindex)
 
-[GitHub · vibecodrr/DecayIndex](https://github.com/vibecodrr/DecayIndex) · [Join Discord](https://dcd.gg/decayindex)
+**DecayIndex** is an AI-powered abandoned building discovery and intelligence platform designed to identify, analyse and map potentially abandoned, derelict and forgotten buildings.
 
-DecayIndex helps you research potential disuse of mapped buildings in England, Scotland, Wales and Northern Ireland. Results are leads. They cannot establish occupancy, ownership, structural safety or a right to enter. Respect private property.
+![DecayIndex banner](https://github.com/user-attachments/assets/ead20d26-be1d-48d8-a8ae-6bad80aaa1a1)
+
+[Download for Windows](https://github.com/vibecodrr/DecayIndex/releases/latest/download/DecayIndex-UK-Windows-x64.zip) · [GitHub](https://github.com/vibecodrr/DecayIndex) · [Join Discord](https://dcd.gg/decayindex)
+
+## Overview
+
+Finding out whether a building has fallen into disuse can mean hours of comparing satellite maps, street-level photographs and public records. DecayIndex brings that research together on one interactive map.
+
+Select an area and DecayIndex ranks mapped buildings by signs of disuse and active use. Open a building to explore its history, compare photographs or save it for later. With AI enabled, you can also get a summary of the evidence, including conflicting clues and gaps in coverage.
+
+**DecayIndex is in early alpha and currently covers the UK only** — England, Scotland, Wales and Northern Ireland.
+
+## Core capabilities
+
+- **Area discovery** — Search by town, postcode or landmark, then draw a boundary to find buildings worth investigating.
+- **Satellite and aerial imagery** — Explore a site's surroundings and add your own detailed aerial photographs for AI analysis.
+- **Street-level imagery** — Review nearby photographs where available or open Google Street View for a closer look.
+- **Historical research** — Compare changes in map records with public information about closures, redevelopment and reuse.
+- **AI-assisted analysis** — Ask Gemini to weigh the available evidence for and against abandonment.
+- **Saved discoveries** — Keep a list of buildings and return to their locations and reports.
+
+## Important notice
+
+DecayIndex is intended for research and geographical exploration. A building that appears unused may still be occupied, maintained or privately owned. Results cannot establish vacancy, ownership, structural safety or permission to enter.
+
+**Respect private property.** Never enter a building or restricted area without permission.
+
+---
 
 ## Run on 64-bit Windows
 
