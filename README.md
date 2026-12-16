@@ -1,1 +1,1 @@
-# DecayIndex
+	/assets/DecayIndex_Banner
