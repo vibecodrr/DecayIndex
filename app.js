@@ -38,10 +38,15 @@ async function api(path, params = {}) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       ...params,
+      access: sessionKey,
       keys: path === 'research' ? keys : undefined,
     }),
   })
   const out = await r.json()
+  if (r.status === 401) {
+    location.reload()
+    throw Error(out.error)
+  }
   if (out.error) throw Error(out.error)
   return out
 }
@@ -101,7 +106,9 @@ const aerial = L.tileLayer(
       'Imagery © Esri, Maxar, Earthstar Geographics, GIS User Community',
   },
 ).addTo(map)
-map.attributionControl.addAttribution('Buildings © OpenStreetMap contributors')
+map.attributionControl.addAttribution(
+  'Buildings © OpenStreetMap contributors · OpenFreeMap',
+)
 let errors = 0
 aerial.on('tileerror', () => {
   if (++errors === 5 && map.hasLayer(aerial)) {
@@ -152,7 +159,15 @@ function size() {
     1e6
   ).toFixed(3)
 }
+let fixedSize = 500
+map.on('dragend', () => {
+  if (mode === 'area' && fixedSize) {
+    select(centre().toBounds(fixedSize))
+    area()
+  }
+})
 function preset(m) {
+  fixedSize = m
   const c = centre()
   const bounds = c.toBounds(m)
   const padding = {
@@ -188,7 +203,7 @@ function area() {
   change('area')
   const c = selection.getBounds().getCenter()
   render(
-    '<label>◉ &nbsp; United Kingdom</label><h2>Scan an area</h2><p>Find signs of disuse in mapped buildings. Draw a boundary or choose a size at the map centre.</p><div class="card"><div class="row" style="margin:0"><span class="mono">Selected area</span><b>' +
+    '<label>◉ &nbsp; United Kingdom</label><h2>Scan an area</h2><p>Drag the map to move a preset square, or use Draw area to mark two corners.</p><div class="card"><div class="row" style="margin:0"><span class="mono">Selected area</span><b>' +
       size() +
       ' km²</b></div><p class="mono">' +
       c.lat.toFixed(5) +
@@ -208,8 +223,8 @@ function area() {
         )
         .join('') +
       '</div><hr><label>Research mode</label><div class="row"><b>' +
-      (enabled('gemini') ? 'AI + map signals' : 'Map signals only') +
-      '</b><button class="thin" id="configure">Configure ↗</button></div>' +
+      (enabled('gemini') ? 'AI + map signals' : 'Map scan') +
+      '</b><button class="thin" id="configure">Add API keys</button></div>' +
       (enabled('gemini')
         ? '<p>Research up to <select id="limit">' +
           [1, 3, 5, 10]
@@ -223,7 +238,7 @@ function area() {
             )
             .join('') +
           '</select> top buildings per scan.</p>'
-        : '<p>Add a Gemini key to analyse imagery and history automatically.</p>') +
+        : '<p>Optional AI reports use Gemini. You can also open individual buildings after scanning.</p>') +
       '<button class="primary" id="scan">Scan selected area &nbsp; →</button><p class="hint">Results are research leads only. Respect private property and never enter without permission.</p>',
   )
   panel
@@ -232,6 +247,8 @@ function area() {
   $('configure').onclick = () => $('setup').click()
   if ($('limit')) $('limit').onchange = (e) => (limit = +e.target.value)
   $('scan').onclick = scan
+  $('scan').disabled = +size() > 4 || +size() <= 0
+  if ($('scan').disabled) $('scan').textContent = 'Resize to 0.001–4 km²'
 }
 $('draw').onclick = () => {
   if (mode === 'draw') return area()
@@ -266,6 +283,7 @@ map.on('click', (e) => {
     return
   }
   clearPreview()
+  fixedSize = null
   select([first, e.latlng])
   area()
 })
@@ -299,6 +317,8 @@ document.addEventListener('click', (e) => {
   if (!$('search').contains(e.target)) $('hits').textContent = ''
 })
 function name(x) {
+  if (x.id.startsWith('footprint/'))
+    return 'Outline · ' + x.lat.toFixed(5) + ', ' + x.lon.toFixed(5)
   return esc(
     x.t.name ||
       [x.t['addr:housenumber'], x.t['addr:street']].filter(Boolean).join(' ') ||
@@ -355,7 +375,7 @@ async function scan() {
     })
     if (token !== run) return
     data = found
-    if (enabled('gemini')) {
+    if (enabled('gemini') && !found.footprints) {
       const top = found.rows.slice(0, limit)
       found.reviewed = 0
       for (const x of top) {
@@ -377,9 +397,22 @@ async function scan() {
     list(false)
   } catch (e) {
     if (token === run) {
-      if (data === undefined) area()
-      else list(false)
-      toast(e.message)
+      if (data === undefined) {
+        render(
+          '<label>Scan paused</label><h2>Couldn’t finish this scan</h2><p>' +
+            esc(e.message) +
+            '</p><button id="retry" class="primary">Try again</button><div class="row"><button id="shrink">Use 250 m</button><button id="edit">Edit area</button></div>',
+        )
+        $('retry').onclick = scan
+        $('edit').onclick = area
+        $('shrink').onclick = () => {
+          focus(selection.getBounds().getCenter(), 17)
+          preset(250)
+        }
+      } else {
+        list(false)
+        toast(e.message)
+      }
     }
   }
 }
@@ -391,18 +424,25 @@ function list(book) {
       (book ? 'Saved buildings' : 'Scan results') +
       '</h2>' +
       (book
-        ? '<p>Stored in this browser.</p>'
+        ? '<p>Saved on this device.</p>'
         : '<div class="row"><b>' +
           data.count +
           ' buildings</b><label>' +
           size() +
           ' km²</label></div><p>' +
+          '<b>' +
+          esc(data.source) +
+          '</b> · ' +
+          (data.partial ? 'Some tiles are missing. ' : '') +
+          (data.footprints
+            ? 'Outlines only. No condition tags or edit history. Choose a pin to research it. '
+            : '') +
           (data.limited
             ? 'Fallback coverage excludes complex buildings. '
             : '') +
           (data.truncated ? 'Partial scan. ' : '') +
           (data.count > 500 ? 'Showing the top 500. ' : '') +
-          'Ranked by map signals, not probability. ' +
+          (data.footprints ? '' : 'Ranked by map signals, not probability. ') +
           (data.reviewed != null
             ? data.reviewed + ' AI reports completed.'
             : '') +
@@ -411,7 +451,7 @@ function list(book) {
             ? '<p class="warning">' + esc(data.issue) + '</p>'
             : '')) +
       (rows.length
-        ? '<input id="filter" class="card" placeholder="Filter by name, type or signal"><div id="rows"></div>'
+        ? '<input id="filter" class="card" placeholder="Filter by name, type or signal"><div class="row" id="filters"><button class="active" data-filter="all">All</button><button data-filter="signals">Signals</button><button data-filter="ai">AI reports</button></div><div id="rows"></div>'
         : '<p>' +
           (book
             ? 'Save a building from its report to revisit it here.'
@@ -420,6 +460,14 @@ function list(book) {
   )
   $('back').onclick = () => preset(500)
   if (!rows.length) return
+  if (!book) {
+    map.fitBounds(selection.getBounds(), {
+      paddingTopLeft: [mobile() ? 18 : 398, 100],
+      paddingBottomRight: [30, 55],
+      maxZoom: 18,
+      animate: false,
+    })
+  }
   if (book)
     map.fitBounds(
       rows.map((x) => [x.lat, x.lon]),
@@ -429,15 +477,32 @@ function list(book) {
         paddingBottomRight: [25, 30],
       },
     )
+  let filter = 'all'
+  $('filters').onclick = (e) => {
+    const target = e.target.closest('button')
+    if (!target) return
+    filter = target.dataset.filter
+    for (const b of $('filters').children)
+      b.classList.toggle('active', b === target)
+    paint()
+  }
   function paint() {
     markers.clearLayers()
     const q = $('filter').value.toLowerCase()
-    const filtered = rows.filter((x) =>
-      [name(x), x.t.building, summary(x), ...x.reasons]
-        .join(' ')
-        .toLowerCase()
-        .includes(q),
-    )
+    const filtered = rows
+      .filter(
+        (x) =>
+          filter === 'all' ||
+          (filter === 'signals'
+            ? x.score > 0
+            : !!x.ai || reports.get(x.id)?.ai),
+      )
+      .filter((x) =>
+        [name(x), x.t.building, summary(x), ...x.reasons]
+          .join(' ')
+          .toLowerCase()
+          .includes(q),
+      )
     $('rows').innerHTML =
       filtered
         .map(
@@ -509,7 +574,15 @@ function detail(x, book) {
       '<h3>Mapping evidence</h3><p>' +
       esc(x.reasons.join(' · ') || 'No explicit signs of disuse mapped.') +
       '</p>' +
-      link('https://www.openstreetmap.org/' + x.id, 'OpenStreetMap · ' + x.id) +
+      (x.id.startsWith('footprint/')
+        ? link(
+            'https://www.openstreetmap.org/#map=19/' + x.lat + '/' + x.lon,
+            'View footprint location',
+          )
+        : link(
+            'https://www.openstreetmap.org/' + x.id,
+            'OpenStreetMap · ' + x.id,
+          )) +
       link(
         'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' +
           x.lat +
@@ -593,7 +666,7 @@ $('saved').onclick = () => list(true)
 $('explore').onclick = () => preset(500)
 focus([53.479, -2.225], 16)
 preset(500)
-api('config')
+Promise.resolve(configured)
   .then((v) => {
     env = v
     for (const id of v) $(id).placeholder = 'Configured in .env'

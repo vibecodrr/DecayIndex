@@ -9,6 +9,33 @@
     rel="stylesheet"
     href="style.css"
   />
+  <dialog id="gate">
+    <form id="unlock">
+      <label>DecayIndex UK · Private alpha</label>
+      <h2>Enter your access key</h2>
+      <p>
+        Use the key supplied by the project owner. You’ll need it each time you
+        start the app.
+      </p>
+      <input
+        id="access"
+        type="password"
+        autocomplete="off"
+        aria-label="Access key"
+        placeholder="DI-…"
+        required
+        autofocus
+      />
+      <p role="alert" id="feedback" class="warning"></p>
+      <button class="primary">Unlock DecayIndex →</button>
+      <p class="hint">
+        Need a key?
+        <a href="https://dcd.gg/decayindex" target="_blank" rel="noopener"
+          >Join Discord ↗</a
+        >
+      </p>
+    </form>
+  </dialog>
   <header>
     <strong
       ><svg
@@ -59,8 +86,8 @@
       ><label>CONFIGURATION</label>
       <h2>Research sources</h2>
       <p>
-        Map scans work without keys. Keys entered here last until you refresh
-        the page. You can also use a local .env file.
+        Map scans need no additional API keys. Keys entered here last until you
+        refresh the page. You can also use a local .env file.
       </p>
       <div id="inputs"></div>
       <p>
@@ -72,5 +99,5 @@
     </form>
   </dialog>
   <script src="vendor/dist/leaflet.js"></script>
-  <script src="app.js"></script>
+  <script src="gate.js"></script>
 </html>

@@ -1,0 +1,14 @@
+{
+  "name": "decayindex-uk",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mapbox/vector-tile": "2.0.4",
+    "pbf": "4.0.1"
+  },
+  "devDependencies": {
+    "wrangler": "4.175.0",
+    "@napi-rs/keyring": "1.3.0",
+    "esbuild": "0.25.11"
+  }
+}

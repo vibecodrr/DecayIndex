@@ -472,3 +472,28 @@ aside > * {
     bottom: 12px;
   }
 }
+#gate::backdrop {
+  background: radial-gradient(ellipse at 45% 38%, #263932, #0b1013 70%);
+}
+#gate {
+  padding: 34px;
+  border-top: 3px solid var(--lime);
+}
+#gate input {
+  font:
+    15px Consolas,
+    monospace;
+}
+#gate .hint {
+  text-align: center;
+}
+#gate a {
+  color: var(--lime);
+}
+#panel button:focus-visible,
+#tools button:focus-visible {
+  outline: 2px solid var(--lime);
+}
+#scan:disabled {
+  cursor: not-allowed;
+}

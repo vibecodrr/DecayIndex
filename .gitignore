@@ -5,3 +5,9 @@ pw/
 *.zip
 preview.png
 DecayIndex.exe
+webview-sdk/
+*.dll
+WEBVIEW-*.txt
+node_modules/
+.wrangler/
+*.local

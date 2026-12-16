@@ -1,6 +1,6 @@
 ﻿import test from 'node:test'
 import assert from 'node:assert/strict'
-import { rank, inUK, investigate, server } from './server.mjs'
+import { inUK, investigate, server } from './server.mjs'
 
 test('UK mainland, NI and islands, excluding Crown Dependencies and Ireland', () => {
   for (const p of [
@@ -118,4 +118,66 @@ test('reject cross-origin requests, non-UK scans, oversize areas and private fil
   } finally {
     server.close()
   }
+})
+import worker, { rank } from './worker.mjs'
+import { scan } from './server.mjs'
+import { createHash } from 'node:crypto'
+const token = 'DI-' + '1'.repeat(64)
+test('worker enforces key membership, revocation, region and method', async () => {
+  const keys = new Map()
+  const env = { KEYS: keys }
+  const request = (path, body) =>
+    worker.fetch(
+      new Request('https://example.org/' + path, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'content-length': String(body.length),
+        },
+        body,
+      }),
+      env,
+    )
+  assert.equal((await request('scan', '[]')).status, 401)
+  keys.set(createHash('sha256').update(token).digest('hex'), 'active')
+  assert.equal((await request('verify', '{}')).status, 200)
+  assert.equal((await request('scan', '[1,2,3,4]')).status, 400)
+  assert.equal((await request('issue', '{}')).status, 404)
+  assert.equal(
+    (await (await request('rank', '[{"disused":"yes"}]')).json()).scores[0]
+      .score,
+    48,
+  )
+  keys.clear()
+  assert.equal((await request('rank', '[]')).status, 401)
+  assert.equal((await request('verify', '{}')).status, 401)
+})
+test('scan fails closed when key is invalid or hosting is offline', async (t) => {
+  const bounds = [51.506, -0.101, 51.509, -0.097]
+  let count = 0
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    count++
+    assert.match(url, /workers\.dev\/scan$/)
+    if (count === 1) return new Response(null, { status: 401 })
+    throw Error('offline')
+  })
+  await assert.rejects(scan(bounds, token), /revoked/)
+  await assert.rejects(scan(bounds, token), /access service/)
+  assert.equal(count, 2)
+})
+test('authorised large scan uses outline tiles if the primary providers fail', async (t) => {
+  const bounds = [53.475, -2.233, 53.484, -2.218]
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    if (url.includes('workers.dev')) return Response.json({ fallback: true })
+    assert.ok(!opts.headers.Authorization)
+    if (url.includes('overpass')) return new Response(null, { status: 503 })
+    if (url.endsWith('/planet'))
+      return Response.json({
+        tiles: ['https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf'],
+      })
+    return new Response(new Uint8Array())
+  })
+  const r = await scan(bounds, token)
+  assert.equal(r.source, 'OpenFreeMap')
+  assert.ok(r.footprints)
 })

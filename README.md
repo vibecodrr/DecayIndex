@@ -1,10 +1,12 @@
-[![Join the DecayIndex Discord](https://img.shields.io/badge/dcd.gg%2Fdecayindex%20-%20%235865F2?style=for-the-badge&logo=Discord&logoColor=%23808080&color=%235865F2)](https://dcd.gg/decayindex)
+[![Join the DecayIndex Discord](https://img.shields.io/badge/dcd.gg%2Fdecayindex%20-%20%235865F2?style=for-the-badge&logo=Discord&logoColor=%23808080&color=%235865F2)](https://dcd.gg/decayindex) [![Download for Windows x64](https://img.shields.io/badge/Windows_x64-Download-0078D4?style=for-the-badge)](https://github.com/vibecodrr/DecayIndex/releases/latest/download/DecayIndex-UK-Windows-x64.zip)
 
 **DecayIndex** is an AI-powered abandoned building discovery and intelligence platform designed to identify, analyse and map potentially abandoned, derelict and forgotten buildings.
 
 ![DecayIndex banner](https://github.com/user-attachments/assets/ead20d26-be1d-48d8-a8ae-6bad80aaa1a1)
 
 [Download for Windows](https://github.com/vibecodrr/DecayIndex/releases/latest/download/DecayIndex-UK-Windows-x64.zip) · [GitHub](https://github.com/vibecodrr/DecayIndex) · [Join Discord](https://dcd.gg/decayindex)
+
+**Private alpha** · Ask the project owner for an access key on [Discord](https://dcd.gg/decayindex) before downloading.
 
 ## Overview
 
@@ -34,10 +36,12 @@ DecayIndex is intended for research and geographical exploration. A building tha
 ## Run on 64-bit Windows
 
 1. [Download DecayIndex UK for Windows x64](https://github.com/vibecodrr/DecayIndex/releases/latest/download/DecayIndex-UK-Windows-x64.zip) and extract the entire ZIP into a folder.
-2. Double-click **DecayIndex.exe**. Keep its console open. Your default browser opens [the local app](http://127.0.0.1:48731). If it does not, open that address yourself. Use DecayIndex.cmd as an alternative launcher.
+2. Open **DecayIndex.exe** and enter your access key. The app runs in its own window using the [Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). DecayIndex.cmd provides a browser fallback.
 3. Search for a UK town, postcode or landmark, then select a matching place. Pick a square size or use **Draw area** and click opposite corners. Start with 250 m or 500 m.
-4. Click **Scan selected area**. Open a result or map marker, then choose **Research** or **Save**. Saved entries live in this browser profile. Photos and edit lists are temporary.
-5. Close the console or press Ctrl+C to stop. Internet access is required for live data. Only run one copy at once.
+4. Click **Scan selected area**. Open a result or map marker, then choose **Research** or **Save**. Saved entries stay on this device. The desktop window and your browser use separate profiles. Photos and edit lists are temporary.
+5. Close the app window to stop the local service. Use one copy at a time. An internet connection is required.
+
+The alpha launcher is self-signed. Windows may display an unknown publisher warning. Verify the ZIP against the SHA-256 on the [release page](https://github.com/vibecodrr/DecayIndex/releases/latest). Do not add the certificate to your trusted roots.
 
 ## Optional services
 
@@ -51,24 +55,24 @@ Click **API keys** to enter session keys. For persistent configuration copy .env
 
 With Gemini enabled, choose 1, 3, 5 or 10 top candidates for automatic research. Each reviewed site can use one Gemini request and one Tavily search. Stop prevents further candidates, but a request already sent may finish and incur charges. Check current [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) and [Tavily pricing](https://www.tavily.com/pricing) before enabling billing. Free allowances vary.
 
-Keyless scans use map tags. Research also retrieves available map edits, satellite context and nearby Wikimedia Commons photographs. The Street View link opens Google Maps for manual inspection. Google Street View pixels are never extracted.
+After unlocking the app, basic map scans require no extra API keys. Research also retrieves available map edits, satellite context and nearby Wikimedia Commons photographs. The Street View link opens Google Maps for manual inspection. Google Street View pixels are never extracted.
 
 ## Interpreting results
 
 - Scans cover up to 4 km², under 4 km tall. The selection centre and returned building centres must fall within the bundled approximate UK coastline. Coastal and border locations can be missed.
 - The app requests up to 5,001 map objects and shows the top 500. An explicit abandonment tag ranks above disuse, ruins or vacant shops. Active-use tags lower priority. Equal ranks retain provider order. Blue pins have an AI assessment, green pins indicate positive map signals and white pins are other mapped buildings.
-- Large scans can time out. When Overpass is unavailable, areas up to 0.36 km² can fall back to OSM map data without multipolygon relations. If busy, wait before trying a smaller area. Do not automate bulk scans against public servers.
+- Large scans can time out. When Overpass is unavailable, areas up to 0.36 km² can fall back to OSM map data without multipolygon relations. All sizes can also use [OpenFreeMap](https://openfreemap.org/) building outlines. These may combine buildings and lack condition tags and edit history. Choose a pin for manual research. Automatic AI review is skipped in this mode. If coverage is patchy, retry at 250 m. Do not automate bulk scans against public servers.
 - The Esri aerial basemap is for display only. AI receives 2020 Sentinel-2 regional context, which is too coarse to assess individual roofs. For detail, open a report and attach an aerial or exterior image you are authorised to share, then run Research. Images are resized in the browser.
 - Nearby street photos may face away from a building. Wikimedia photos can also be indoor views. Check the linked original, capture date and creator. Edit dates are mapping activity. Search results can be unrelated. AI verdicts are uncalibrated estimates and can be wrong. An unknown result or missing tag says nothing definite about vacancy.
 
 ## Privacy and attribution
 
-The local server binds to 127.0.0.1. Map providers receive viewport requests, Nominatim receives search terms and reverse lookups, and data sources receive geographic queries. With optional keys, Tavily receives place details, Mapillary receives a search box and Gemini receives building details, available evidence, photos and any attachment. Review each service's terms and data retention before enabling it. Browser storage is local and unencrypted.
+The local server binds to 127.0.0.1. The official app sends the access key over HTTPS to the project’s Cloudflare Worker, which checks its hash against an owner-managed list. Scans send the bounding box and selected public building tags for ranking. The access key is held in memory for the session. The Worker never receives your optional provider keys. Map providers receive viewport requests, Nominatim receives search terms and reverse lookups, and data sources receive geographic queries. With optional keys, Tavily receives place details, Mapillary receives a search box and Gemini receives building details, available evidence, photos and any attachment. Review each service's terms and data retention before enabling it. Browser storage is local and unencrypted.
 
 - [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL, Nominatim and Overpass. [Usage policy](https://operations.osmfoundation.org/policies/nominatim/).
 - [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) and its imagery providers. [Sentinel-2 cloudless by EOX IT Services GmbH](https://s2maps.eu/) contains modified Copernicus Sentinel data 2020, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). For non-commercial research.
 - [Mapillary contributors](https://www.mapillary.com/) and Wikimedia Commons contributors. See individual linked file pages for attribution and licence details.
-- Approximate UK polygon from [Natural Earth via geo-countries](https://github.com/datasets/geo-countries), public domain. [Leaflet](https://leafletjs.com/) 1.9.4 licence in vendor/LICENSE. Node.js runtime licence in NODE-LICENSE.txt.
+- Approximate UK polygon from [Natural Earth via geo-countries](https://github.com/datasets/geo-countries), public domain. [Leaflet](https://leafletjs.com/) 1.9.4 licence in vendor/LICENSE. Node.js runtime licence in NODE-LICENSE.txt. The Windows package includes the WebView2 SDK licence and notices. Vector tile reader licences are in TILES-LICENSE.txt.
 
 ## Develop from source
 
@@ -79,7 +83,18 @@ node --test test.mjs
 node server.mjs --open
 ~~~
 
-Run node smoke.mjs for an optional live London test without configured keys. To rebuild the portable ZIP on Windows, place the official x64 Node 24.14.0 node.exe beside build.cmd and run build.cmd. The launcher uses the Windows .NET Framework C# compiler. Keep NODE-LICENSE.txt in sync when changing runtime versions. The ZIP contains only listed runtime files and never .env.
+Set DECAYINDEX_ACCESS in your environment and run `node smoke.mjs` for an optional authenticated London scan. Never commit a real key. To rebuild the portable ZIP on Windows, place the official x64 Node 24.14.0 node.exe beside build.cmd and run build.cmd. The launcher uses the Windows .NET Framework C# compiler. The desktop build downloads and checks the pinned WebView2 SDK. Set DECAYINDEX_SIGN_CERT to your own code signing certificate thumbprint for optional local signing. Run `npm ci` and `node bundle.mjs` to rebuild the bundled vector tile reader. Keep NODE-LICENSE.txt in sync when changing runtime versions. The ZIP contains only listed runtime files and never .env.
+
+## Service administration
+
+The hosted alpha requires a project key. This applies to the official service and application. The MIT source and older releases remain publicly available. A key can be shared, so issue separate keys and revoke any that leak.
+
+Only the Cloudflare account with management permissions can issue keys for this deployment. The Windows release has no management credentials. In a source checkout, install the admin tools with `npm ci` and sign in with `node owner.mjs login`.
+
+- Run **IssueKey.cmd** or `node owner.mjs issue` to create a key without expiry. Use `node owner.mjs issue 30` for 30 days.
+- The tool saves each secret in a separate plain text file in the DecayIndex-Private folder under your Windows user profile. Share only the contents of the intended file privately. The filename without .txt is its ID. Cloudflare stores a SHA-256 hash, never the raw key in KV.
+- Use `node owner.mjs list` to list IDs or `node owner.mjs revoke ID` to disable one. Revocation can take time to propagate. Deleting a local file does not revoke a key.
+- To host an independent deployment, create a Workers KV namespace in your own account, change the binding ID and service name in wrangler.json, deploy with `npx wrangler deploy`, and update the endpoint in server.mjs. No API for issuing keys is exposed on the public Worker.
 
 ## Licence
 

@@ -1,9 +1,10 @@
-﻿import http from 'node:http'
+import { footprints } from './footprints.bundle.mjs'
+import http from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 if (existsSync('.env')) process.loadEnvFile()
-const UA = 'DecayIndex/1.0 (https://github.com/vibecodrr/DecayIndex)'
+const UA = 'DecayIndex/0.2 (https://github.com/vibecodrr/DecayIndex)'
 const uk = JSON.parse(await readFile('uk.json', 'utf8')).map(([ring]) => {
   const xs = ring.map((p) => p[0]),
     ys = ring.map((p) => p[1])
@@ -53,39 +54,8 @@ function check(ok, msg = 'Invalid request') {
 }
 const within = ([s, w, n, e]) =>
   s >= -85 && n <= 85 && w >= -180 && e <= 180 && s < n && w < e
-export function rank(el) {
-  const t = el.tags || {},
-    reasons = []
-  let score = 0
-  function add(points, label) {
-    score += points
-    reasons.push(label)
-  }
-  if (
-    Object.entries(t).some(
-      ([k, v]) => /^abandoned(:|$)/.test(k) && v !== 'no',
-    ) ||
-    t.building === 'abandoned'
-  )
-    add(80, 'Mapped as abandoned')
-  if (
-    t.ruins === 'yes' ||
-    t.building === 'ruins' ||
-    t.historic === 'ruins' ||
-    t['ruins:building']
-  )
-    add(55, 'Mapped ruins')
-  if (t.disused === 'yes' || t['disused:building'] || t.building === 'disused')
-    add(48, 'Mapped as disused')
-  if (t.vacant === 'yes' || t.shop === 'vacant') add(25, 'Vacancy tag')
-  if (/derelict|abandoned|boarded up/i.test(t.description || ''))
-    add(30, 'Condition mentioned in description')
-  if (
-    t.opening_hours ||
-    (t.shop && t.shop !== 'vacant') ||
-    (t.amenity && t.amenity !== 'closed')
-  )
-    add(-20, 'Possible active use')
+function building(el) {
+  const t = el.tags || {}
   return {
     id: el.type + '/' + el.id,
     ...el.center,
@@ -94,9 +64,40 @@ export function rank(el) {
       t.name ||
       t['addr:street'] ||
       (t.building === 'yes' ? 'Mapped' : t.building || 'Former') + ' building',
-    score: Math.min(100, Math.max(-20, score)),
-    reasons,
   }
+}
+
+// Group identical public tag sets so the service never needs photos, names or addresses.
+async function scoreRows(rows, access) {
+  const unique = new Map()
+  for (const row of rows) {
+    const tags = Object.fromEntries(
+      Object.entries(row.t)
+        .filter(([k]) =>
+          /^(abandoned(:.*)?|building|ruins|historic|ruins:building|disused|disused:building|vacant|shop|description|opening_hours|amenity)$/.test(
+            k,
+          ),
+        )
+        .map(([k, v]) => [k, String(v).slice(0, 350)]),
+    )
+    const k = JSON.stringify(tags)
+    if (!unique.has(k)) unique.set(k, { tags, items: [] })
+    unique.get(k).items.push(row)
+  }
+  const groups = [...unique.values()]
+  for (let i = 0; i < groups.length; i += 250) {
+    const batch = groups.slice(i, i + 250)
+    const result = await hosted(
+      access,
+      batch.map((g) => g.tags),
+      true,
+    )
+    check(result.scores?.length === batch.length, 'Incomplete ranking response')
+    batch.forEach((g, j) =>
+      g.items.forEach((row) => Object.assign(row, result.scores[j])),
+    )
+  }
+  rows.sort((a, b) => b.score - a.score)
 }
 async function smallMap([s, w, n, e]) {
   const r = await request(osm + 'map.json?bbox=' + [w, s, e, n])
@@ -131,7 +132,45 @@ async function smallMap([s, w, n, e]) {
   return { elements: buildings, limited: true }
 }
 
-async function scan(b) {
+const endpoint = 'https://decayindex-uk.decayindex-uk.workers.dev'
+async function hosted(access, bounds, ranking = false) {
+  if (!/^DI-[0-9a-f]{64}$/.test(access || ''))
+    throw Error('Enter a valid DecayIndex access key.')
+  let r
+  try {
+    r = await fetch(
+      endpoint + (ranking ? '/rank' : bounds ? '/scan' : '/verify'),
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + access,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(bounds || {}),
+        redirect: 'error',
+        signal: AbortSignal.timeout(bounds ? 16000 : 9000),
+      },
+    )
+  } catch {
+    throw Error(
+      'Cannot reach the access service. Check your connection to workers.dev and retry.',
+    )
+  }
+  if (r.status === 401) throw Error('Invalid, expired or revoked key.')
+  if (!r.ok)
+    throw Error('Scan service returned ' + r.status + '. Please retry shortly.')
+  const data = await r.json()
+  check(
+    ranking
+      ? Array.isArray(data.scores)
+      : bounds
+        ? data.fallback === true || Array.isArray(data.elements)
+        : data.ok === true,
+    'Unexpected service response',
+  )
+  return data
+}
+export async function scan(b, access) {
   check(
     Array.isArray(b) && b.length === 4 && b.every(Number.isFinite) && within(b),
   )
@@ -147,32 +186,35 @@ async function scan(b) {
     '[out:json][timeout:18][bbox:' +
     b.join(',') +
     '];(nwr["building"]["building"!="no"];nwr["abandoned:building"];nwr["disused:building"];nwr["ruins:building"];);out center 5001;'
-  for (const host of [
-    'overpass.private.coffee',
-    'overpass-api.de',
-    'fallback',
-  ]) {
+  const primary = await hosted(access, b)
+  const sources = [
+    ['Hosted OpenStreetMap', () => primary],
+    [
+      'Overpass',
+      () =>
+        json(
+          'https://overpass.private.coffee/api/interpreter?data=' +
+            encodeURIComponent(q),
+          undefined,
+          9000,
+        ),
+    ],
+  ]
+  if ((n - s) * (e - w) * 12364 * Math.cos((s * Math.PI) / 180) <= 0.36)
+    sources.push(['OSM map', () => smallMap(b)])
+  sources.push(['OpenFreeMap', () => footprints(b, request)])
+  const failed = []
+  for (const [source, read] of sources) {
     try {
-      if (
-        host === 'fallback' &&
-        (n - s) * (e - w) * 12364 * Math.cos((s * Math.PI) / 180) > 0.36
-      )
-        break
-      const data =
-        host === 'fallback'
-          ? await smallMap(b)
-          : await json(
-              'https://' +
-                host +
-                '/api/interpreter?data=' +
-                encodeURIComponent(q),
-              undefined,
-              host === 'overpass-api.de' ? 8500 : 15000,
-            )
+      const data = await read()
+      if (data.fallback) {
+        failed.push(source + ' busy')
+        continue
+      }
       if (data.remark || !data.elements) continue
       const rows = data.elements
         .map((el) =>
-          rank(
+          building(
             el.type === 'node'
               ? { ...el, center: { lat: el.lat, lon: el.lon } }
               : el,
@@ -186,16 +228,31 @@ async function scan(b) {
             x.lon >= w &&
             x.lon <= e,
         )
-        .sort((a, b) => b.score - a.score)
+      try {
+        await scoreRows(rows, access)
+      } catch (e) {
+        e.hosted = true
+        throw e
+      }
       return {
+        source,
+        footprints: data.footprints,
+        partial: data.partial,
         limited: data.limited,
         count: rows.length,
         truncated: data.elements.length >= 5001,
         rows: rows.slice(0, 500),
       }
-    } catch {}
+    } catch (e) {
+      if (e.hosted) throw e
+      failed.push(source + ' ' + (e.cause?.code || e.name))
+    }
   }
-  throw Error('Building servers unavailable. Retry with a smaller area.')
+  throw Error(
+    'Map data unavailable. ' +
+      failed.join(' · ') +
+      '. Check your connection or retry at 250 m.',
+  )
 }
 const osm = 'https://api.openstreetmap.org/api/0.6/'
 async function photo(url, label, link) {
@@ -277,6 +334,7 @@ async function street(lat, lon, key) {
   throw Error('No suitable image')
 }
 async function history(id) {
+  if (id.startsWith('footprint/')) throw Error('No history ID')
   const { elements } = await json(osm + id + '/history.json')
   return elements.slice(-6).map((e) => [
     e.timestamp?.slice(0, 10),
@@ -326,7 +384,7 @@ async function web(x, key) {
 }
 export async function investigate(x, k, attachment) {
   check(
-    /^(way|node|relation)\/[0-9]+$/.test(x.id) &&
+    /^(way|node|relation|footprint)\/[0-9]+$/.test(x.id) &&
       Number.isFinite(x.lat) &&
       Number.isFinite(x.lon) &&
       inUK(x.lat, x.lon) &&
@@ -421,6 +479,7 @@ const files = [
   'index.html',
   'style.css',
   'app.js',
+  'gate.js',
   'vendor/dist/leaflet.js',
   'vendor/dist/leaflet.css',
 ]
@@ -461,8 +520,9 @@ export const server = http.createServer(async (req, res) => {
     for (const name of ['gemini', 'mapillary', 'tavily'])
       keys[name] = p.keys?.[name] || process.env[name.toUpperCase() + '_KEY']
     let out
+    if (file !== 'scan') await hosted(p.access)
     if (file === 'config') out = Object.keys(keys).filter((k) => keys[k])
-    else if (file === 'scan') out = await scan(p.bounds)
+    else if (file === 'scan') out = await scan(p.bounds, p.access)
     else if (file === 'research')
       out = await investigate(p.x, keys, p.attachment)
     else if (file === 'search') {
@@ -476,7 +536,7 @@ export const server = http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json')
     res.end(JSON.stringify(out))
   } catch (e) {
-    res.writeHead(400)
+    res.writeHead(/revoked|access key/.test(e.message) ? 401 : 400)
     res.end(JSON.stringify({ error: e.message }))
   }
 })
