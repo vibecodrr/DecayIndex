@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="/hub.css" />
     <script defer src="/leaflet.js"></script>
     <script defer src="/import.js"></script>
-    <script defer src="/points.js"></script>
+
     <script defer src="/hub.js"></script>
   </head>
   <body>
@@ -43,7 +43,7 @@
         </section>
       </div>
       <footer>
-        <span>© 2026 DecayIndex</span
+        <a href="mailto:support@decayindex.co.uk">support@decayindex.co.uk</a
         ><a href="https://dcd.gg/decayindex" target="_blank" rel="noopener"
           >Discord ↗</a
         ><a
@@ -76,6 +76,11 @@
         /><button aria-label="Search">⌕</button>
         <div id="hits"></div>
       </form>
+      <div id="mapTools" class="glass">
+        <button id="locate" aria-label="My location" title="My location">
+          ◎</button
+        ><button id="basemap">Streets</button>
+      </div>
       <aside id="panel" class="glass"></aside>
       <button id="collapse" class="glass">Full map</button>
       <div id="cross" hidden>＋</div>

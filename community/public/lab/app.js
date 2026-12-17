@@ -1314,7 +1314,7 @@ function detail(x, book, auto = true) {
           .slice(0, 1200),
       }),
     )
-    location.assign('/')
+    location.assign('/maps')
   }
   $('star').onclick = () => {
     saved = has ? saved.filter((y) => y.id !== x.id) : [x, ...saved]

@@ -1,3 +1,4 @@
+import structures from './structures.json'
 import { lab, places } from './research.mjs'
 import { DurableObject } from 'cloudflare:workers'
 import { discover } from '../discovery.mjs'
@@ -108,16 +109,37 @@ async function search(p) {
     const q =
       '[out:json][timeout:9][bbox:' +
       b.join(',') +
-      '];(nwr["tourism"="viewpoint"];nwr["tower:type"="observation"]["access"~"^(yes|permissive|customers)$"];nwr["man_made"~"^(crane|tower|mast)$"]["tourism"="attraction"]["access"~"^(yes|customers)$"];);out center 150;'
+      '];(nwr["man_made"~"^(crane|mast|chimney)$"];nwr["man_made"="tower"]["tower:type"~"^(communication|radio|broadcasting|industrial)$"];);out center 150;'
+    const local = structures
+      .filter(
+        ([y, x]) =>
+          y >= b[0] && y <= b[2] && x >= b[1] && x <= b[3] && inUK(y, x),
+      )
+      .map(([lat, lon, name, kind, id]) => ({
+        lat,
+        lon,
+        name,
+        info: kind + ' · Wikidata · verify current status',
+        url: 'https://www.wikidata.org/wiki/' + id,
+      }))
+
     for (const host of ['overpass-api.de', 'overpass.private.coffee']) {
       try {
         const res = await json(
-          'https://' + host + '/api/interpreter?data=' + encodeURIComponent(q),
-          undefined,
-          5000,
+          'https://' + host + '/api/interpreter',
+          {
+            method: 'POST',
+            body: new URLSearchParams({ data: q }),
+            headers: {
+              'User-Agent':
+                'DecayIndex/0.6.1 (https://decayindex.co.uk; support@decayindex.co.uk)',
+              Accept: 'application/json',
+            },
+          },
+          5500,
         )
         if (!res.elements || res.remark) continue
-        return res.elements
+        const rows = res.elements
           .filter(
             (x) =>
               !['private', 'no', 'restricted', 'military'].includes(
@@ -125,25 +147,36 @@ async function search(p) {
               ) && inUK((x.center || x).lat, (x.center || x).lon),
           )
           .map((x) => ({
-            name: x.tags.name || 'Viewpoint',
+            name:
+              x.tags.name ||
+              (x.tags['tower:type'] || '') + ' ' + x.tags.man_made,
             lat: (x.center || x).lat,
             lon: (x.center || x).lon,
             info: [
-              x.tags.ele ? x.tags.ele + ' m elevation' : '',
-              x.tags.access || 'Check public access',
+              x.tags.height ? x.tags.height + ' m height' : '',
+              x.tags.access || 'Access unknown',
             ]
               .filter(Boolean)
               .join(' · '),
             url: 'https://www.openstreetmap.org/' + x.type + '/' + x.id,
           }))
+        return {
+          rows: [
+            ...rows,
+            ...local.filter(
+              (l) =>
+                !rows.some(
+                  (x) =>
+                    Math.abs(x.lat - l.lat) < 0.0004 &&
+                    Math.abs(x.lon - l.lon) < 0.0006,
+                ),
+            ),
+          ],
+          partial: false,
+        }
       } catch {}
     }
-    throw Object.assign(
-      Error(
-        'Viewpoint data is temporarily unavailable. Try the visitor directory.',
-      ),
-      { status: 503 },
-    )
+    return { rows: local, partial: true }
   }
   return discover(b, {
     inUK,
@@ -195,7 +228,7 @@ export class Hub extends DurableObject {
       `CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,secret TEXT UNIQUE,blocked INTEGER DEFAULT 0,created INTEGER,seen INTEGER DEFAULT 0,sponsor TEXT,display TEXT DEFAULT '',bio TEXT DEFAULT '',region TEXT DEFAULT '',avatar TEXT DEFAULT '',cover TEXT DEFAULT '',accent TEXT DEFAULT '#c7fc77',badges TEXT DEFAULT '[]');CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,who TEXT,expires INTEGER);CREATE TABLE IF NOT EXISTS invitations(issuer TEXT PRIMARY KEY,token TEXT UNIQUE,expires INTEGER,used TEXT);CREATE TABLE IF NOT EXISTS applications(id TEXT PRIMARY KEY,secret TEXT,note TEXT,state TEXT,created INTEGER);CREATE TABLE IF NOT EXISTS ranks(id TEXT PRIMARY KEY,title TEXT,color TEXT,fixed INTEGER);CREATE TABLE IF NOT EXISTS images(id TEXT PRIMARY KEY,parent TEXT,kind TEXT,data BLOB);CREATE INDEX IF NOT EXISTS pics ON images(parent);CREATE TABLE IF NOT EXISTS maps(id TEXT PRIMARY KEY,title TEXT,owner TEXT,kind TEXT);CREATE TABLE IF NOT EXISTS members(map TEXT,who TEXT,accepted INTEGER,PRIMARY KEY(map,who));CREATE TABLE IF NOT EXISTS spots(id TEXT PRIMARY KEY,map TEXT,author TEXT,title TEXT,note TEXT,lat REAL,lon REAL,updated INTEGER);CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY,parent TEXT,author TEXT,title TEXT,body TEXT,created INTEGER);CREATE TABLE IF NOT EXISTS limits(token TEXT PRIMARY KEY,hits INTEGER,expires INTEGER);CREATE INDEX IF NOT EXISTS bymap ON spots(map);CREATE INDEX IF NOT EXISTS bytopic ON posts(parent);CREATE INDEX IF NOT EXISTS bypost ON likes(post);CREATE INDEX IF NOT EXISTS bytarget ON follows(target);CREATE INDEX IF NOT EXISTS byposter ON posts(author);CREATE INDEX IF NOT EXISTS bycreator ON spots(author);CREATE INDEX IF NOT EXISTS bymember ON sessions(who);`,
     )
     this.q(
-      "INSERT OR IGNORE INTO maps VALUES('public','Community map','vibecodrr','public')",
+      "INSERT OR IGNORE INTO maps(id,title,owner,kind) VALUES('public','Community map','vibecodrr','public')",
     )
     this.q(
       "INSERT OR IGNORE INTO accounts(id,secret,created,badges) VALUES('vibecodrr',?,?,?)",
@@ -203,6 +236,22 @@ export class Hub extends DurableObject {
       Date.now(),
       '["owner","verified"]',
     )
+    this
+      .q(`CREATE TABLE IF NOT EXISTS passes(token TEXT PRIMARY KEY,issuer TEXT,used TEXT,created INTEGER);
+CREATE TABLE IF NOT EXISTS comments(id TEXT PRIMARY KEY,spot TEXT,author TEXT,body TEXT,created INTEGER);
+CREATE INDEX IF NOT EXISTS byspot ON comments(spot);
+CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM images WHERE parent IN (SELECT id FROM comments WHERE spot=old.id); DELETE FROM comments WHERE spot=old.id; END;`)
+    for (const [table, columns] of Object.entries({
+      accounts: ['staff INTEGER DEFAULT 0', "links TEXT DEFAULT '{}'"],
+      maps: ["color TEXT DEFAULT '#c3ef87'", "description TEXT DEFAULT ''"],
+      members: ['manager INTEGER DEFAULT 0'],
+      spots: ['risk INTEGER DEFAULT 0'],
+    })) {
+      const existing = this.q('PRAGMA table_info(' + table + ')')
+      for (const col of columns)
+        if (!existing.some((x) => x.name === col.split(' ')[0]))
+          this.q('ALTER TABLE ' + table + ' ADD COLUMN ' + col)
+    }
     for (const [title, color] of [
       ['Owner', '#d1ff79'],
       ['Verified', '#69c4ff'],
@@ -326,11 +375,16 @@ export class Hub extends DurableObject {
               )
               return reply({ pending: true })
             }
-            const invite = one(
-              'SELECT i.* FROM invitations i JOIN accounts u ON u.id=i.issuer WHERE i.token=? AND i.used IS NULL AND i.expires>? AND u.blocked=0',
-              str(p.invite, 64),
-              now,
-            )
+            const invite =
+              one(
+                'SELECT i.* FROM invitations i JOIN accounts u ON u.id=i.issuer WHERE i.token=? AND i.used IS NULL AND i.expires>? AND u.blocked=0',
+                str(p.invite, 64),
+                now,
+              ) ||
+              one(
+                'SELECT issuer,token FROM passes WHERE token=? AND used IS NULL',
+                str(p.invite, 64),
+              )
             ok(
               invite,
               'This invitation is no longer available. Ask the owner for access.',
@@ -342,11 +396,14 @@ export class Hub extends DurableObject {
               now,
               invite.issuer,
             )
-            q(
-              'UPDATE invitations SET used=?,token=NULL WHERE issuer=?',
-              name,
-              invite.issuer,
-            )
+            if (invite.expires === undefined)
+              q('UPDATE passes SET used=? WHERE token=?', name, invite.token)
+            else
+              q(
+                'UPDATE invitations SET used=?,token=NULL WHERE issuer=?',
+                name,
+                invite.issuer,
+              )
             q('DELETE FROM applications WHERE id=?', name)
           }
           q('DELETE FROM sessions WHERE expires<?', now)
@@ -366,7 +423,8 @@ export class Hub extends DurableObject {
       )
       ok(user, 'Sign in to continue', 401)
       const who = user.id,
-        admin = who === 'vibecodrr'
+        owner = who === 'vibecodrr',
+        admin = owner || !!user.staff
       if (now - user.seen > 300000)
         q('UPDATE accounts SET seen=? WHERE id=?', now, who)
       if (a === 'check') return reply({ who })
@@ -425,7 +483,8 @@ export class Hub extends DurableObject {
         return m
       }
 
-      const fields = 'id,display,bio,region,accent,avatar,cover,created,badges'
+      const fields =
+        'id,display,bio,region,accent,avatar,cover,created,badges,links'
       const profile = (id) =>
         one('SELECT ' + fields + ' FROM accounts WHERE id=? AND blocked=0', id)
       const ranks = () => q('SELECT * FROM ranks ORDER BY rowid')
@@ -481,7 +540,14 @@ export class Hub extends DurableObject {
           str(p.id, 64),
         )
         ok(record, 'Photo unavailable', 404)
-        if (record.kind === 'spot') {
+        if (record.kind === 'comment') {
+          const spot = one(
+            'SELECT map FROM spots JOIN comments ON spots.id=comments.spot WHERE comments.id=?',
+            record.parent,
+          )
+          ok(spot)
+          map(spot.map)
+        } else if (record.kind === 'spot') {
           const spot = one('SELECT map FROM spots WHERE id=?', record.parent)
           ok(spot)
           map(spot.map)
@@ -579,11 +645,40 @@ export class Hub extends DurableObject {
         this.rate('profile' + who, 20, 60000)
         const id = handle(p.name || who)
         ok(
-          (who === id || admin) &&
+          (who === id || owner) &&
             one('SELECT id FROM accounts WHERE id=?', id),
         )
         ok(/^#[0-9a-f]{6}$/i.test(p.accent), 'Choose a colour', 400)
         return tx(() => {
+          if (p.links) {
+            const links = {}
+            for (const [key, host] of Object.entries({
+              instagram: 'instagram.com',
+              youtube: 'youtube.com',
+              tiktok: 'tiktok.com',
+              x: 'x.com',
+              github: 'github.com',
+            })) {
+              const v = p.links[key]?.trim()
+              if (!v) continue
+              ok(
+                /^[a-z0-9_.-]{1,60}$/i.test(v) && !/^\.+$/.test(v),
+                'Enter a username without @ or a URL',
+                400,
+              )
+              links[key] =
+                'https://' +
+                host +
+                '/' +
+                (['youtube', 'tiktok'].includes(key) ? '@' : '') +
+                v
+            }
+            q(
+              'UPDATE accounts SET links=? WHERE id=?',
+              JSON.stringify(links),
+              id,
+            )
+          }
           const display = str(p.display || id, 36),
             bio = str(p.bio || '', 480, 0),
             region = str(p.region || '', 60, 0)
@@ -634,6 +729,8 @@ export class Hub extends DurableObject {
         return reply({
           who,
           admin,
+          owner,
+          referrals: q('SELECT id FROM accounts WHERE sponsor=?', who),
           me: profile(who),
           ranks: ranks(),
           invite: one(
@@ -650,6 +747,58 @@ export class Hub extends DurableObject {
             who,
           ),
         })
+
+      const manages = (m) =>
+        m.owner === who ||
+        !!one(
+          'SELECT who FROM members WHERE who=? AND map=? AND accepted=1 AND manager=1',
+          who,
+          m.id,
+        )
+      if (['placePage', 'comment', 'uncomment'].includes(a)) {
+        const x = one('SELECT * FROM spots WHERE id=?', str(p.id, 64))
+        ok(x, 'Place unavailable', 404)
+        const m = map(x.map)
+        if (a === 'placePage')
+          return reply({
+            spot: gallery(x),
+            comments: q(
+              'SELECT * FROM comments WHERE spot=? ORDER BY created DESC',
+              x.id,
+            ).map(gallery),
+            manage: manages(m) || (admin && m.kind === 'public'),
+          })
+        this.rate('comment' + who, 15, 60000)
+        return tx(() => {
+          if (a === 'comment') {
+            const id = random()
+            q(
+              'INSERT INTO comments VALUES(?,?,?,?,?)',
+              id,
+              x.id,
+              who,
+              str(p.body, 2000),
+              now,
+            )
+            attach(id, 'comment', p.photos)
+          } else {
+            const c = one(
+              'SELECT * FROM comments WHERE id=? AND spot=?',
+              str(p.comment, 64),
+              x.id,
+            )
+            ok(
+              c &&
+                (c.author === who ||
+                  manages(m) ||
+                  (admin && m.kind === 'public')),
+            )
+            q('DELETE FROM images WHERE parent=?', c.id)
+            q('DELETE FROM comments WHERE id=?', c.id)
+          }
+          return reply({})
+        })
+      }
       if (a === 'map') {
         const m = map(p.map)
         return reply({
@@ -657,10 +806,10 @@ export class Hub extends DurableObject {
             `SELECT s.*, (SELECT json_group_array(id) FROM images WHERE parent=s.id) photos FROM spots s WHERE map=? ORDER BY updated DESC`,
             m.id,
           ).map((x) => ({ ...x, photos: JSON.parse(x.photos) })),
-          members:
-            m.owner === who
-              ? q('SELECT who,accepted FROM members WHERE map=?', m.id)
-              : [],
+          manage: manages(m),
+          members: manages(m)
+            ? q('SELECT who,accepted,manager FROM members WHERE map=?', m.id)
+            : [],
         })
       }
       if (['find', 'place', 'heights'].includes(a)) {
@@ -686,7 +835,13 @@ export class Hub extends DurableObject {
       if (a === 'newMap') {
         ok(['private', 'shared'].includes(p.kind))
         const id = random()
-        q('INSERT INTO maps VALUES(?,?,?,?)', id, str(p.title, 64), who, p.kind)
+        q(
+          'INSERT INTO maps(id,title,owner,kind) VALUES(?,?,?,?)',
+          id,
+          str(p.title, 64),
+          who,
+          p.kind,
+        )
         return reply({ id })
       }
       if (a === 'accept' || a === 'decline') {
@@ -700,9 +855,34 @@ export class Hub extends DurableObject {
         )
         return reply({})
       }
-      if (['share', 'remove', 'deleteMap'].includes(a)) {
+      if (
+        ['share', 'remove', 'deleteMap', 'mapSettings', 'manager'].includes(a)
+      ) {
         const m = map(p.map)
-        ok(m.owner === who && m.kind !== 'public')
+        ok(manages(m) && m.kind !== 'public')
+        if (a === 'mapSettings') {
+          ok(/^#[0-9a-f]{6}$/i.test(p.color))
+          q(
+            'UPDATE maps SET title=?,description=?,color=?,kind=? WHERE id=?',
+            str(p.title, 64),
+            str(p.description || '', 240, 0),
+            p.color,
+            p.shared ? 'shared' : m.kind,
+            m.id,
+          )
+          return reply({})
+        }
+        if (a === 'manager') {
+          ok(m.owner === who)
+          q(
+            'UPDATE members SET manager=? WHERE map=? AND who=? AND accepted=1',
+            p.enabled ? 1 : 0,
+            m.id,
+            handle(p.name),
+          )
+          return reply({})
+        }
+        if (a === 'deleteMap') ok(m.owner === who)
         if (a === 'deleteMap') {
           this.ctx.storage.transactionSync(() => {
             q('DELETE FROM members WHERE map=?', m.id)
@@ -718,13 +898,20 @@ export class Hub extends DurableObject {
         const name = handle(p.name)
         ok(
           m.kind === 'shared' &&
+            name !== m.owner &&
+            (m.owner === who ||
+              !one(
+                'SELECT who FROM members WHERE manager=1 AND map=? AND who=?',
+                m.id,
+                name,
+              )) &&
             who !== name &&
             one('SELECT id FROM accounts WHERE id=? AND blocked=0', name),
           'Choose another active member',
         )
         q(
           a === 'share'
-            ? 'INSERT OR IGNORE INTO members VALUES(?,?,0)'
+            ? 'INSERT OR IGNORE INTO members(map,who,accepted) VALUES(?,?,0)'
             : 'DELETE FROM members WHERE map=? AND who=?',
           m.id,
           name,
@@ -756,7 +943,7 @@ export class Hub extends DurableObject {
             )
               continue
             q(
-              'INSERT INTO spots VALUES(?,?,?,?,?,?,?,?)',
+              'INSERT INTO spots(id,map,author,title,note,lat,lon,updated) VALUES(?,?,?,?,?,?,?,?)',
               random(),
               m.id,
               who,
@@ -804,12 +991,20 @@ export class Hub extends DurableObject {
             )
           else
             q(
-              'INSERT INTO spots VALUES(?,?,?,?,?,?,?,?)',
+              'INSERT INTO spots(id,map,author,title,note,lat,lon,updated) VALUES(?,?,?,?,?,?,?,?)',
               sid,
               m.id,
               who,
               ...fields,
             )
+          if (m.kind === 'public' && p.risk !== undefined) {
+            ok(
+              Number.isInteger(p.risk) && p.risk >= 0 && p.risk <= 5,
+              'Invalid risk level',
+              400,
+            )
+            q('UPDATE spots SET risk=? WHERE id=?', p.risk, sid)
+          }
           if (p.photos) attach(sid, 'spot', p.photos)
           return reply({ id: sid })
         })
@@ -853,13 +1048,31 @@ export class Hub extends DurableObject {
         return reply({})
       }
       ok(admin)
+      if (a === 'issue' || a === 'cancelCode') {
+        ok(owner)
+        if (a === 'cancelCode') {
+          q(
+            'DELETE FROM passes WHERE token=? AND used IS NULL',
+            str(p.token, 64),
+          )
+          return reply({})
+        }
+        const token = random()
+        q('INSERT INTO passes VALUES(?,?,NULL,?)', token, who, now)
+        return reply({ token })
+      }
       if (a === 'admin')
         return reply({
+          codes: owner
+            ? q(
+                'SELECT token,created FROM passes WHERE used IS NULL ORDER BY created DESC',
+              )
+            : [],
           requests: q(
             "SELECT id,note,state,created FROM applications ORDER BY state='pending' DESC,created DESC",
           ),
           users: q(
-            'SELECT u.id,display,avatar,badges,blocked,seen,created,sponsor,(SELECT COUNT(*) FROM posts WHERE author=u.id) posts,(SELECT COUNT(*) FROM spots WHERE author=u.id) spots,(SELECT COUNT(*) FROM maps WHERE owner=u.id) maps,(SELECT COUNT(*) FROM sessions WHERE who=u.id AND expires>?) sessions,(SELECT used FROM invitations WHERE issuer=u.id) invited,(SELECT expires FROM invitations WHERE issuer=u.id AND used IS NULL) expires FROM accounts u ORDER BY created DESC',
+            'SELECT u.id,staff,display,avatar,badges,blocked,seen,created,sponsor,(SELECT COUNT(*) FROM posts WHERE author=u.id) posts,(SELECT COUNT(*) FROM spots WHERE author=u.id) spots,(SELECT COUNT(*) FROM maps WHERE owner=u.id) maps,(SELECT COUNT(*) FROM sessions WHERE who=u.id AND expires>?) sessions,(SELECT used FROM invitations WHERE issuer=u.id) invited,(SELECT expires FROM invitations WHERE issuer=u.id AND used IS NULL) expires FROM accounts u ORDER BY created DESC',
             now,
           ),
           ranks: ranks(),
@@ -891,6 +1104,13 @@ export class Hub extends DurableObject {
           else ok(false)
           return reply({})
         })
+      }
+      ok(owner)
+      if (a === 'staff') {
+        const id = handle(p.name)
+        ok(id !== who && one('SELECT id FROM accounts WHERE id=?', id))
+        q('UPDATE accounts SET staff=? WHERE id=?', p.enabled ? 1 : 0, id)
+        return reply({})
       }
       if (a === 'rank') {
         const name = str(p.title, 24)
@@ -985,7 +1205,14 @@ export default {
         return reply({ error: 'Request too large' }, 413)
       return env.HUB.getByName('community-v6').fetch(req)
     }
-    const asset = await env.ASSETS.fetch(req)
+    if (
+      req.method === 'GET' &&
+      /^\/(login|maps|finder|high-points|forum|members|admin|profile|places|invites)(\/[-\w]+)?\/?$/.test(
+        url.pathname,
+      )
+    )
+      url.pathname = '/'
+    const asset = await env.ASSETS.fetch(new Request(url, req))
     const res = new Response(asset.body, asset)
     if (
       url.pathname.endsWith('/') ||

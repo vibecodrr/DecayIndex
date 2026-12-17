@@ -242,6 +242,7 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
         (apply
           ? field('note', 'Why would you like to join?', 600, '', 'note')
           : '') +
+        (tab === 'join' && !incoming ? field('code', 'Access code', 64) : '') +
         '<p role="alert" id="error" hidden></p>',
       login ? 'Sign in   →' : apply ? 'Send request   →' : 'Accept invite   →',
     ) +
@@ -249,7 +250,11 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
       ? '<div class="switch">New here? ' +
         btn('apply', 'Request access', 'plain') +
         '</div>' +
-        (incoming ? btn('join', 'Accept invitation') : '')
+        btn(
+          'join',
+          incoming ? 'Accept invitation' : 'Use access code',
+          'plain wide',
+        )
       : btn('back', '← Back to sign in', 'plain wide'))
   on('show', () => {
     const p = $('password')
@@ -265,7 +270,7 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
         name: p.name,
         proof: await proof(p.name, p.password),
         note: p.note,
-        invite: incoming,
+        invite: p.code?.trim() || incoming,
       })
       if (apply) {
         auth('login', 'Request received. You can sign in here after approval.')
@@ -283,11 +288,30 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
 async function invites() {
   const d = await api('home')
   user = d
+  if (location.pathname !== '/invites') {
+    const last = location.pathname
+    go('/invites')
+    $('modal').addEventListener(
+      'close',
+      () => {
+        if (location.pathname === '/invites') history.replaceState({}, '', last)
+      },
+      { once: true },
+    )
+  }
   const info = d.invite,
     valid = info?.token && info.expires > Date.now()
   popup(
-    'Invites',
-    '<div class="inviteArt">' +
+    'Invites & referrals',
+    '<p>Joined through you · ' +
+      d.referrals.length +
+      '</p>' +
+      d.referrals
+        .map(
+          (x) => '<button data-profile="' + x.id + '">@' + x.id + '</button>',
+        )
+        .join('') +
+      '<div class="inviteArt">' +
       icon('invite') +
       '<b>' +
       (info?.used ? '0' : '1') +
@@ -471,14 +495,61 @@ async function start() {
       attributionControl: true,
     }).setView([53.479, -2.24], 13)
     map.attributionControl.setPrefix(false)
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution:
-        'OpenFreeMap · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(map)
+    const satellite = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      {
+        maxZoom: 19,
+        maxNativeZoom: 18,
+        attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
+      },
+    ).addTo(map)
+    let aerial = true
+    const streets = L.tileLayer(
+      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      {
+        maxZoom: 19,
+        attribution:
+          '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      },
+    )
+    on('basemap', () => {
+      map.removeLayer(aerial ? satellite : streets)
+      aerial = !aerial
+      ;(aerial ? satellite : streets).addTo(map)
+      $('basemap').textContent = aerial ? 'Streets' : 'Satellite'
+      $('map').classList.toggle('streets', !aerial)
+    })
+    let here
+    on('locate', () => {
+      if (!navigator.geolocation)
+        return notify('Location unavailable on this device')
+      notify('Finding your location…')
+      navigator.geolocation.getCurrentPosition(
+        ({ coords: c }) => {
+          if (here) here.remove()
+          here = L.circleMarker([c.latitude, c.longitude], {
+            radius: 8,
+            color: '#fff',
+            fillColor: '#438dff',
+            fillOpacity: 1,
+            interactive: false,
+          }).addTo(map)
+          map.flyTo(here.getLatLng(), 16, {
+            duration: 0.95,
+            animate: !reduced(),
+          })
+          notify('Location shown on this device')
+        },
+        () =>
+          notify(
+            'Location unavailable. Allow location in your device settings.',
+          ),
+        { timeout: 12000, maximumAge: 30000 },
+      )
+    })
     layer = L.layerGroup().addTo(map)
     map.on('click', (e) => {
-      if (page === 'maps') editSpot({ lat: e.latlng.lat, lon: e.latlng.lng })
+      if (page === 'maps') previewPin(e.latlng)
     })
   }
   titlebar()
@@ -510,11 +581,28 @@ async function start() {
     people,
     admin: () => admin(),
     brand: () => maps(),
-    profile: () => profile(),
+    profile: previewAccount,
   }))
     on(k, v)
   on('collapse', () => {
-    $('panel').hidden = !$('panel').hidden
+    const sheet = $('panel')
+    if (!sheet.hidden && !reduced()) {
+      const content = sheet.firstChild
+      sheet
+        .animate(
+          [
+            { opacity: 1, translate: '0 0' },
+            { opacity: 0, translate: innerWidth <= 820 ? '0 45px' : '-36px 0' },
+          ],
+          { duration: 230, easing: 'ease-in' },
+        )
+        .finished.then(() => {
+          if (sheet.firstChild === content) sheet.hidden = true
+        })
+      $('collapse').textContent = 'Show panel'
+      return
+    }
+    sheet.hidden = !sheet.hidden
     $('collapse').textContent = $('panel').hidden ? 'Show panel' : 'Full map'
   })
   $('search').querySelector('button').innerHTML = icon('finder')
@@ -532,7 +620,7 @@ async function start() {
       }),
     )
   })
-  await maps()
+  await route()
   const candidate = sessionStorage.getItem('candidate-' + user.who)
   if (candidate) {
     sessionStorage.removeItem('candidate-' + user.who)
@@ -541,11 +629,21 @@ async function start() {
     editSpot(x)
   }
 }
-function panel(k, html, clear = true) {
+function panel(k, html, clear = true, path) {
+  go(
+    path ||
+      '/' +
+        ({ people: 'members', high: 'high-points', maps: 'maps/' + active }[
+          k
+        ] || k),
+  )
+  $('mapTools').hidden = !['maps', 'high', 'finder'].includes(k)
+  $('panel').classList.remove('expanded')
+  map.closePopup()
   page = k
   $('app').classList.toggle(
     'full',
-    ['forum', 'profile', 'people', 'admin'].includes(k),
+    ['forum', 'profile', 'people', 'admin', 'places'].includes(k),
   )
   if (!document.querySelector('#app.full'))
     requestAnimationFrame(() => map.invalidateSize())
@@ -556,7 +654,41 @@ function panel(k, html, clear = true) {
   $('collapse').textContent = 'Full map'
   $('panel').classList.toggle('tall', ['forum', 'admin', 'profile'].includes(k))
   $('panel').innerHTML = '<div class="content">' + html + '</div>'
+  if (!$('app').classList.contains('full')) {
+    $('panel').insertAdjacentHTML(
+      'afterbegin',
+      '<button class="grip" type="button" id="grip" aria-label="Expand or shrink panel"></button>',
+    )
+    on('grip', () => $('panel').classList.toggle('expanded'))
+    let y
+    $('grip').ontouchstart = (e) => (y = e.touches[0].clientY)
+    $('grip').ontouchend = (e) => {
+      const dy = e.changedTouches[0].clientY - y
+      if (Math.abs(dy) > 12) {
+        e.preventDefault()
+        $('panel').classList.toggle('expanded', dy < 0)
+      }
+    }
+  }
   $('panel').scrollTop = 0
+  if (!reduced())
+    $('panel')
+      .querySelectorAll('article,.memberCard,.stats,.cover,.tabs')
+      .forEach((el, i) => {
+        if (i < 10)
+          el.animate(
+            [
+              { opacity: 0, translate: '0 15px' },
+              { opacity: 1, translate: '0 0' },
+            ],
+            {
+              duration: 620,
+              delay: Math.min(i * 42, 225),
+              fill: 'backwards',
+              easing: 'cubic-bezier(.2,.85,.25,1)',
+            },
+          )
+      })
   document
     .querySelectorAll('nav button')
     .forEach((x) => x.classList.toggle('active', x.id === k))
@@ -571,12 +703,25 @@ function popup(title, body) {
     '</div>' +
     body
   if (!m.open) m.showModal()
-  on('close', () => m.close())
+  on('close', () => {
+    if (reduced()) return m.close()
+    const target = m.firstChild
+    m.animate(
+      [
+        { opacity: 1, transform: 'none' },
+        { opacity: 0, transform: 'translateY(18px) scale(.975)' },
+      ],
+      { duration: 215, easing: 'cubic-bezier(.4,0,1,1)' },
+    ).finished.then(() => {
+      if (m.firstChild === target) m.close()
+    })
+  })
 }
 function marker(x, fn, color = '#c3ef87') {
   const title = document.createElement('span')
   title.textContent = x.title || x.name
   return L.circleMarker([x.lat, x.lon], {
+    bubblingMouseEvents: false,
     radius: 8,
     weight: 2,
     color: '#142016',
@@ -588,10 +733,11 @@ function marker(x, fn, color = '#c3ef87') {
     .on('click', fn)
 }
 function focus(x) {
-  map.setView([x.lat, x.lon], 16)
-  map.panBy([innerWidth > 800 ? -186 : 0, innerWidth > 800 ? 0 : 70], {
-    animate: false,
-  })
+  const target = map.unproject(
+    map.project([x.lat, x.lon], 16).add(innerWidth > 820 ? [-186, 0] : [0, 54]),
+    16,
+  )
+  map.flyTo(target, 16, { animate: !reduced(), duration: 0.78 })
 }
 function item(id, title, note) {
   return (
@@ -644,6 +790,7 @@ async function maps(id = active, fit = true) {
       '</div><select id="choose" aria-label="Select map">' +
       mapChoices(active) +
       '</select>' +
+      (m.description ? '<p>' + esc(m.description) + '</p>' : '') +
       (user.inbox.length
         ? btn('inbox', 'Map invitations · ' + user.inbox.length)
         : '') +
@@ -651,7 +798,7 @@ async function maps(id = active, fit = true) {
       d.spots.length +
       '</h2>' +
       (m.kind !== 'public'
-        ? btn('manage', m.owner === user.who ? 'Manage' : 'Leave map', 'plain')
+        ? btn('manage', d.manage ? 'Manage' : 'Leave map', 'plain')
         : '') +
       '</div>' +
       btn('add', '＋ Pin map centre', 'primary') +
@@ -706,7 +853,7 @@ async function maps(id = active, fit = true) {
     })
   })
   on('manage', async () => {
-    if (m.owner !== user.who) {
+    if (!d.manage) {
       if (confirm('Leave this map?')) {
         await api('decline', { map: active })
         maps('public')
@@ -715,18 +862,73 @@ async function maps(id = active, fit = true) {
     }
     popup(
       'Manage map',
-      (m.kind === 'shared'
-        ? form('share', field('name', 'Member username', 24), 'Invite editor') +
-          d.members
-            .map((x, i) =>
-              btn(
-                'remove' + i,
-                'Remove @' + x.who + (x.accepted ? '' : ' · pending'),
-              ),
-            )
-            .join('')
-        : '<p>This map is private to you.</p>') +
-        btn('deleteMap', 'Delete map and pins', 'danger wide'),
+      form(
+        'customMap',
+        field('title', 'Map name', 64, m.title) +
+          field(
+            'description',
+            'Description',
+            240,
+            m.description,
+            'note',
+            false,
+          ) +
+          '<label>Pin colour</label><input name="color" type="color" value="' +
+          m.color +
+          '">' +
+          (m.kind === 'private'
+            ? '<label><input type="checkbox" name="shared"> Enable editor invitations</label>'
+            : ''),
+        'Save map',
+      ) +
+        (m.kind === 'shared'
+          ? form(
+              'share',
+              field('name', 'Member username', 24),
+              'Invite editor',
+            ) +
+            d.members
+              .map(
+                (x, i) =>
+                  (m.owner === user.who && x.accepted
+                    ? btn(
+                        'role' + i,
+                        (x.manager
+                          ? 'Remove map admin rights from @'
+                          : 'Make map admin · @') + x.who,
+                      )
+                    : '') +
+                  (x.manager && m.owner !== user.who
+                    ? ''
+                    : btn(
+                        'remove' + i,
+                        'Remove @' + x.who + (x.accepted ? '' : ' · pending'),
+                      )),
+              )
+              .join('')
+          : '<p>This map is private to you.</p>') +
+        (m.owner === user.who
+          ? btn('deleteMap', 'Delete map and pins', 'danger wide')
+          : btn('leave', 'Leave map')),
+    )
+    const refreshMap = () => {
+      $('modal').close()
+      maps(active, false)
+    }
+    submit('customMap', async (p) => {
+      await api('mapSettings', { ...p, map: m.id })
+      refreshMap()
+    })
+    on('leave', async () => {
+      await api('decline', { map: m.id })
+      $('modal').close()
+      maps('public')
+    })
+    d.members.forEach((x, i) =>
+      on('role' + i, async () => {
+        await api('manager', { map: m.id, name: x.who, enabled: !x.manager })
+        refreshMap()
+      }),
     )
     if ($('share'))
       submit('share', async (p) => {
@@ -763,38 +965,9 @@ async function maps(id = active, fit = true) {
       image.loading = 'lazy'
       $('spot' + i).prepend(image)
     }
-    const open = () => {
-      focus(x)
-      popup(
-        x.title,
-        '<small>@' +
-          esc(x.author) +
-          ' · ' +
-          date(x.updated) +
-          '</small>' +
-          photoGrid(x.photos) +
-          btn('author', 'View profile', 'plain') +
-          '<div class="card">' +
-          esc(x.note || 'No field notes') +
-          '</div><p>' +
-          x.lat.toFixed(5) +
-          ', ' +
-          x.lon.toFixed(5) +
-          '</p>' +
-          (m.kind !== 'public' || x.author === user.who || user.admin
-            ? btn('edit', 'Edit spot')
-            : '') +
-          btn('copySpot', 'Copy to another map'),
-      )
-      on('author', () => {
-        $('modal').close()
-        profile(x.author)
-      })
-      on('edit', () => editSpot(x))
-      on('copySpot', () => editSpot({ ...x, id: null, photos: [] }))
-    }
+    const open = () => placePage(x.id)
     on('spot' + i, open)
-    return marker(x, open)
+    return marker(x, open, x.risk ? riskColors[x.risk] : m.color)
   })
   if ($('filter'))
     $('filter').oninput = (e) =>
@@ -844,7 +1017,20 @@ function editSpot(x) {
         : '') +
         field('title', 'Name', 90, x.title || x.name || '') +
         field('note', 'Field notes', 1200, x.note || '', 'note', false) +
-        '<div id="spotPhotos"></div>' +
+        '<div id="riskPick"><label>Reported risk · public map</label><select name="risk">' +
+        riskNames
+          .map(
+            (t, i) =>
+              '<option value="' +
+              i +
+              '" ' +
+              (x.risk === i ? 'selected' : '') +
+              '>' +
+              t +
+              '</option>',
+          )
+          .join('') +
+        '</select></div><div id="spotPhotos"></div>' +
         '<div class="row"><div>' +
         field('lat', 'Latitude', 15, x.lat.toFixed(6)) +
         '</div><div>' +
@@ -853,6 +1039,11 @@ function editSpot(x) {
       'Save spot',
     ) + (x.id ? btn('deleteSpot', 'Delete spot', 'danger wide') : ''),
   )
+  const destination = $('save').elements.map
+  const toggle = () =>
+    ($('riskPick').hidden = (destination?.value || active) !== 'public')
+  if (destination) destination.onchange = toggle
+  toggle()
   const photos = picker('spotPhotos', x.photos || [])
   submit('save', async (p) => {
     const target = p.map || active
@@ -863,17 +1054,18 @@ function editSpot(x) {
       )
     )
       return
-    await api('spot', {
+    const saved = await api('spot', {
       ...p,
       id: x.id,
+      risk: +p.risk,
       photos: photos(),
       map: target,
       lat: Number(p.lat),
       lon: Number(p.lon),
     })
     $('modal').close()
-    await maps(target, false)
-    focus({ lat: +p.lat, lon: +p.lon })
+    active = target
+    await placePage(saved.id)
   })
   on('deleteSpot', async () => {
     if (confirm('Delete this pin?')) {
@@ -884,29 +1076,6 @@ function editSpot(x) {
   })
 }
 
-const directory = [
-  {
-    name: 'York Minster · Central Tower',
-    lat: 53.9623,
-    lon: -1.0819,
-    url: 'https://yorkminster.org/visit/plan-your-visit/tower-trips/',
-    info: 'Visitor tower climb · York',
-  },
-  {
-    name: 'Up at The O2',
-    lat: 51.503,
-    lon: 0.0032,
-    url: 'https://www.theo2.co.uk/climb',
-    info: 'Guided roof climb · London',
-  },
-  {
-    name: 'The Monument',
-    lat: 51.5101,
-    lon: -0.0859,
-    url: 'https://www.themonument.org.uk/plan-your-visit',
-    info: 'Visitor viewing gallery · London',
-  },
-]
 function research(high) {
   const k = high ? 'high' : 'finder'
   panel(
@@ -915,23 +1084,15 @@ function research(high) {
       (high ? 'High Points' : 'Spot finder') +
       '</h2><p>' +
       (high
-        ? 'Look for public viewpoints, observation towers and visitor climbs. Confirm access with the operator. Map data cannot certify a structure is safe to climb.'
+        ? 'Explore mapped cranes, radio masts, communications towers and chimneys. Records can be outdated. Observe from public areas and never climb infrastructure.'
         : 'Compare local headlines, map tags, photographs and heritage records. Treat results as research leads and check current use.') +
       '</p><select aria-label="Search width" id="width"><option value="2">2 km across</option><option value="5" selected>5 km across</option><option value="10">10 km across</option></select>' +
-      btn('run', high ? 'Find viewpoints' : 'Research this area', 'primary') +
+      btn('run', high ? 'Find structures' : 'Research this area', 'primary') +
       '<div id="results"></div>' +
       (high
-        ? '<hr><small>Visitor directory · UK</small>' +
-          directory.map((x, i) => item('visit' + i, x.name, x.info)).join('')
+        ? ''
         : '<p>' +
           '<a class="lab" href="/lab/">Open research tools · Deep scan & Visual →</a></p>'),
-  )
-  directory.forEach((x, i) =>
-    on('visit' + i, () => {
-      map.setView([x.lat, x.lon], 16)
-      marker(x, () => view(x))
-      view(x)
-    }),
   )
   function view(x) {
     focus(x)
@@ -950,7 +1111,7 @@ function research(high) {
               '</div>',
           )
           .join('') +
-        (x.url ? ext(x.url, 'Visitor information or map record') : '') +
+        (x.url ? ext(x.url, 'Source record') : '') +
         '<p>' +
         ext(
           'https://www.google.co.uk/search?q=' +
@@ -959,7 +1120,9 @@ function research(high) {
                 ' ' +
                 (x.locality || '') +
                 ' UK ' +
-                (high ? 'visitor access' : 'history redevelopment reopened'),
+                (high
+                  ? 'industrial history'
+                  : 'history redevelopment reopened'),
             ),
           'Research on Google',
         ) +
@@ -993,27 +1156,20 @@ function research(high) {
     r.innerHTML = '<div class="busy"></div><p>Checking public sources…</p>'
     try {
       const params = { lat: c.lat, lon: c.lng, km: +$('width').value }
-      let d,
-        coverage = ''
-      try {
-        d = await api(high ? 'heights' : 'find', params)
-      } catch (e) {
-        if (!high || !e.message.includes('Viewpoint data')) throw e
-        r.innerHTML =
-          '<div class="busy"></div><p>Checking OpenFreeMap viewpoints…</p>'
-        const fallback = await window.viewpoints(params)
-        d = fallback.rows
-        coverage = fallback.partial
-          ? ' · partial OpenFreeMap coverage'
-          : ' · OpenFreeMap'
-      }
+      const d = await api(high ? 'heights' : 'find', params),
+        coverage =
+          high && d.partial
+            ? ' · Limited to Wikidata while OpenStreetMap is unavailable.'
+            : ''
       if (n !== sequence) return
       layer.clearLayers()
-      const rows = high ? d : d.rows
+      const rows = d.rows
       r.innerHTML =
         '<p>' +
         rows.length +
-        ' mapped results' +
+        (high && !rows.length
+          ? ' structures found. Try a wider area.'
+          : ' mapped results') +
         coverage +
         (d.status
           ? ' · ' +
@@ -1097,7 +1253,7 @@ async function profile(id = user.who) {
       '</div></div><div class="identity">' +
       avatar(u, 112) +
       '<div class="row tools">' +
-      (own || user.admin ? btn('editProfile', 'Edit profile', '') : '') +
+      (own || user.owner ? btn('editProfile', 'Edit profile', '') : '') +
       (own
         ? btn('settings', 'Account', '')
         : btn(
@@ -1113,6 +1269,7 @@ async function profile(id = user.who) {
       date(u.created) +
       '</div>' +
       badges(u) +
+      socials(u) +
       '<p>' +
       esc(
         u.bio ||
@@ -1129,6 +1286,8 @@ async function profile(id = user.who) {
       btn('activity', 'Posts', '') +
       btn('places', 'Spots', '') +
       '</div><div id="stream"></div></div>',
+    true,
+    '/profile/' + u.id,
   )
   const view = (id, html) => {
     document
@@ -1185,7 +1344,7 @@ function account() {
       btn('inviteMe', 'My invitation', 'primary') +
       btn('change', 'Change password') +
       btn('logout', 'Sign out', 'wide danger') +
-      '<footer>' +
+      '<footer><a href="mailto:support@decayindex.co.uk">support@decayindex.co.uk</a>' +
       ext('https://dcd.gg/decayindex', 'Discord') +
       ext('https://github.com/vibecodrr/DecayIndex', 'GitHub') +
       '<a href="/android.apk">Android ↓</a></footer>',
@@ -1220,7 +1379,7 @@ function account() {
   on('logout', async () => {
     await api('logout')
     sessionStorage.clear()
-    location.reload()
+    location.replace('/login')
   })
 }
 function editProfile(u, back) {
@@ -1232,7 +1391,9 @@ function editProfile(u, back) {
         field('display', 'Display name', 36, u.display || u.id) +
         field('region', 'Region · optional', 60, u.region, 'text', false) +
         field('bio', 'Bio', 480, u.bio, 'note', false) +
-        '<label>Profile colour</label><input name="accent" type="color" value="' +
+        '<details><summary>Social profiles</summary>' +
+        socialFields(u) +
+        '</details><label>Profile colour</label><input name="accent" type="color" value="' +
         u.accent +
         '">',
       'Save changes',
@@ -1252,6 +1413,7 @@ function editProfile(u, back) {
     await api('updateProfile', {
       ...p,
       name: u.id,
+      links: Object.fromEntries(networks.map((k) => [k, p[k]])),
       avatar: a === u.avatar ? undefined : a,
       cover: b === u.cover ? undefined : b,
     })
@@ -1452,6 +1614,8 @@ async function thread(id) {
         )
         .join('') +
       btn('answer', 'Write a reply', 'primary'),
+    true,
+    '/forum/' + id,
   )
   on('reply', () => compose(id))
   on('answer', () => compose(id))
@@ -1483,14 +1647,22 @@ async function admin(section = 'queue') {
       [
         ['queue', 'Requests'],
         ['members', 'Members'],
-        ['ranks', 'Ranks'],
+        ...(user.owner
+          ? [
+              ['ranks', 'Ranks'],
+              ['codes', 'Codes'],
+            ]
+          : []),
       ]
         .map(([id, title]) => btn(id, title, id === section ? 'active' : ''))
         .join('') +
       '</div><div id="adminBody"></div>',
+    true,
+    '/admin/' + section,
   )
   on('refresh', () => admin(section))
-  for (const id of ['queue', 'members', 'ranks']) on(id, () => admin(id))
+  for (const id of ['queue', 'members', 'ranks', 'codes'])
+    on(id, () => admin(id))
   const run = async (action, p) => {
     await api(action, p)
     $('modal').close()
@@ -1498,7 +1670,29 @@ async function admin(section = 'queue') {
     notify('Changes saved')
   }
   const box = $('adminBody')
-  if (section === 'queue') {
+  if (section === 'codes') {
+    box.innerHTML =
+      btn('issue', 'Generate access code', 'primary') +
+      '<p>Each code admits one person. No limit on total codes. Revoke unused codes below.</p>' +
+      d.codes
+        .map(
+          (x, i) =>
+            '<article><input readonly value="' +
+            x.token +
+            '"><div class="row">' +
+            btn('copy' + i, 'Copy code') +
+            btn('url' + i, 'Copy link') +
+            btn('cancel' + i, 'Revoke', 'danger') +
+            '</div></article>',
+        )
+        .join('')
+    on('issue', () => run('issue', {}))
+    d.codes.forEach((x, i) => {
+      on('copy' + i, () => copyText(x.token))
+      on('url' + i, () => copyText(location.origin + '/#invite=' + x.token))
+      on('cancel' + i, () => run('cancelCode', { token: x.token }))
+    })
+  } else if (section === 'queue') {
     box.innerHTML =
       d.requests
         .map(
@@ -1586,38 +1780,51 @@ async function admin(section = 'queue') {
                 : 'available',
           ) +
           '</p>' +
-          btn('editUser', 'Edit profile') +
-          form(
-            'assign',
-            '<small>Ranks</small><div class="rankGrid">' +
-              d.ranks
-                .filter((r) => r.id !== 'owner')
-                .map(
-                  (r) =>
-                    '<label><input name="rank" type="checkbox" value="' +
-                    r.id +
-                    '" ' +
-                    (JSON.parse(u.badges).includes(r.id) ? 'checked' : '') +
-                    '>' +
-                    badge(r) +
-                    '</label>',
-                )
-                .join('') +
-              '</div>',
-            'Save ranks',
-          ) +
-          (u.expires > Date.now()
-            ? btn('revoke', 'Cancel active invitation')
-            : '') +
-          (!own
-            ? btn('expire', 'Sign out all devices') +
-              btn(
-                'suspend',
-                u.blocked ? 'Restore access' : 'Suspend account',
-                'danger wide',
-              )
-            : ''),
+          (!user.owner
+            ? '<p>Only the owner can change profiles and permissions.</p>'
+            : (!own
+                ? btn(
+                    'staff',
+                    u.staff ? 'Remove site admin' : 'Make site admin',
+                  )
+                : '') +
+              btn('editUser', 'Edit profile') +
+              form(
+                'assign',
+                '<small>Ranks</small><div class="rankGrid">' +
+                  d.ranks
+                    .filter((r) => r.id !== 'owner')
+                    .map(
+                      (r) =>
+                        '<label><input name="rank" type="checkbox" value="' +
+                        r.id +
+                        '" ' +
+                        (JSON.parse(u.badges).includes(r.id) ? 'checked' : '') +
+                        '>' +
+                        badge(r) +
+                        '</label>',
+                    )
+                    .join('') +
+                  '</div>',
+                'Save ranks',
+              ) +
+              (u.expires > Date.now()
+                ? btn('revoke', 'Cancel active invitation')
+                : '') +
+              (!own
+                ? btn('expire', 'Sign out all devices') +
+                  btn(
+                    'suspend',
+                    u.blocked ? 'Restore access' : 'Suspend account',
+                    'danger wide',
+                  )
+                : '')),
       )
+      if (!user.owner) return
+      on('staff', () => {
+        if (confirm('Change site admin permissions for @' + u.id + '?'))
+          run('staff', { name: u.id, enabled: !u.staff })
+      })
       on('editUser', async () =>
         editProfile((await api('profile', { name: u.id })).person, () =>
           admin(section),
@@ -1638,7 +1845,7 @@ async function admin(section = 'queue') {
     }
   } else {
     box.innerHTML =
-      '<p>Ranks appear on profiles and posts. Only the owner account can manage the site.</p>' +
+      '<p>Ranks appear on profiles and posts. Ranks are separate from site admin permissions.</p>' +
       btn('createRank', '＋ Create rank', 'primary') +
       d.ranks
         .map(
@@ -1673,7 +1880,6 @@ async function admin(section = 'queue') {
     d.ranks.forEach((r, i) => on('editRank' + i, () => edit(r)))
   }
 }
-start().catch(() => auth())
 
 if (
   matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)').matches
@@ -1696,3 +1902,270 @@ if (
     { passive: true },
   )
 }
+
+const networks = ['instagram', 'youtube', 'tiktok', 'x', 'github']
+const socialFields = (u) =>
+  networks
+    .map((k) =>
+      field(
+        k,
+        k + ' username · without @',
+        60,
+        (JSON.parse(u.links || '{}')[k] || '')
+          .split('/')
+          .pop()
+          .replace(/^@/, ''),
+        'text',
+        false,
+      ),
+    )
+    .join('')
+function socials(u) {
+  return (
+    '<div class="networks">' +
+    Object.entries(JSON.parse(u.links || '{}'))
+      .map(([k, v]) => ext(v, k))
+      .join('') +
+    '</div>'
+  )
+}
+async function copyText(t) {
+  try {
+    await navigator.clipboard.writeText(t)
+    notify('Copied')
+  } catch {
+    prompt('Copy this value', t)
+  }
+}
+const riskNames = [
+  'Unrated',
+  '1 · Low',
+  '2 · Caution',
+  '3 · Elevated',
+  '4 · High',
+  '5 · Extreme',
+]
+const riskColors = [
+  '#989898',
+  '#bfe884',
+  '#e0df78',
+  '#ffbb65',
+  '#ff8752',
+  '#ff545d',
+]
+function reduced() {
+  return matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+function go(path) {
+  if (location.pathname !== path)
+    history[
+      location.pathname === '/' || location.pathname === '/login'
+        ? 'replaceState'
+        : 'pushState'
+    ]({}, '', path)
+}
+async function route() {
+  $('modal').close()
+  $('viewer').close()
+  const [, k, id] = location.pathname.split('/')
+  if (k === 'profile') return profile(id || user.who)
+  if (k === 'places' && id) return placePage(id)
+  if (k === 'forum') return id ? thread(id) : forum()
+  if (k === 'members') return people()
+  if (k === 'admin' && user.admin)
+    return admin(
+      (user.owner ? ['members', 'ranks', 'codes'] : ['members']).includes(id)
+        ? id
+        : 'queue',
+    )
+  if (k === 'finder' || k === 'high-points')
+    return research(k === 'high-points')
+  await maps(k === 'maps' && id ? id : active)
+  if (k === 'invites') invites()
+}
+window.addEventListener('popstate', () => {
+  if (user) route().catch(() => maps('public'))
+})
+async function boot() {
+  if (location.pathname === '/') history.replaceState({}, '', '/login')
+  if (incoming) return auth()
+  let d
+  try {
+    d = await api('home')
+  } catch {
+    history.replaceState({}, '', '/login')
+    return auth()
+  }
+  if (location.pathname !== '/login')
+    return start().catch((e) => {
+      notify(e.message)
+      maps('public')
+    })
+  $('auth').innerHTML =
+    '<small>WELCOME BACK</small><h2>Quick Log In</h2><div class="row card">' +
+    avatar(d.me, 58) +
+    '<div><b>' +
+    handleName(d.me) +
+    '</b><p>@' +
+    d.who +
+    '</p></div></div>' +
+    btn('quick', 'Continue as @' + d.who, 'primary') +
+    btn('switchUser', 'Switch account', 'wide plain')
+  on('quick', () => start())
+  on('switchUser', async () => {
+    await api('logout')
+    sessionStorage.clear()
+    auth('login')
+  })
+}
+function previewAccount() {
+  const u = user.me
+  popup(
+    '@' + u.id,
+    '<div class="miniCover" ' +
+      (u.cover ? 'style="background-image:url(/media/' + u.cover + ')"' : '') +
+      '></div><div class="row">' +
+      avatar(u, 58) +
+      '<h3>' +
+      handleName(u) +
+      '</h3></div>' +
+      badges(u) +
+      '<p>' +
+      esc(u.bio || u.region) +
+      '</p>' +
+      socials(u) +
+      btn('openProfile', 'View full profile', 'primary') +
+      btn('accountSettings', 'Account settings'),
+  )
+  on('openProfile', () => {
+    $('modal').close()
+    profile()
+  })
+  on('accountSettings', account)
+}
+function previewPin(p) {
+  const x = { lat: p.lat, lon: p.lng },
+    div = document.createElement('div')
+  div.innerHTML =
+    '<b>New pin</b><p>' +
+    x.lat.toFixed(5) +
+    ', ' +
+    x.lon.toFixed(5) +
+    '</p>' +
+    btn('confirmPin', 'Add details', 'primary')
+  L.popup({
+    autoPanPaddingTopLeft: [innerWidth > 820 ? 420 : 15, 145],
+    autoPanPaddingBottomRight: [16, innerWidth > 820 ? 24 : innerHeight * 0.34],
+  })
+    .setLatLng(p)
+    .setContent(div)
+    .openOn(map)
+  div.querySelector('button').onclick = () => {
+    map.closePopup()
+    editSpot(x)
+  }
+}
+async function placePage(id) {
+  const n = ++sequence,
+    d = await api('placePage', { id })
+  if (n !== sequence) return
+  const x = d.spot
+  active = x.map
+  const risk =
+    x.map !== 'public'
+      ? ''
+      : '<div class="card"><strong>Reported risk · ' +
+        riskNames[x.risk] +
+        '</strong><div class="meter">' +
+        riskColors
+          .slice(1)
+          .map(
+            (c, i) =>
+              '<i style="background:' +
+              (x.risk > i ? c : '#ffffff18') +
+              '"></i>',
+          )
+          .join('') +
+        '</div><small>Member assessment only. Conditions and access can change.</small></div>'
+  panel(
+    'places',
+    '<div class="row">' +
+      btn('backMap', '← Show on map', 'plain') +
+      btn('copySpot', 'Copy pin', 'plain') +
+      '</div><h2>' +
+      esc(x.title) +
+      '</h2><button data-profile="' +
+      x.author +
+      '">@' +
+      x.author +
+      '</button> · ' +
+      date(x.updated) +
+      '<p>' +
+      x.lat.toFixed(5) +
+      ', ' +
+      x.lon.toFixed(5) +
+      '</p>' +
+      photoGrid(x.photos) +
+      '<p>' +
+      esc(x.note) +
+      '</p>' +
+      risk +
+      (x.map !== 'public' || x.author === user.who || user.admin
+        ? btn('edit', 'Edit spot')
+        : '') +
+      '<h3>Field notes · ' +
+      d.comments.length +
+      '</h3>' +
+      form(
+        'comment',
+        field('body', 'Add a comment', 2000, '', 'note') +
+          '<div id="commentPhotos"></div>',
+        'Post comment',
+      ) +
+      d.comments
+        .map(
+          (c, i) =>
+            '<article><button data-profile="' +
+            c.author +
+            '">@' +
+            c.author +
+            '</button> ' +
+            date(c.created) +
+            '<p>' +
+            esc(c.body) +
+            '</p>' +
+            photoGrid(c.photos) +
+            (c.author === user.who || d.manage
+              ? btn('drop' + i, 'Delete', 'plain danger')
+              : '') +
+            '</article>',
+        )
+        .join(''),
+    true,
+    '/places/' + x.id,
+  )
+  const photos = picker('commentPhotos')
+  submit('comment', async (p) => {
+    await api('comment', { ...p, id, photos: photos() })
+    await placePage(id)
+    $('comment').nextElementSibling?.scrollIntoView({
+      block: 'center',
+      behavior: reduced() ? 'instant' : 'smooth',
+    })
+  })
+  d.comments.forEach((c, i) =>
+    on('drop' + i, async () => {
+      if (confirm('Remove this comment and photos?')) {
+        await api('uncomment', { id, comment: c.id })
+        placePage(id)
+      }
+    }),
+  )
+  on('backMap', async () => {
+    await maps(x.map, false)
+    focus(x)
+  })
+  on('edit', () => editSpot(x))
+  on('copySpot', () => editSpot({ ...x, id: null, photos: [] }))
+}
+boot()

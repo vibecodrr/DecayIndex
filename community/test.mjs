@@ -72,6 +72,31 @@ assert.equal((await a('profile', { name: second })).followers, 1)
 assert.ok((await a('directory')).following.includes(second))
 await a('follow', { name: second, on: false })
 assert.equal((await a('profile', { name: second })).followers, 0)
+const code = (await owner('issue')).token
+const extra = client()
+await extra('join', {
+  name: 'c' + name,
+  proof: proof('c' + name),
+  invite: code,
+})
+await extra(
+  'join',
+  { name: 'd' + name, proof: proof('d' + name), invite: code },
+  403,
+)
+assert.ok((await owner('home')).referrals.some((x) => x.id === 'c' + name))
+await owner('staff', { name, enabled: true })
+await a('admin')
+await a('issue', {}, 403)
+await a('staff', { name: second, enabled: true }, 403)
+await owner('staff', { name, enabled: false })
+await a('admin', {}, 403)
+await a('updateProfile', { ...profile, links: { instagram: 'cityphoto' } })
+assert.ok(
+  JSON.parse((await a('profile')).person.links).instagram.endsWith(
+    '/cityphoto',
+  ),
+)
 const priv = (await a('newMap', { title: 'Me', kind: 'private' })).id
 await owner('map', { map: priv }, 403)
 await b('map', { map: priv }, 403)
@@ -95,8 +120,24 @@ const pin = (await a('map', { map })).spots[0]
 assert.equal(await b.media(pin.photos[0]), 200)
 await a('spot', { ...pin, title: 'Updated' })
 assert.equal((await b('map', { map })).spots[0].title, 'Updated')
+await a('manager', { map, name: second, enabled: true })
+await b('mapSettings', { map, title: 'Friends', color: '#ff7788' })
+await b('deleteMap', { map }, 403)
+await b('comment', { id: pin.id, body: 'Hi', photos: [photo] })
+const image = (await a('placePage', { id: pin.id })).comments[0].photos[0]
+assert.equal(await b.media(image), 200)
 await a('remove', { map, name: second })
 await b('map', { map }, 403)
+assert.equal(await b.media(image), 403)
+await b('placePage', { id: pin.id }, 403)
+const pub = await a('spot', {
+  map: 'public',
+  title: 'Public',
+  lat: 53.479,
+  lon: -2.24,
+  risk: 4,
+})
+assert.equal((await b('placePage', pub)).spot.risk, 4)
 await b('spot', { ...pin, title: 'No' }, 403)
 assert.equal(await b.media(pin.photos[0]), 403)
 assert.equal(await a.media(pin.photos[0]), 200)

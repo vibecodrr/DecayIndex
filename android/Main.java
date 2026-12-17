@@ -10,6 +10,15 @@ import android.widget.*;
 
 public class Main extends Activity {
     private WebView web;
+    private GeolocationPermissions.Callback locationCallback;
+    private String locationOrigin;
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants){
+        super.onRequestPermissionsResult(code, permissions, grants);
+        if(code==43 && locationCallback!=null){
+            locationCallback.invoke(locationOrigin, grants.length>0 && grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED,false);
+            locationCallback=null;
+        }
+    }
     private ValueCallback<Uri[]> file;
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request,result,data);
@@ -63,6 +72,14 @@ public class Main extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient(){
+            @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback){
+                if(!internal(Uri.parse(origin)) || locationCallback!=null){callback.invoke(origin,false,false);return;}
+                String permission=android.Manifest.permission.ACCESS_COARSE_LOCATION;
+                if(checkSelfPermission(permission)==android.content.pm.PackageManager.PERMISSION_GRANTED){callback.invoke(origin,true,false);return;}
+                locationCallback=callback;
+                locationOrigin=origin;
+                requestPermissions(new String[]{permission},43);
+            }
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params){
                 if (!internal(Uri.parse(view.getUrl()))) return false;
                 if (file != null) file.onReceiveValue(null);
