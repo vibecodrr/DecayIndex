@@ -29,27 +29,28 @@ A boarded-up mill might have closed years ago, or it might be halfway through a 
 **Membership restarted with v0.6.0.** Previous accounts, invite codes and desktop keys have expired. The previous community data is offline. The website works on desktop and mobile. Android 8 and newer can also use the signed [Android app](https://decayindex.co.uk/android.apk), which opens the same live platform. Both need an internet connection. The Windows service has retired.
 
 1. Open a member’s invite link, select **Use access code** with an owner-issued code, or choose **Request access** on the website. Choose a username and a unique password of at least 12 characters.
-2. An invitation signs you in when accepted. With a request, describe why you’d like to join. Once the owner approves it, sign in with the same details. Trying to sign in shows your request status.
+2. An invitation signs you in when accepted. An access request can include an optional note. Once the owner approves it, sign in with the same details. Trying to sign in shows your request status.
 3. Select **Invites** to see your referrals and give one person a link. It expires after seven days. You can cancel or replace an unused link. Once someone joins, they receive their own invitation and yours is spent.
 
-Returning to [Quick Log In](https://decayindex.co.uk/login) on a device with a valid session lets you continue in one tap. Choose **Switch account** to end that session. On a shared device, sign out before leaving.
+[Quick Log In](https://decayindex.co.uk/login) can remember up to three signed-in accounts in one browser profile or Android app. Select **Add account** on the login page, or tap your avatar and choose **Switch or add account**. Tap a name to switch. The × button signs that account out. Anyone with access to your device can use its saved sessions, so only save accounts on personal devices.
+
+**Account recovery** is optional. In **Account settings**, link an email address using your current password. Clear the address to unlink it. If you forget your password, email [support@decayindex.co.uk](mailto:support@decayindex.co.uk) from that address and include your username. Support checks ownership manually. Only you and the owner can see the address. Never send your password.
 
 ## Your profile and photos
 
-Tap your avatar for a preview and choose **View full profile**. Add links to Instagram, TikTok, YouTube, X and GitHub using your usernames. Your cover starts blank. Choose a cover, avatar, accent colour, display name, region and bio. Your gallery shows recent contributions from the community map and forum. Find people under **Members**, follow their profiles and like forum posts or replies. Use **Account** to change your password and sign out other devices.
+Tap your avatar for a preview and choose **View full profile**. Add links to Instagram, TikTok, YouTube, X and GitHub using your usernames. Your cover starts blank. Choose a cover, avatar, accent colour, display name, region and bio. Choose a headline, interests, colour palette, avatar shape and cover focus. Preview the changes as you edit and pick which tab opens first. Your gallery shows recent contributions from the community map and forum. Find people under **Members**, follow their profiles and like forum posts or replies. Use **Account** to change your password and sign out other devices.
 
 Attach up to four photos to a spot, place comment, topic or reply. Tap a thumbnail to enlarge it. The app resizes and re-encodes photos before upload. Check for faces, addresses and other identifying details before sharing. Only post material you have permission to share.
 
 ## Core capabilities
 
 - **Satellite view** opens by default. Switch to **Streets** for road labels, or tap ◎ to centre on your location after granting permission. On mobile, tap or swipe the panel handle for extra space.
-- **Place pages** open when you select a marker. Add comments and photographs, or copy the pin to another map. Public spots can carry a member-reported risk level from 1 to 5. Unrated means no assessment. No rating guarantees safe access.
-
+- **Place pages** open when you select a marker. Add comments and photographs, or copy the pin to another map. Review the destination, audience, coordinates, text and photos before publishing. From the preview, choose **Continue editing** to revise anything. Public spots can carry a member-reported risk level from 1 to 5. Unrated means no assessment. Members can also rate a public spot from one to five stars. Each account gets one vote per spot and can change or clear it. Stars and risk reports are independent. No rating guarantees safe access.
 - **Maps** has a community map for approved members, private maps for your own use and shared maps for invited editors. Select a map, then tap a location or use **Pin map centre**. Shared editors must accept before adding, changing or removing spots. Photos and comments follow the same map permissions. **Manage** lets you rename a map, set a description and pin colour, enable sharing and promote accepted editors to map admins. Map admins can edit settings and invite members. Only the owner can promote map admins or delete the map.
 - **Import markers from a file** previews UK points from KML, KMZ, GPX waypoints, GeoJSON and CSV. Export markers from Google My Maps, Google Earth or Map Marker. Choose a new private map or an existing destination. Files stay on your device. Confirmed points upload in batches. Identical titles and coordinates are skipped. Use up to 5,000 markers and 16 MB per file. Export coordinates if a Google list only contains links. Attached media, custom styles, tracks and folder hierarchy are omitted.
 - **Finder** compares UK map records, public photographs, local reporting and heritage sources. Open **Research tools** to inspect a smaller area, review imagery and save leads to your map.
 - **Deep scan** builds a list of buildings and groups unnamed properties by street where possible. Review the planned search count before starting. Searching for disuse, history and reuse through Serper can use a large number of credits.
-- **High Points** searches mapped cranes, masts, communications towers and chimneys. Map records may be incomplete or outdated. Observe from public areas and never climb infrastructure.
+- **High Points** searches an area up to 100 km across. Choose a type, filter by name or sort by distance or reported height. Zoom into numbered groups to see individual markers. The UK snapshot includes 33,380 OpenStreetMap records, including 510 cranes, 15,486 masts and 3,646 communications towers. Searches also draw on Wikidata. Totals describe records in the extract, and results may be grouped or deduplicated. Live queries supplement the saved records within the central 20 km of larger searches. The hosted app still needs internet access. External map tiles and live queries can fail independently. A recorded crane may have moved, and some heights and locations are approximate. Observe from public areas and never climb infrastructure.
 
 **Keep sensitive locations off the community map.** Check the destination before sharing a pin or photo.
 
@@ -61,13 +62,17 @@ Use **Ranks** to create, recolour or remove custom badges. Assign multiple ranks
 
 Under **Admin → Codes**, the owner can create as many single-use access codes as needed, copy a code or link, and revoke unused codes. These codes are independent of each member’s one referral invite.
 
+### Handling recovery requests
+
+Only the owner can issue a reset link for another account. Under **Admin → Members → Manage**, verify control of the linked address by sending a fresh challenge there and checking the reply. If the check succeeds, confirm verification, enter your own password and send the generated link privately to that address. Delivery is manual. The link expires after 15 minutes, works once and ends the member’s previous sessions when redeemed.
+
 ## Research services and privacy
 
 Basic maps and discovery work without a personal API key. Under **Finder → Research tools → API keys**, optional services include [Serper](https://serper.dev/) for Google results, [Tavily](https://tavily.com/) for web research, [Mapillary](https://www.mapillary.com/) for street photos, [Gemini](https://aistudio.google.com/) for visual evidence and Google Maps Embed for manual Street View review. Google Street View imagery is excluded from Gemini analysis.
 
 Personal provider keys are saved for the browser tab session and sent over HTTPS to the hosted research service. Enabled providers can receive searches, coordinates, building information and selected photos. Check their terms and quotas first. Scan progress can remain in local browser storage. Avoid shared devices.
 
-The Cloudflare service stores profiles, password verifiers, sessions, requests, invitations, permissions, coordinates, photos and community activity. Private maps use server-side access controls and have no end-to-end encryption. Map and search providers receive location queries. Email [support@decayindex.co.uk](mailto:support@decayindex.co.uk) or contact the owner on [Discord](https://dcd.gg/decayindex) for account help or data removal.
+The Cloudflare service stores profiles, optional recovery addresses, spot ratings, password verifiers, sessions, requests, invitations, permissions, coordinates, photos and community activity. Private maps use server-side access controls and have no end-to-end encryption. Map and search providers receive location queries. Email [support@decayindex.co.uk](mailto:support@decayindex.co.uk) or contact the owner on [Discord](https://dcd.gg/decayindex) for account help or data removal.
 
 ## Project layout
 
@@ -75,9 +80,20 @@ The Cloudflare service stores profiles, password verifiers, sessions, requests, 
 - [android](android) contains the Android WebView client and build script. Production signing keys are kept outside this repository.
 - [Community tests](community/test.mjs) exercise the API on an isolated local server. The root Worker returns HTTP 410 to retired Windows clients. Older desktop files remain for historical reference.
 
+### Refreshing the UK structure index
+
+Install dependencies with `npm ci`. Download the UK PBF from [Geofabrik](https://download.geofabrik.de/europe/united-kingdom.html) and pass the extract date to the builder. For example, the 16 December 2026 snapshot was processed with the following command.
+
+```sh
+node community/build-structures.mjs uk.osm.pbf 2026-12-16
+node --test community/heights.test.mjs
+```
+
+The generated [structure database](community/uk-industrial.json) contains map features from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the [Open Database Licence 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Coordinates are in hundred-thousandths of a degree. A negative feature ID denotes a way, positioned at its first mapped node. Rows contain latitude, longitude, category index, feature ID, reported height in metres where available and an optional name. No contributor identifiers are retained.
+
 ## Credits
 
-- High Points supplements OpenStreetMap with a [UK structure extract](community/structures.json) from [Wikidata](https://www.wikidata.org/), retrieved 17 December 2026 under CC0. When live coverage is unavailable the app labels these results as partial.
+- High Points supplements OpenStreetMap with a [UK structure extract](community/structures.json) from [Wikidata](https://www.wikidata.org/), retrieved 17 December 2026 under CC0. The app displays the snapshot date and live lookup status.
 - [Historic England Heritage at Risk 2026](https://www.arcgis.com/home/item.html?id=d6277d6a111e4b6a9f1e6fa7a63d3278), [Northern Ireland Historic Environment Division](https://www.arcgis.com/home/item.html?id=55087d0eacda479998b68ed153ef70ce), [Photon](https://photon.komoot.io/), Wikipedia contributors and Wikimedia Commons. Follow individual links for details and reuse terms.
 - [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL, Nominatim and Overpass. [Usage policy](https://operations.osmfoundation.org/policies/nominatim/).
 - [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) and its imagery providers. [Sentinel-2 cloudless by EOX IT Services GmbH](https://s2maps.eu/) contains modified Copernicus Sentinel data 2020, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). For non-commercial research.

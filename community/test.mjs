@@ -36,7 +36,7 @@ await owner('login', {
   proof: proof('vibecodrr', 'local-test-owner-only'),
 })
 const aa = { name, proof: proof(name) }
-await a('apply', { ...aa, note: 'Testing admin approval' })
+await a('apply', aa)
 await a('login', aa, 403)
 const { created } = (await owner('admin')).requests.find((x) => x.id === name)
 await owner('decision', { name, created: created - 1, state: 'approved' }, 409)
@@ -87,6 +87,7 @@ await extra(
 assert.ok((await owner('home')).referrals.some((x) => x.id === 'c' + name))
 await owner('staff', { name, enabled: true })
 await a('admin')
+assert.ok((await a('admin')).users.every((u) => !('recovery' in u)))
 await a('issue', {}, 403)
 await a('staff', { name: second, enabled: true }, 403)
 await owner('staff', { name, enabled: false })
@@ -162,6 +163,54 @@ assert.equal(await a.media(messages[1].photos[0]), 200)
 await a('deletePost', { id: topic }, 403)
 await owner('deletePost', { id: topic })
 assert.equal(await a.media(messages[1].photos[0]), 404)
+
+await a('rateSpot', { ...pub, stars: 1 })
+await a('rateSpot', { ...pub, stars: 4 })
+await b('rateSpot', { ...pub, stars: 5 })
+assert.deepEqual((await a('placePage', pub)).rating, {
+  mine: 4,
+  average: 4.5,
+  votes: 2,
+})
+await b('rateSpot', { ...pub, stars: 0 })
+assert.equal((await a('placePage', pub)).rating.votes, 1)
+await a('rateSpot', { id: pin.id, stars: 5 }, 403)
+await a('rateSpot', { ...pub, stars: 6 }, 400)
+const device = client()
+for (const credentials of [
+  aa,
+  bb,
+  { name: 'c' + name, proof: proof('c' + name) },
+])
+  await device('login', credentials)
+assert.equal((await device('devices')).length, 3)
+const ownerProof = proof('vibecodrr', 'local-test-owner-only')
+await device('login', { name: 'vibecodrr', proof: ownerProof }, 409)
+await device('switch', { name })
+assert.equal((await device('home')).who, name)
+await device('newMap', { acting: second, title: 'Stale', kind: 'private' }, 401)
+await device('forget', { name: second })
+assert.equal((await device('devices')).length, 2)
+const email = 'demo@example.invalid'
+await a('email', { current: aa.proof, email })
+assert.equal((await a('home')).recovery, email)
+assert.ok(!('recovery' in (await b('profile', { name })).person))
+const issue = { email, name, current: ownerProof, verified: true }
+await a('resetLink', { ...issue, current: aa.proof }, 403)
+await owner('resetLink', { ...issue, verified: false }, 403)
+const link = await owner('resetLink', issue)
+const recovery = {
+  name,
+  token: link.token,
+  proof: proof(name, 'changed password'),
+}
+await b('recover', { ...recovery, name: second }, 403)
+await b('recover', recovery)
+await b('recover', recovery, 403)
+await a('home', {}, 401)
+await device('home', {}, 401)
+await a('login', aa, 403)
+await a('login', { name, proof: recovery.proof })
 await owner('block', { name: second, blocked: true })
 await b('home', {}, 401)
 console.log(

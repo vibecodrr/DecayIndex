@@ -19,6 +19,18 @@ const date = (t) =>
     month: 'short',
     year: 'numeric',
   })
+const sessionEvents =
+  typeof BroadcastChannel === 'function'
+    ? new BroadcastChannel('di-session')
+    : null
+if (sessionEvents)
+  sessionEvents.onmessage = () => {
+    sessionStorage.clear()
+    location.replace('/login')
+  }
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) location.reload()
+})
 let user,
   map,
   layer,
@@ -46,7 +58,7 @@ async function api(action, p = {}) {
   const res = await fetch('/api', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...p, action }),
+    body: JSON.stringify({ ...p, action, acting: user?.who }),
   })
   if (res.status === 401 && user) {
     location.reload()
@@ -56,6 +68,18 @@ async function api(action, p = {}) {
     .json()
     .catch(() => ({ error: 'Service unavailable. Try again shortly.' }))
   if (!res.ok) throw Error(data.error)
+  if (
+    [
+      'login',
+      'join',
+      'switch',
+      'forget',
+      'logout',
+      'recover',
+      'password',
+    ].includes(action)
+  )
+    sessionEvents?.postMessage('changed')
   return data
 }
 const on = (id, fn) => {
@@ -240,7 +264,14 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
         (login ? 'Your password' : 'At least 12 characters') +
         '"><button type="button" class="plain" id="show">Show</button></div>' +
         (apply
-          ? field('note', 'Why would you like to join?', 600, '', 'note')
+          ? field(
+              'note',
+              'Why would you like to join? · Optional',
+              600,
+              '',
+              'note',
+              false,
+            )
           : '') +
         (tab === 'join' && !incoming ? field('code', 'Access code', 64) : '') +
         '<p role="alert" id="error" hidden></p>',
@@ -249,6 +280,7 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
     (login
       ? '<div class="switch">New here? ' +
         btn('apply', 'Request access', 'plain') +
+        btn('helpLogin', 'Forgot password?', 'plain') +
         '</div>' +
         btn(
           'join',
@@ -256,6 +288,12 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
           'plain wide',
         )
       : btn('back', '← Back to sign in', 'plain wide'))
+  on('helpLogin', () =>
+    popup(
+      'Recover your account',
+      '<p>Contact support from the email linked to your account. Include your username. Once support verifies the address, they can send a private reset link valid for 15 minutes.</p><a href="mailto:support@decayindex.co.uk?subject=Account%20recovery">support@decayindex.co.uk</a><p>Never share your password.</p>',
+    ),
+  )
   on('show', () => {
     const p = $('password')
     p.type = p.type === 'password' ? 'text' : 'password'
@@ -486,7 +524,11 @@ function picker(
 async function start() {
   user = await api('home')
   $('gate').hidden = true
+  $('learn').hidden = true
+  $('toTop').hidden = true
+  window.scrollTo(0, 0)
   $('auth').replaceChildren()
+  document.body.classList.add('signed')
   localStorage.removeItem('ticket')
   $('app').hidden = false
   if (!map) {
@@ -519,6 +561,38 @@ async function start() {
       $('basemap').textContent = aerial ? 'Streets' : 'Satellite'
       $('map').classList.toggle('streets', !aerial)
     })
+    // Only change providers after an entire viewport failed.
+    let triedFallback = false,
+      warned = false
+    for (const tiles of [satellite, streets]) {
+      let received = 0,
+        failed = 0
+      tiles.on('loading', () => {
+        received = 0
+        failed = 0
+      })
+      tiles.on('tileload', () => {
+        received++
+      })
+      tiles.on('tileerror', () => {
+        failed++
+      })
+      tiles.on('load', () => {
+        if (received || failed < 2 || !map.hasLayer(tiles)) return
+        if (tiles === satellite && !triedFallback) {
+          triedFallback = true
+          requestAnimationFrame(() => {
+            if (map.hasLayer(satellite)) {
+              $('basemap').click()
+              notify('Satellite imagery unavailable. Showing streets.')
+            }
+          })
+        } else if (!warned) {
+          warned = true
+          notify('Tiles unavailable. Saved structure records still work.')
+        }
+      })
+    }
     let here
     on('locate', () => {
       if (!navigator.geolocation)
@@ -629,7 +703,10 @@ async function start() {
     editSpot(x)
   }
 }
+let stopClusters
 function panel(k, html, clear = true, path) {
+  stopClusters?.()
+  stopClusters = null
   go(
     path ||
       '/' +
@@ -815,7 +892,11 @@ async function maps(id = active, fit = true) {
               item(
                 'spot' + i,
                 x.title,
-                '@' + x.author + ' · ' + date(x.updated),
+                (x.average ? '★ ' + x.average + ' · ' : '') +
+                  '@' +
+                  x.author +
+                  ' · ' +
+                  date(x.updated),
               ),
             )
             .join('')
@@ -1036,7 +1117,7 @@ function editSpot(x) {
         '</div><div>' +
         field('lon', 'Longitude', 15, x.lon.toFixed(6)) +
         '</div></div>',
-      'Save spot',
+      'Review pin →',
     ) + (x.id ? btn('deleteSpot', 'Delete spot', 'danger wide') : ''),
   )
   const destination = $('save').elements.map
@@ -1047,25 +1128,121 @@ function editSpot(x) {
   const photos = picker('spotPhotos', x.photos || [])
   submit('save', async (p) => {
     const target = p.map || active
+    const images = photos()
+    const m = user.maps.find((x) => x.id === target)
     if (
-      target === 'public' &&
-      !confirm(
-        'Share these coordinates, notes and photos with every approved member?',
-      )
+      !m ||
+      !Number.isFinite(+p.lat) ||
+      !Number.isFinite(+p.lon) ||
+      +p.lat < 49 ||
+      +p.lat > 61.5 ||
+      +p.lon < -9 ||
+      +p.lon > 2
     )
-      return
-    const saved = await api('spot', {
-      ...p,
-      id: x.id,
-      risk: +p.risk,
-      photos: photos(),
-      map: target,
-      lat: Number(p.lat),
-      lon: Number(p.lon),
+      throw Error('Check the map and coordinates')
+    const editor = $('save'),
+      del = $('deleteSpot')
+    const review = document.createElement('section')
+    review.id = 'reviewPin'
+    review.innerHTML =
+      '<small class="eyebrow">Preview · ' +
+      esc(m.title) +
+      '</small><h2>' +
+      esc(p.title) +
+      '</h2><p>@' +
+      esc(x.id ? x.author : user.who) +
+      ' · ' +
+      (+p.lat).toFixed(5) +
+      ', ' +
+      (+p.lon).toFixed(5) +
+      '</p><div id="miniPin" aria-label="Pin location preview"></div><div class="gallery g' +
+      images.length +
+      '">' +
+      images
+        .map(
+          (v) =>
+            '<img alt="Pin photo" src="' +
+            (v.length === 48 ? '/media/' + v : 'data:image/jpeg;base64,' + v) +
+            '">',
+        )
+        .join('') +
+      '</div><p class="notes">' +
+      esc(p.note) +
+      '</p>' +
+      (target === 'public'
+        ? riskMeter({ map: target, risk: +p.risk }) +
+          '<p>All approved members will see this location, notes and photos.</p>'
+        : '<p>' +
+          (m.kind === 'shared'
+            ? 'Visible to this map’s members.'
+            : 'Only you can view this pin.') +
+          '</p>') +
+      btn(
+        'publishPin',
+        target === 'public' ? 'Publish to community' : 'Save to map',
+        'primary',
+      ) +
+      btn('revisePin', '← Continue editing')
+    editor.hidden = true
+    if (del) del.hidden = true
+    $('modal').append(review)
+    $('modal').scrollTop = 0
+    const pinMap = L.map('miniPin', {
+      dragging: false,
+      zoomControl: false,
+      touchZoom: false,
+      doubleClickZoom: false,
+      boxZoom: false,
+      keyboard: false,
+      scrollWheelZoom: false,
+      trackResize: false,
+    }).setView([+p.lat, +p.lon], 16)
+    pinMap.attributionControl.setPrefix(false)
+    L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { attribution: 'Esri · Maxar · Earthstar Geographics' },
+    ).addTo(pinMap)
+    L.circleMarker([+p.lat, +p.lon], {
+      color: '#151e18',
+      fillColor: m.color,
+      fillOpacity: 1,
+      radius: 8,
+      weight: 2,
+    }).addTo(pinMap)
+    const clean = () => {
+      pinMap.remove()
+      $('modal').removeEventListener('close', clean)
+    }
+    $('modal').addEventListener('close', clean)
+    on('revisePin', () => {
+      editor.hidden = false
+      if (del) del.hidden = false
+      clean()
+      review.remove()
     })
-    $('modal').close()
-    active = target
-    await placePage(saved.id)
+    on('publishPin', async (e) => {
+      const submitter = e.currentTarget
+      submitter.disabled = true
+      $('revisePin').disabled = true
+      try {
+        const saved = await api('spot', {
+          ...p,
+          id: x.id,
+          risk: +p.risk,
+          photos: photos(),
+          map: target,
+          lat: Number(p.lat),
+          lon: Number(p.lon),
+        })
+        $('modal').close()
+        active = target
+        await placePage(saved.id)
+      } catch (e) {
+        notify(e.message)
+        submitter.disabled = false
+        if ($('revisePin')) $('revisePin').disabled = false
+      }
+    })
   })
   on('deleteSpot', async () => {
     if (confirm('Delete this pin?')) {
@@ -1086,7 +1263,20 @@ function research(high) {
       (high
         ? 'Explore mapped cranes, radio masts, communications towers and chimneys. Records can be outdated. Observe from public areas and never climb infrastructure.'
         : 'Compare local headlines, map tags, photographs and heritage records. Treat results as research leads and check current use.') +
-      '</p><select aria-label="Search width" id="width"><option value="2">2 km across</option><option value="5" selected>5 km across</option><option value="10">10 km across</option></select>' +
+      '</p><select aria-label="Search width" id="width">' +
+      (high ? [2, 5, 10, 20, 50, 100] : [2, 5, 10])
+        .map(
+          (n) =>
+            '<option value="' +
+            n +
+            '" ' +
+            (n === (high ? 20 : 5) ? 'selected' : '') +
+            '>' +
+            n +
+            ' km across</option>',
+        )
+        .join('') +
+      '</select>' +
       btn('run', high ? 'Find structures' : 'Research this area', 'primary') +
       '<div id="results"></div>' +
       (high
@@ -1112,6 +1302,7 @@ function research(high) {
           )
           .join('') +
         (x.url ? ext(x.url, 'Source record') : '') +
+        (x.alternate ? ' · ' + ext(x.alternate, 'Wikidata') : '') +
         '<p>' +
         ext(
           'https://www.google.co.uk/search?q=' +
@@ -1156,21 +1347,15 @@ function research(high) {
     r.innerHTML = '<div class="busy"></div><p>Checking public sources…</p>'
     try {
       const params = { lat: c.lat, lon: c.lng, km: +$('width').value }
-      const d = await api(high ? 'heights' : 'find', params),
-        coverage =
-          high && d.partial
-            ? ' · Limited to Wikidata while OpenStreetMap is unavailable.'
-            : ''
+      const d = await api(high ? 'heights' : 'find', params)
       if (n !== sequence) return
       layer.clearLayers()
+      if (high) return renderStructures(r, d, params, view, n)
       const rows = d.rows
       r.innerHTML =
         '<p>' +
         rows.length +
-        (high && !rows.length
-          ? ' structures found. Try a wider area.'
-          : ' mapped results') +
-        coverage +
+        ' mapped results' +
         (d.status
           ? ' · ' +
             d.status.filter((x) => !x.error).length +
@@ -1241,13 +1426,26 @@ async function profile(id = user.who) {
     titlebar()
   }
   user.ranks = d.ranks
-  const images = [...d.posts, ...d.spots].flatMap((x) => x.photos)
+  const style = appearance(u)
+  const images = [...d.posts, ...d.spots]
+    .sort((a, b) => (b.created || b.updated) - (a.created || a.updated))
+    .flatMap((x) => x.photos)
   panel(
     'profile',
-    '<div class="profilePage" style="--tint:' +
+    '<div class="profilePage theme-' +
+      style.theme +
+      ' shape-' +
+      style.shape +
+      '" style="--tint:' +
       u.accent +
       '"><div class="cover" ' +
-      (u.cover ? 'style="background-image:url(/media/' + u.cover + ')"' : '') +
+      (u.cover
+        ? 'style="background-image:url(/media/' +
+          u.cover +
+          ');background-position:center ' +
+          style.position +
+          '"'
+        : '') +
       '><div class="coverLabel">' +
       esc(u.region || 'United Kingdom') +
       '</div></div><div class="identity">' +
@@ -1268,15 +1466,22 @@ async function profile(id = user.who) {
       ' <span>·</span> Joined ' +
       date(u.created) +
       '</div>' +
+      (style.tagline
+        ? '<p class="tagline">' + esc(style.tagline) + '</p>'
+        : '') +
       badges(u) +
       socials(u) +
+      '<div class="interests">' +
+      style.interests
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 8)
+        .map((t) => '<span>' + esc(t) + '</span>')
+        .join('') +
+      '</div>' +
       '<p>' +
-      esc(
-        u.bio ||
-          (own
-            ? 'Add a bio, a profile picture and a cover to make this space yours.'
-            : ''),
-      ) +
+      esc(u.bio || (own ? 'Add a bio in Edit profile.' : '')) +
       '</p></div><div class="stats">' +
       metric(d.counts.spots, 'Public spots') +
       metric(d.counts.posts, 'Posts & replies') +
@@ -1326,7 +1531,7 @@ async function profile(id = user.who) {
       }),
     )
   })
-  $('portfolio').click()
+  $(style.tab).click()
   on('settings', account)
   on('follow', async (e) => {
     e.currentTarget.disabled = true
@@ -1342,6 +1547,11 @@ function account() {
       esc(user.who) +
       '</p>' +
       btn('inviteMe', 'My invitation', 'primary') +
+      btn('devices', 'Switch or add account') +
+      btn(
+        'recoveryEmail',
+        user.recovery ? 'Manage recovery email' : 'Link recovery email',
+      ) +
       btn('change', 'Change password') +
       btn('logout', 'Sign out', 'wide danger') +
       '<footer><a href="mailto:support@decayindex.co.uk">support@decayindex.co.uk</a>' +
@@ -1349,6 +1559,8 @@ function account() {
       ext('https://github.com/vibecodrr/DecayIndex', 'GitHub') +
       '<a href="/android.apk">Android ↓</a></footer>',
   )
+  on('devices', () => location.assign('/login'))
+  on('recoveryEmail', editEmail)
   on('inviteMe', invites)
   on('change', () => {
     popup(
@@ -1387,8 +1599,9 @@ function editProfile(u, back) {
     'Edit @' + u.id,
     form(
       'update',
-      '<div class="row choices"><div id="uploadAvatar"></div><div id="uploadCover"></div></div>' +
+      '<div id="stylePreview"></div><div class="row choices"><div id="uploadAvatar"></div><div id="uploadCover"></div></div>' +
         field('display', 'Display name', 36, u.display || u.id) +
+        styleFields(u) +
         field('region', 'Region · optional', 60, u.region, 'text', false) +
         field('bio', 'Bio', 480, u.bio, 'note', false) +
         '<details><summary>Social profiles</summary>' +
@@ -1407,12 +1620,43 @@ function editProfile(u, back) {
       512,
     ),
     cover = picker('uploadCover', u.cover ? [u.cover] : [], 1, 'Cover', 1600)
+  const preview = $('stylePreview'),
+    editor = $('update')
+  function renderStyle() {
+    const p = Object.fromEntries(new FormData(editor))
+    const img = (id) =>
+      $(id)?.querySelector('.thumbs img')?.getAttribute('src') || ''
+    const pic = img('uploadAvatar'),
+      coverSrc = img('uploadCover')
+    preview.className = 'profilePage shape-' + p.shape + ' theme-' + p.theme
+    preview.style.setProperty('--tint', p.accent)
+    preview.innerHTML =
+      '<div class="cover"></div><div class="identity"><span class="avatar" style="--diam:54px">' +
+      (pic
+        ? '<img alt="" src="' + esc(pic) + '">'
+        : esc((p.display || u.id)[0].toUpperCase())) +
+      '</span><strong>' +
+      esc(p.display || u.id) +
+      '</strong></div><p class="tagline">' +
+      esc(p.tagline || '@' + u.id) +
+      '</p>'
+    const card = preview.querySelector('.cover')
+    if (coverSrc) card.style.backgroundImage = 'url("' + coverSrc + '")'
+    card.style.backgroundPosition = 'center ' + p.position
+  }
+  editor.addEventListener('input', renderStyle)
+  for (const id of ['uploadAvatar', 'uploadCover'])
+    new MutationObserver(renderStyle).observe($(id), { childList: true })
+  renderStyle()
   submit('update', async (p) => {
     const a = face()[0] || '',
       b = cover()[0] || ''
     await api('updateProfile', {
       ...p,
       name: u.id,
+      style: Object.fromEntries(
+        Object.keys(appearance({})).map((k) => [k, p[k]]),
+      ),
       links: Object.fromEntries(networks.map((k) => [k, p[k]])),
       avatar: a === u.avatar ? undefined : a,
       cover: b === u.cover ? undefined : b,
@@ -1780,6 +2024,12 @@ async function admin(section = 'queue') {
                 : 'available',
           ) +
           '</p>' +
+          (user.owner && !own && u.recovery
+            ? '<div class="card">Recovery address · ' +
+              esc(u.recovery) +
+              btn('resetLink', 'Verify and issue reset link') +
+              '</div>'
+            : '') +
           (!user.owner
             ? '<p>Only the owner can change profiles and permissions.</p>'
             : (!own
@@ -1821,6 +2071,7 @@ async function admin(section = 'queue') {
                 : '')),
       )
       if (!user.owner) return
+      on('resetLink', () => issueReset(u))
       on('staff', () => {
         if (confirm('Change site admin permissions for @' + u.id + '?'))
           run('staff', { name: u.id, enabled: !u.staff })
@@ -1987,35 +2238,83 @@ window.addEventListener('popstate', () => {
   if (user) route().catch(() => maps('public'))
 })
 async function boot() {
-  if (location.pathname === '/') history.replaceState({}, '', '/login')
-  if (incoming) return auth()
-  let d
+  if (location.pathname === '/')
+    history.replaceState({}, '', '/login' + location.hash)
+  const reset = new URLSearchParams(location.hash.slice(1)).get('reset')
+  if (reset) {
+    history.replaceState({}, '', '/login')
+    return recoveryForm(reset)
+  }
+  let devices = []
   try {
-    d = await api('home')
+    devices = await api('devices')
   } catch {
+    return auth()
+  }
+  if (!devices.length) {
     history.replaceState({}, '', '/login')
     return auth()
   }
-  if (location.pathname !== '/login')
-    return start().catch((e) => {
-      notify(e.message)
-      maps('public')
-    })
+  if (incoming && devices.length < 3) return auth('join')
+  if (location.pathname !== '/login') {
+    try {
+      await api('home')
+      return await start()
+    } catch (e) {
+      if (user) {
+        notify(e.message)
+        return maps('public')
+      }
+    }
+  }
+  history.replaceState({}, '', '/login')
   $('auth').innerHTML =
-    '<small>WELCOME BACK</small><h2>Quick Log In</h2><div class="row card">' +
-    avatar(d.me, 58) +
-    '<div><b>' +
-    handleName(d.me) +
-    '</b><p>@' +
-    d.who +
-    '</p></div></div>' +
-    btn('quick', 'Continue as @' + d.who, 'primary') +
-    btn('switchUser', 'Switch account', 'wide plain')
-  on('quick', () => start())
-  on('switchUser', async () => {
-    await api('logout')
-    sessionStorage.clear()
+    '<small>ON THIS DEVICE · ' +
+    devices.length +
+    ' / 3</small><h2>Quick Log In</h2>' +
+    devices
+      .map(
+        (u, i) =>
+          '<div class="deviceRow"><button id="quick' +
+          (i || '') +
+          '">' +
+          avatar(u, 42) +
+          '<span><b>' +
+          handleName(u) +
+          '</b><small>@' +
+          u.id +
+          '</small></span> →</button><button class="plain" id="forget' +
+          i +
+          '" aria-label="Sign out ' +
+          u.id +
+          '">×</button></div>',
+      )
+      .join('') +
+    (devices.length < 3
+      ? btn('switchUser', '＋ Add account', 'wide')
+      : '<p>Sign out of one account to add another.</p>') +
+    '<p>Anyone using this device can open these accounts. Use × to sign out.</p>'
+  devices.forEach((u, i) => {
+    on('quick' + (i || ''), async () => {
+      await api('switch', { name: u.id })
+      sessionStorage.clear()
+      await start()
+    })
+    on('forget' + i, async () => {
+      if (confirm('Sign out @' + u.id + ' on this device?')) {
+        await api('forget', { name: u.id })
+        sessionStorage.clear()
+        location.reload()
+      }
+    })
+  })
+  on('switchUser', () => {
     auth('login')
+    $('auth').insertAdjacentHTML(
+      'beforeend',
+      btn('backAccounts', '← Saved accounts', 'plain wide'),
+    )
+    on('backAccounts', boot)
   })
 }
 function previewAccount() {
@@ -2035,12 +2334,14 @@ function previewAccount() {
       '</p>' +
       socials(u) +
       btn('openProfile', 'View full profile', 'primary') +
-      btn('accountSettings', 'Account settings'),
+      btn('accountSettings', 'Account settings') +
+      btn('fastSwitch', 'Switch or add account'),
   )
   on('openProfile', () => {
     $('modal').close()
     profile()
   })
+  on('fastSwitch', () => location.assign('/login'))
   on('accountSettings', account)
 }
 function previewPin(p) {
@@ -2065,16 +2366,10 @@ function previewPin(p) {
     editSpot(x)
   }
 }
-async function placePage(id) {
-  const n = ++sequence,
-    d = await api('placePage', { id })
-  if (n !== sequence) return
-  const x = d.spot
-  active = x.map
-  const risk =
-    x.map !== 'public'
-      ? ''
-      : '<div class="card"><strong>Reported risk · ' +
+function riskMeter(x) {
+  return x.map !== 'public'
+    ? ''
+    : '<div class="card"><strong>Reported risk · ' +
         riskNames[x.risk] +
         '</strong><div class="meter">' +
         riskColors
@@ -2087,6 +2382,14 @@ async function placePage(id) {
           )
           .join('') +
         '</div><small>Member assessment only. Conditions and access can change.</small></div>'
+}
+async function placePage(id) {
+  const n = ++sequence,
+    d = await api('placePage', { id })
+  if (n !== sequence) return
+  const x = d.spot
+  active = x.map
+  const risk = riskMeter(x)
   panel(
     'places',
     '<div class="row">' +
@@ -2110,6 +2413,7 @@ async function placePage(id) {
       esc(x.note) +
       '</p>' +
       risk +
+      (x.map === 'public' ? ratingWidget(d.rating) : '') +
       (x.map !== 'public' || x.author === user.who || user.admin
         ? btn('edit', 'Edit spot')
         : '') +
@@ -2144,6 +2448,7 @@ async function placePage(id) {
     true,
     '/places/' + x.id,
   )
+  bindRating(id)
   const photos = picker('commentPhotos')
   submit('comment', async (p) => {
     await api('comment', { ...p, id, photos: photos() })
@@ -2168,4 +2473,462 @@ async function placePage(id) {
   on('edit', () => editSpot(x))
   on('copySpot', () => editSpot({ ...x, id: null, photos: [] }))
 }
+
+function appearance(u) {
+  return {
+    theme: 'graphite',
+    shape: 'round',
+    tab: 'portfolio',
+    position: 'center',
+    interests: '',
+    tagline: '',
+    ...JSON.parse(u.style || '{}'),
+  }
+}
+function styleFields(u) {
+  const opts = appearance(u)
+  const choice = (k, label, items) =>
+    '<label>' +
+    label +
+    '</label><select name="' +
+    k +
+    '">' +
+    Object.entries(items)
+      .map(
+        ([value, t]) =>
+          '<option value="' +
+          value +
+          '" ' +
+          (value === opts[k] ? 'selected' : '') +
+          '>' +
+          t +
+          '</option>',
+      )
+      .join('') +
+    '</select>'
+  return (
+    field('tagline', 'Headline', 90, opts.tagline, 'text', false) +
+    field(
+      'interests',
+      'Interests · separate with commas',
+      130,
+      opts.interests,
+      'text',
+      false,
+    ) +
+    '<details><summary>Profile appearance</summary>' +
+    choice('theme', 'Colour palette', {
+      graphite: 'Graphite',
+      pine: 'Pine',
+      ink: 'Midnight',
+      plum: 'Plum',
+    }) +
+    choice('shape', 'Avatar shape', {
+      round: 'Circle',
+      square: 'Rounded square',
+    }) +
+    choice('position', 'Cover focus', {
+      top: 'Top',
+      center: 'Centre',
+      bottom: 'Bottom',
+    }) +
+    choice('tab', 'Show first', {
+      portfolio: 'Photos',
+      activity: 'Posts',
+      places: 'Spots',
+    }) +
+    '</details>'
+  )
+}
+function ratingWidget(r) {
+  return (
+    '<section id="rating" class="card"><strong>' +
+    (r.votes
+      ? '★ ' +
+        r.average +
+        ' / 5 · ' +
+        r.votes +
+        ' rating' +
+        (r.votes === 1 ? '' : 's')
+      : 'Be the first to rate this spot') +
+    '</strong><p>Rate the spot, separately from its risk.</p><div>' +
+    [1, 2, 3, 4, 5]
+      .map(
+        (i) =>
+          '<button type="button" aria-label="' +
+          i +
+          ' stars" data-stars="' +
+          i +
+          '" class="' +
+          (r.mine >= i ? 'lit' : '') +
+          '">★</button>',
+      )
+      .join('') +
+    (r.mine ? '<button class="plain" data-stars="0">Clear</button>' : '') +
+    '</div></section>'
+  )
+}
+function bindRating(id) {
+  if (!$('rating')) return
+  $('rating').onclick = async (e) => {
+    const b = e.target.closest('[data-stars]')
+    if (!b) return
+    const box = $('rating')
+    if (box.inert) return
+    box.inert = true
+    try {
+      await api('rateSpot', { id, stars: +b.dataset.stars })
+      const d = await api('placePage', { id })
+      if (box.isConnected) {
+        box.outerHTML = ratingWidget(d.rating)
+        bindRating(id)
+      }
+    } finally {
+      box.inert = false
+    }
+  }
+}
+function editEmail() {
+  popup(
+    'Recovery email',
+    form(
+      'recovery',
+      '<p>Optional. Only you and the owner can see this address. Support verifies ownership manually before issuing a reset link. Clear the address to unlink.</p>' +
+        field('email', 'Email', 254, user.recovery || '', 'email', false) +
+        field('current', 'Current password', 128, '', 'password'),
+      'Save email',
+    ),
+  )
+  submit('recovery', async (p) => {
+    await api('email', {
+      email: p.email,
+      current: await proof(user.who, p.current),
+    })
+    user.recovery = p.email.trim()
+    $('modal').close()
+    notify('Recovery settings saved')
+  })
+}
+function issueReset(u) {
+  popup(
+    'Verify ownership',
+    form(
+      'verifyOwner',
+      '<p>Verify control of ' +
+        esc(u.recovery) +
+        ' by sending a fresh challenge to that address and checking the reply. Never rely on the sender name alone.</p><label><input type="checkbox" required name="verified"> I verified this address for @' +
+        u.id +
+        '</label>' +
+        field('current', 'Your owner password', 128, '', 'password'),
+      'Issue one-use link',
+    ),
+  )
+  submit('verifyOwner', async (p) => {
+    const d = await api('resetLink', {
+      verified: !!p.verified,
+      email: u.recovery,
+      name: u.id,
+      current: await proof(user.who, p.current),
+    })
+    const url = location.origin + '/login#reset=' + d.token
+    popup(
+      'Private reset link',
+      '<p>Send only to ' +
+        esc(u.recovery) +
+        '. Expires in 15 minutes. No email has been sent automatically.</p><input readonly value="' +
+        url +
+        '">' +
+        btn('copyRecovery', 'Copy reset link', 'primary'),
+    )
+    on('copyRecovery', () => copyText(url))
+  })
+}
+function recoveryForm(token) {
+  $('auth').innerHTML =
+    '<h2>Reset password</h2>' +
+    form(
+      'reset',
+      field('name', 'Username', 24) +
+        field(
+          'password',
+          'New password · 12+ characters',
+          128,
+          '',
+          'password',
+        ).replace('current-password', 'new-password'),
+      'Save new password',
+    ) +
+    btn('cancelReset', 'Back to login', 'plain wide')
+  on('cancelReset', () => location.reload())
+  submit('reset', async (p) => {
+    if (p.password.length < 12) throw Error('Choose a longer password')
+    await api('recover', {
+      token,
+      name: p.name,
+      proof: await proof(p.name, p.password),
+    })
+    sessionStorage.clear()
+    auth('login', 'Password reset. Sign in with your new password.')
+  })
+}
 boot()
+
+const topScroll = () => ($('gate').hidden ? $('panel') : window)
+function backTop() {
+  topScroll().scrollTo({ top: 0, behavior: reduced() ? 'instant' : 'smooth' })
+}
+on('returnLogin', backTop)
+on('toTop', backTop)
+on('exploreBelow', () =>
+  $('learn').scrollIntoView({ behavior: reduced() ? 'instant' : 'smooth' }),
+)
+function topVisibility() {
+  $('toTop').hidden = ($('gate').hidden ? $('panel').scrollTop : scrollY) < 480
+}
+window.addEventListener('scroll', topVisibility, { passive: true })
+$('panel').addEventListener('scroll', topVisibility, { passive: true })
+const reveal = new IntersectionObserver(
+  (entries) =>
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('shown')
+        reveal.unobserve(entry.target)
+      }
+    }),
+  { threshold: 0.08 },
+)
+document.querySelectorAll('.reveal').forEach((el) => reveal.observe(el))
+if (
+  matchMedia(
+    '(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)',
+  ).matches
+) {
+  let last,
+    frame = 0,
+    ev
+  function clear() {
+    if (last) {
+      last.style.translate = ''
+      last.style.transform = ''
+      last = null
+    }
+  }
+  document.addEventListener(
+    'pointermove',
+    (e) => {
+      ev = e
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const el = ev.target.closest(
+          '#gate button,#gate .download,#returnLogin,#app header button,.tilt',
+        )
+        if (last !== el) clear()
+        if (!el) return
+        last = el
+        const r = el.getBoundingClientRect(),
+          x = (ev.clientX - r.left) / r.width - 0.5,
+          y = (ev.clientY - r.top) / r.height - 0.5
+        if (el.classList.contains('tilt')) {
+          el.style.transform =
+            'perspective(1000px) rotateX(' +
+            -y * 8 +
+            'deg) rotateY(' +
+            x * 10 +
+            'deg)'
+          el.style.setProperty('--tx', 50 + x * 100 + '%')
+          el.style.setProperty('--ty', 50 + y * 100 + '%')
+        } else el.style.translate = x * 7 + 'px ' + y * 5 + 'px'
+      })
+    },
+    { passive: true },
+  )
+  document.documentElement.addEventListener('pointerleave', clear)
+  window.addEventListener('blur', clear)
+}
+
+function renderStructures(box, d, params, view, n) {
+  stopClusters?.()
+  const names = {
+    all: 'All structures',
+    cranes: 'Cranes',
+    radio: 'Masts & radio towers',
+    stacks: 'Chimneys & stacks',
+    other: 'Silos & other towers',
+  }
+  const palette = {
+    cranes: '#ffc36a',
+    radio: '#c2fa80',
+    stacks: '#ff897a',
+    other: '#91cfff',
+  }
+  const results = new Map(d.rows.map((x) => [x.url, x]))
+  let visible = [],
+    limit = 30
+  box.innerHTML =
+    '<p id="totalHigh" aria-live="polite"></p><select id="highType" aria-label="Structure type"></select><div class="row"><input type="search" placeholder="Filter by name" id="highFilter"><select id="highOrder" aria-label="Sort"><option value="distance">Nearest</option><option value="height">Tallest</option></select></div><small id="coverage">OSM · ' +
+    esc(d.date) +
+    ' + Wikidata</small><div class="sourceLinks"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a></div><div id="highList"></div>' +
+    btn('moreHigh', 'Show more')
+  const list = $('highList')
+  function listPage() {
+    const first = visible.slice(0, limit)
+    list.innerHTML =
+      first.map((x, i) => item('h' + i, x.name, x.info)).join('') ||
+      '<p>No matches here. Try a wider search or another type.</p>'
+    first.forEach((x, i) => on('h' + i, () => view(x)))
+    $('moreHigh').hidden = visible.length <= limit
+  }
+  function plot() {
+    if (sequence !== n) return
+    layer.clearLayers()
+    const groups = [],
+      z = map.getZoom(),
+      gap = innerWidth <= 820 ? 62 : 53
+    const boundsOnScreen = map.getBounds().pad(0.35)
+    for (const x of visible) {
+      if (!boundsOnScreen.contains([x.lat, x.lon])) continue
+      const p = map.project([x.lat, x.lon], z)
+      let nearest,
+        dist = gap * gap
+      for (const g of groups) {
+        const d = (p.x - g.point.x) ** 2 + (p.y - g.point.y) ** 2
+        if (d < dist) {
+          dist = d
+          nearest = g
+        }
+      }
+      if (nearest) nearest.items.push(x)
+      else groups.push({ point: p, items: [x] })
+    }
+    for (const { items: g } of groups) {
+      const x = g[0]
+      if (g.length === 1) {
+        marker(x, () => view(x), palette[x.category])
+        continue
+      }
+      const points = g.map((y) => [y.lat, y.lon])
+      const bounds = L.latLngBounds(points)
+      const icon = L.divIcon({
+        className: 'cluster',
+        iconSize: [38, 38],
+        html: '<b>' + g.length + '</b>',
+      })
+      L.marker([x.lat, x.lon], {
+        icon,
+        bubblingMouseEvents: false,
+        title: g.length + ' structures',
+      })
+        .on('click', () => {
+          if (z < 18) {
+            map.flyTo(bounds.getCenter(), Math.min(z + 3, 18), {
+              duration: 0.6,
+              animate: !reduced(),
+            })
+            return
+          }
+          popup(
+            'Structures here',
+            g.map((v, i) => item('closeHigh' + i, v.name, v.info)).join(''),
+          )
+          g.forEach((v, i) => on('closeHigh' + i, () => view(v)))
+        })
+        .addTo(layer)
+    }
+  }
+  function draw(fit = false, keepPage = false) {
+    if (n !== sequence) return
+    const type = $('highType').value || 'all',
+      term = $('highFilter').value.toLowerCase().trim()
+    const tallest = $('highOrder').value === 'height'
+    visible = Array.from(results.values())
+      .filter(
+        (x) =>
+          (type === 'all' || x.category === type) &&
+          (x.name + ' ' + x.info).toLowerCase().includes(term),
+      )
+      .sort(
+        (a, b) =>
+          (tallest ? b.height - a.height : 0) || a.distance - b.distance,
+      )
+    $('totalHigh').textContent =
+      visible.length.toLocaleString() + ' matches · ' + params.km + ' km across'
+    if (!keepPage) limit = 30
+    listPage()
+    if (fit && visible.length)
+      map.fitBounds(
+        visible.map((x) => [x.lat, x.lon]),
+        {
+          maxZoom: 15,
+          paddingTopLeft: [innerWidth > 820 ? 415 : 26, 160],
+          paddingBottomRight: [35, innerWidth > 820 ? 40 : innerHeight * 0.36],
+        },
+      )
+    plot()
+  }
+  function filters() {
+    const current = $('highType').value || 'all'
+    const counts = { all: results.size }
+    for (const x of results.values())
+      counts[x.category] = (counts[x.category] || 0) + 1
+    $('highType').innerHTML = Object.entries(names)
+      .map(
+        ([k, title]) =>
+          '<option value="' +
+          k +
+          '">' +
+          title +
+          ' · ' +
+          (counts[k] || 0) +
+          '</option>',
+      )
+      .join('')
+    $('highType').value = current
+  }
+  filters()
+  $('highType').onchange = () => draw(true)
+  $('highOrder').onchange = () => draw()
+  let filterTimer
+  $('highFilter').oninput = () => {
+    clearTimeout(filterTimer)
+    filterTimer = setTimeout(() => draw(), 140)
+  }
+  on('moreHigh', () => {
+    limit += 40
+    listPage()
+  })
+  map.on('moveend', plot)
+  stopClusters = () => map.off('moveend', plot)
+  draw(true)
+  $('panel').scrollTo({
+    top: box.offsetTop - 50,
+    behavior: reduced() ? 'instant' : 'smooth',
+  })
+  const status = $('coverage'),
+    base = status.textContent
+  status.textContent = base + ' · Checking live records…'
+  api('heights', { ...params, live: true })
+    .then((extra) => {
+      if (n !== sequence || !box.isConnected) return
+      if (extra.unavailable) {
+        status.textContent = base + ' · Live feed unavailable'
+        return
+      }
+      for (const x of extra.rows) {
+        const old = results.get(x.url)
+        if (old?.alternate) x.alternate = old.alternate
+        results.set(x.url, x)
+      }
+      status.textContent =
+        base +
+        ' · Live check ' +
+        Math.min(params.km, 20) +
+        ' km across' +
+        (extra.partial ? ' (partial)' : '')
+      filters()
+      draw(false, true)
+    })
+    .catch(() => {
+      status.textContent = base + ' · Live feed unavailable'
+    })
+}

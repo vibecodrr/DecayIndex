@@ -1,4 +1,4 @@
-import structures from './structures.json'
+import { lookup, liveRows } from './heights.mjs'
 import { lab, places } from './research.mjs'
 import { DurableObject } from 'cloudflare:workers'
 import { discover } from '../discovery.mjs'
@@ -101,82 +101,28 @@ async function search(p) {
   }
   const { lat, lon } = p
   ok(inUK(lat, lon), 'Move the map centre onto UK land', 400)
-  const r = p.km === 2 ? 1 : p.km === 10 ? 5 : 2.5,
+  const r =
+      p.action === 'heights' && [20, 50, 100].includes(p.km)
+        ? p.km / 2
+        : p.km === 2
+          ? 1
+          : p.km === 10
+            ? 5
+            : 2.5,
     dy = r / 111.32,
     dx = dy / Math.cos((lat * Math.PI) / 180),
     b = [lat - dy, lon - dx, lat + dy, lon + dx]
   if (p.action === 'heights') {
-    const q =
-      '[out:json][timeout:9][bbox:' +
-      b.join(',') +
-      '];(nwr["man_made"~"^(crane|mast|chimney)$"];nwr["man_made"="tower"]["tower:type"~"^(communication|radio|broadcasting|industrial)$"];);out center 150;'
-    const local = structures
-      .filter(
-        ([y, x]) =>
-          y >= b[0] && y <= b[2] && x >= b[1] && x <= b[3] && inUK(y, x),
-      )
-      .map(([lat, lon, name, kind, id]) => ({
-        lat,
-        lon,
-        name,
-        info: kind + ' · Wikidata · verify current status',
-        url: 'https://www.wikidata.org/wiki/' + id,
-      }))
-
-    for (const host of ['overpass-api.de', 'overpass.private.coffee']) {
-      try {
-        const res = await json(
-          'https://' + host + '/api/interpreter',
-          {
-            method: 'POST',
-            body: new URLSearchParams({ data: q }),
-            headers: {
-              'User-Agent':
-                'DecayIndex/0.6.1 (https://decayindex.co.uk; support@decayindex.co.uk)',
-              Accept: 'application/json',
-            },
-          },
-          5500,
-        )
-        if (!res.elements || res.remark) continue
-        const rows = res.elements
-          .filter(
-            (x) =>
-              !['private', 'no', 'restricted', 'military'].includes(
-                x.tags.access,
-              ) && inUK((x.center || x).lat, (x.center || x).lon),
-          )
-          .map((x) => ({
-            name:
-              x.tags.name ||
-              (x.tags['tower:type'] || '') + ' ' + x.tags.man_made,
-            lat: (x.center || x).lat,
-            lon: (x.center || x).lon,
-            info: [
-              x.tags.height ? x.tags.height + ' m height' : '',
-              x.tags.access || 'Access unknown',
-            ]
-              .filter(Boolean)
-              .join(' · '),
-            url: 'https://www.openstreetmap.org/' + x.type + '/' + x.id,
-          }))
-        return {
-          rows: [
-            ...rows,
-            ...local.filter(
-              (l) =>
-                !rows.some(
-                  (x) =>
-                    Math.abs(x.lat - l.lat) < 0.0004 &&
-                    Math.abs(x.lon - l.lon) < 0.0006,
-                ),
-            ),
-          ],
-          partial: false,
-        }
-      } catch {}
-    }
-    return { rows: local, partial: true }
+    if (!p.live) return lookup(lat, lon, b)
+    // Bound the network query independently of the local search extent.
+    const fraction = Math.min(1, 10 / r)
+    const bounds = [
+      lat - dy * fraction,
+      lon - dx * fraction,
+      lat + dy * fraction,
+      lon + dx * fraction,
+    ]
+    return liveRows(lat, lon, bounds, inUK, json)
   }
   return discover(b, {
     inUK,
@@ -242,7 +188,12 @@ CREATE TABLE IF NOT EXISTS comments(id TEXT PRIMARY KEY,spot TEXT,author TEXT,bo
 CREATE INDEX IF NOT EXISTS byspot ON comments(spot);
 CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM images WHERE parent IN (SELECT id FROM comments WHERE spot=old.id); DELETE FROM comments WHERE spot=old.id; END;`)
     for (const [table, columns] of Object.entries({
-      accounts: ['staff INTEGER DEFAULT 0', "links TEXT DEFAULT '{}'"],
+      accounts: [
+        'staff INTEGER DEFAULT 0',
+        "links TEXT DEFAULT '{}'",
+        "style TEXT DEFAULT '{}'",
+        "recovery TEXT DEFAULT ''",
+      ],
       maps: ["color TEXT DEFAULT '#c3ef87'", "description TEXT DEFAULT ''"],
       members: ['manager INTEGER DEFAULT 0'],
       spots: ['risk INTEGER DEFAULT 0'],
@@ -252,6 +203,11 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
         if (!existing.some((x) => x.name === col.split(' ')[0]))
           this.q('ALTER TABLE ' + table + ' ADD COLUMN ' + col)
     }
+    this
+      .q(`CREATE TABLE IF NOT EXISTS recoveries(who TEXT PRIMARY KEY,hash TEXT UNIQUE,expires INTEGER);
+CREATE TABLE IF NOT EXISTS ratings(spot TEXT,member TEXT,stars INTEGER,PRIMARY KEY(spot,member));
+CREATE TRIGGER IF NOT EXISTS clearvotes AFTER DELETE ON spots BEGIN DELETE FROM ratings WHERE spot=old.id; END;
+CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,blocked ON accounts BEGIN DELETE FROM recoveries WHERE who=old.id; END;`)
     for (const [title, color] of [
       ['Owner', '#d1ff79'],
       ['Verified', '#69c4ff'],
@@ -289,11 +245,42 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
         now = Date.now(),
         q = this.q,
         one = this.one
-      const session = await digest(
+      const tokens = (
         (req.headers.get('Cookie') || '').match(
-          /(?:^|; *)__Host-di6=([0-9a-f]{48})/,
-        )?.[1] || '',
+          /(?:^|; *)__Host-di6=([a-f0-9.]+)/,
+        )?.[1] || ''
       )
+        .split('.')
+        .filter((x) => x.length === 48)
+        .slice(0, 3)
+      const hashes = await Promise.all(tokens.map(digest))
+      const session = hashes[0] || ''
+      function saved() {
+        const rows = []
+        hashes.forEach((hash, i) => {
+          const u = one(
+            'SELECT id,display,accent FROM sessions JOIN accounts ON who=id WHERE hash=? AND expires>? AND blocked=0',
+            hash,
+            Date.now(),
+          )
+          if (u && !rows.some((v) => v.id === u.id))
+            rows.push({ ...u, token: tokens[i], hash })
+        })
+        return rows
+      }
+      const jar = (list) => list.map((x) => x.token).join('.')
+      if (a === 'devices')
+        return reply(
+          saved().map(({ id, display, accent }) => ({ id, display, accent })),
+        )
+      if (a === 'switch' || a === 'forget') {
+        const list = saved(),
+          match = list.find((x) => x.id === p.name)
+        ok(match, 'Session expired. Sign in again.', 403)
+        const rest = list.filter((x) => x !== match)
+        if (a === 'forget') q('DELETE FROM sessions WHERE hash=?', match.hash)
+        return reply({}, 200, jar(a === 'switch' ? [match, ...rest] : rest))
+      }
       const ip = await digest(req.headers.get('cf-connecting-ip') || 'local')
       const tx = (fn) => this.ctx.storage.transactionSync(fn)
       const password = async (name, proof) => {
@@ -318,6 +305,33 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
         return Array.from(new Uint8Array(bytes), (x) =>
           x.toString(16).padStart(2, '0'),
         ).join('')
+      }
+      if (a === 'recover') {
+        this.rate('recover' + ip, 10, 60000)
+        const hash = await digest(str(p.token, 48))
+        const record = one(
+          'SELECT who FROM recoveries WHERE hash=? AND expires>?',
+          hash,
+          Date.now(),
+        )
+        ok(
+          record && record.who === handle(p.name),
+          'Invalid username or expired recovery link',
+        )
+        const next = await password(record.who, p.proof)
+        return tx(() => {
+          ok(
+            one(
+              'SELECT who FROM recoveries WHERE hash=? AND expires>?',
+              hash,
+              Date.now(),
+            ),
+            'Link expired',
+          )
+          q('UPDATE accounts SET secret=? WHERE id=?', next, record.who)
+          q('DELETE FROM sessions WHERE who=?', record.who)
+          return reply({})
+        })
       }
       if (['login', 'apply', 'join'].includes(a)) {
         this.rate('signin' + ip, 25, 60000)
@@ -370,7 +384,7 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
                 "INSERT OR REPLACE INTO applications VALUES(?,?,?,'pending',?)",
                 name,
                 verified,
-                str(p.note, 600, 8),
+                str(p.note || '', 600, 0),
                 now,
               )
               return reply({ pending: true })
@@ -406,15 +420,33 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
               )
             q('DELETE FROM applications WHERE id=?', name)
           }
+          const others = saved().filter((x) => x.id !== name)
+          ok(
+            others.length < 3,
+            'Remove a saved account before adding another.',
+            409,
+          )
+          for (const x of saved())
+            if (x.id === name) q('DELETE FROM sessions WHERE hash=?', x.hash)
           q('DELETE FROM sessions WHERE expires<?', now)
           q('INSERT INTO sessions VALUES(?,?,?)', ch, name, now + 30 * day)
           q('UPDATE accounts SET seen=? WHERE id=?', now, name)
-          return reply({ id: name }, 200, cookie)
+          return reply({ id: name }, 200, jar([{ token: cookie }, ...others]))
         })
       }
       if (a === 'logout') {
+        if (p.acting)
+          ok(
+            one(
+              'SELECT who FROM sessions WHERE hash=? AND who=?',
+              session,
+              p.acting,
+            ),
+            'Account switched. Reload the page.',
+            401,
+          )
         q('DELETE FROM sessions WHERE hash=?', session)
-        return reply({}, 200, '')
+        return reply({}, 200, jar(saved()))
       }
       const user = one(
         'SELECT accounts.* FROM accounts JOIN sessions ON who=id WHERE hash=? AND expires>? AND blocked=0',
@@ -425,6 +457,56 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
       const who = user.id,
         owner = who === 'vibecodrr',
         admin = owner || !!user.staff
+      if (p.acting)
+        ok(p.acting === who, 'Account switched. Reload the page.', 401)
+      if (a === 'email' || a === 'resetLink') {
+        this.rate('email' + who, 6, 60000)
+        const current = await password(who, p.current)
+        ok(
+          one(
+            'SELECT who FROM sessions JOIN accounts ON id=who WHERE hash=? AND secret=? AND blocked=0 AND expires>?',
+            session,
+            current,
+            Date.now(),
+          ),
+          'Check your password',
+        )
+        if (a === 'email') {
+          const email = str(p.email || '', 254, 0)
+          ok(
+            !email || /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email),
+            'Check your email address.',
+            400,
+          )
+          q('UPDATE accounts SET recovery=? WHERE id=?', email, who)
+          return reply({})
+        }
+        ok(owner && p.verified === true && handle(p.name) !== who)
+        const target = one(
+          'SELECT recovery FROM accounts WHERE id=? AND blocked=0',
+          handle(p.name),
+        )
+        ok(
+          target?.recovery && target.recovery === p.email,
+          'Check the registered address again.',
+        )
+        const token = random(),
+          hash = await digest(token)
+        ok(
+          one(
+            'SELECT id FROM accounts WHERE id=? AND recovery=? AND blocked=0',
+            handle(p.name),
+            p.email,
+          ),
+        )
+        q(
+          'INSERT OR REPLACE INTO recoveries VALUES(?,?,?)',
+          handle(p.name),
+          hash,
+          Date.now() + 900000,
+        )
+        return reply({ token })
+      }
       if (now - user.seen > 300000)
         q('UPDATE accounts SET seen=? WHERE id=?', now, who)
       if (a === 'check') return reply({ who })
@@ -484,7 +566,7 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
       }
 
       const fields =
-        'id,display,bio,region,accent,avatar,cover,created,badges,links'
+        'id,display,bio,region,accent,avatar,cover,created,badges,links,style'
       const profile = (id) =>
         one('SELECT ' + fields + ' FROM accounts WHERE id=? AND blocked=0', id)
       const ranks = () => q('SELECT * FROM ranks ORDER BY rowid')
@@ -650,6 +732,29 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
         )
         ok(/^#[0-9a-f]{6}$/i.test(p.accent), 'Choose a colour', 400)
         return tx(() => {
+          if (p.style) {
+            const { tagline, interests, theme, shape, tab, position } = p.style
+            ok(
+              ['graphite', 'pine', 'ink', 'plum'].includes(theme) &&
+                ['round', 'square'].includes(shape) &&
+                ['portfolio', 'activity', 'places'].includes(tab) &&
+                ['top', 'center', 'bottom'].includes(position),
+              'Choose valid profile options',
+              400,
+            )
+            q(
+              'UPDATE accounts SET style=? WHERE id=?',
+              JSON.stringify({
+                theme,
+                shape,
+                tab,
+                position,
+                tagline: str(tagline || '', 90, 0),
+                interests: str(interests || '', 130, 0),
+              }),
+              id,
+            )
+          }
           if (p.links) {
             const links = {}
             for (const [key, host] of Object.entries({
@@ -732,6 +837,7 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
           owner,
           referrals: q('SELECT id FROM accounts WHERE sponsor=?', who),
           me: profile(who),
+          recovery: user.recovery,
           ranks: ranks(),
           invite: one(
             'SELECT token,expires,used FROM invitations WHERE issuer=?',
@@ -755,13 +861,36 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
           who,
           m.id,
         )
-      if (['placePage', 'comment', 'uncomment'].includes(a)) {
+      if (['placePage', 'comment', 'uncomment', 'rateSpot'].includes(a)) {
         const x = one('SELECT * FROM spots WHERE id=?', str(p.id, 64))
         ok(x, 'Place unavailable', 404)
         const m = map(x.map)
+        if (a === 'rateSpot') {
+          ok(m.kind === 'public')
+          this.rate('rating' + who, 40, 60000)
+          ok(
+            Number.isInteger(p.stars) && p.stars >= 0 && p.stars <= 5,
+            'Choose 1 to 5 stars',
+            400,
+          )
+          if (p.stars)
+            q(
+              'INSERT OR REPLACE INTO ratings VALUES(?,?,?)',
+              x.id,
+              who,
+              p.stars,
+            )
+          else q('DELETE FROM ratings WHERE spot=? AND member=?', x.id, who)
+          return reply({})
+        }
         if (a === 'placePage')
           return reply({
             spot: gallery(x),
+            rating: one(
+              'SELECT round(avg(stars),1) average,count(*) votes,max(case when member=? then stars else 0 end) mine FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=? AND blocked=0',
+              who,
+              x.id,
+            ),
             comments: q(
               'SELECT * FROM comments WHERE spot=? ORDER BY created DESC',
               x.id,
@@ -803,7 +932,7 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
         const m = map(p.map)
         return reply({
           spots: q(
-            `SELECT s.*, (SELECT json_group_array(id) FROM images WHERE parent=s.id) photos FROM spots s WHERE map=? ORDER BY updated DESC`,
+            `SELECT s.*, (SELECT round(avg(stars),1) FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=s.id AND blocked=0) average, (SELECT json_group_array(id) FROM images WHERE parent=s.id) photos FROM spots s WHERE map=? ORDER BY updated DESC`,
             m.id,
           ).map((x) => ({ ...x, photos: JSON.parse(x.photos) })),
           manage: manages(m),
@@ -813,7 +942,11 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
         })
       }
       if (['find', 'place', 'heights'].includes(a)) {
-        this.rate(a + who, 1, a === 'place' ? 1200 : 8000)
+        this.rate(
+          a + (a === 'heights' && p.live ? 'Live' : '') + who,
+          1,
+          a === 'place' ? 1200 : a === 'heights' && !p.live ? 800 : 8000,
+        )
         return reply(await search(p))
       }
       if (a === 'forum')
@@ -1072,7 +1205,8 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
             "SELECT id,note,state,created FROM applications ORDER BY state='pending' DESC,created DESC",
           ),
           users: q(
-            'SELECT u.id,staff,display,avatar,badges,blocked,seen,created,sponsor,(SELECT COUNT(*) FROM posts WHERE author=u.id) posts,(SELECT COUNT(*) FROM spots WHERE author=u.id) spots,(SELECT COUNT(*) FROM maps WHERE owner=u.id) maps,(SELECT COUNT(*) FROM sessions WHERE who=u.id AND expires>?) sessions,(SELECT used FROM invitations WHERE issuer=u.id) invited,(SELECT expires FROM invitations WHERE issuer=u.id AND used IS NULL) expires FROM accounts u ORDER BY created DESC',
+            (owner ? 'SELECT u.recovery,' : 'SELECT ') +
+              'u.id,staff,display,avatar,badges,blocked,seen,created,sponsor,(SELECT COUNT(*) FROM posts WHERE author=u.id) posts,(SELECT COUNT(*) FROM spots WHERE author=u.id) spots,(SELECT COUNT(*) FROM maps WHERE owner=u.id) maps,(SELECT COUNT(*) FROM sessions WHERE who=u.id AND expires>?) sessions,(SELECT used FROM invitations WHERE issuer=u.id) invited,(SELECT expires FROM invitations WHERE issuer=u.id AND used IS NULL) expires FROM accounts u ORDER BY created DESC',
             now,
           ),
           ranks: ranks(),
