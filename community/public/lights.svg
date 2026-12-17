@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 48" preserveAspectRatio="none">
+  <radialGradient id="halo"><stop stop-color="#ffc45a" stop-opacity=".66"/><stop offset="1" stop-color="#ffae49" stop-opacity="0"/></radialGradient>
+  <path d="M0 4Q160 50 320 4" fill="none" stroke="#312c20" stroke-width="1.5"/>
+  <g transform="translate(20 9.4)"><path stroke="#26261d" stroke-width="3" d="M0 0v5"/><circle cy="8" r="13" fill="url(#halo)"/><ellipse cy="8" rx="2.3" ry="3.6" fill="#ffdc90"/></g>
+  <g transform="translate(60 18)"><path stroke="#26261d" stroke-width="3" d="M0 0v5"/><circle cy="8" r="13" fill="url(#halo)"/><ellipse cy="8" rx="2.3" ry="3.6" fill="#fff4cd"/></g>
+  <g transform="translate(100 23.8)"><path stroke="#26261d" stroke-width="3" d="M0 0v5"/><circle cy="8" r="13" fill="url(#halo)"/><ellipse cy="8" rx="2.3" ry="3.6" fill="#ff9685"/></g>
+  <g transform="translate(140 26.6)"><path stroke="#26261d" stroke-width="3" d="M0 0v5"/><circle cy="8" r="13" fill="url(#halo)"/><ellipse cy="8" rx="2.3" ry="3.6" fill="#fff1b4"/></g>
+  <g transform="translate(180 26.6)"><path stroke="#26261d" stroke-width="3" d="M0 0v5"/><circle cy="8" r="13" fill="url(#halo)"/><ellipse cy="8" rx="2.3" ry="3.6" fill="#ffdc90"/></g>
+  <g transform="translate(220 23.8)"><path stroke="#26261d" stroke-width="3" d="M0 0v5"/><circle cy="8" r="13" fill="url(#halo)"/><ellipse cy="8" rx="2.3" ry="3.6" fill="#fff4cd"/></g>
+  <g transform="translate(260 18)"><path stroke="#26261d" stroke-width="3" d="M0 0v5"/><circle cy="8" r="13" fill="url(#halo)"/><ellipse cy="8" rx="2.3" ry="3.6" fill="#ff9685"/></g>
+  <g transform="translate(300 9.4)"><path stroke="#26261d" stroke-width="3" d="M0 0v5"/><circle cy="8" r="13" fill="url(#halo)"/><ellipse cy="8" rx="2.3" ry="3.6" fill="#fff1b4"/></g>
+</svg>
