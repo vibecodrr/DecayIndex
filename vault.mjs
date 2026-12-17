@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-export const providers = ['gemini', 'mapillary', 'google', 'tavily']
+export const providers = ['gemini', 'mapillary', 'google', 'tavily', 'serper']
 // Always pass secrets on stdin, never in command line arguments or a script.
 function dpapi(input, protect) {
   if (process.platform !== 'win32')

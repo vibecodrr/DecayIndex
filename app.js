@@ -64,6 +64,12 @@ const sources = [
     'Automatic Street View display',
     'https://developers.google.com/maps/documentation/embed/get-api-key',
   ],
+  [
+    'serper',
+    'Serper · Google Search',
+    'Deep building scans',
+    'https://serper.dev/',
+  ],
   ['tavily', 'Tavily', 'Web search', 'https://app.tavily.com/'],
 ]
 let keyTimer,
@@ -139,6 +145,7 @@ async function finishSettings() {
   if ((await saveKeys()) === false) return
   $('settings').close()
   if (mode === 'area') area()
+  if (mode === 'deep') deepView()
 }
 $('close').onclick = finishSettings
 $('settings').oncancel = (e) => {
@@ -286,6 +293,7 @@ function render(html) {
   panel.scrollTop = 0
 }
 function change(next) {
+  if (mode === 'deep' && next !== 'deep') pauseDeep = true
   closePano()
   if (data && ['area', 'scan', 'draw'].includes(next)) data.stopped = true
   clearPreview()
@@ -320,12 +328,13 @@ function area() {
     ? 'Visual scan'
     : discovery
       ? 'Research an area'
-      : 'Building map'
+      : 'Deep building scan'
   const description = sweep
     ? 'Check street photos across the area, including places with no known disuse record.'
     : discovery
       ? 'Look for overlooked buildings. Fresh leads with little coverage come first.'
-      : 'Browse mapped buildings and inspect individual sites.'
+      : 'Inventory every returned outline. Check local headlines, then search Google for disuse, history and reuse.'
+  const buildings = !sweep && !discovery
   const count = sweep ? amount : limit
   const options = sweep ? [3, 6, 12, 24] : [0, 1, 3, 5, 10]
   render(
@@ -335,7 +344,12 @@ function area() {
       (discovery ? 'active' : '') +
       '">Research</button><button id="local" class="' +
       (!discovery && !sweep ? 'active' : '') +
-      '">Buildings</button></div>' +
+      '">Deep scan</button></div>' +
+      (deepJob
+        ? '<button id="openDeep" class="thin">Open saved scan · ' +
+          esc(deepJob.place || 'UK') +
+          ' ↗</button>'
+        : '') +
       '<h2>' +
       title +
       '</h2><p>' +
@@ -360,7 +374,7 @@ function area() {
       '</div>' +
       '<p class="hint">Drag the map to reposition or draw a custom area.</p>' +
       '<div class="configGroup">' +
-      (sweep || discovery || enabled('gemini')
+      (sweep || discovery
         ? '<div class="row"><b>' +
           (sweep ? 'Photo limit' : 'Auto checks') +
           '</b><select id="limit" aria-label="Review limit">' +
@@ -387,8 +401,10 @@ function area() {
           ? 'Web & maps'
           : 'OpenStreetMap') +
       '</span></div>' +
-      '<div class="row"><span>Gemini</span><button id="configure" class="thin">' +
-      (enabled('gemini') ? 'Enabled' : 'Add key') +
+      '<div class="row"><span>' +
+      (buildings ? 'Serper · Google' : 'Gemini') +
+      '</span><button id="configure" class="thin">' +
+      (enabled(buildings ? 'serper' : 'gemini') ? 'Enabled' : 'Add key') +
       ' ↗</button></div></div>' +
       (discovery && enabled('tavily')
         ? '<label class="community"><input type="checkbox" id="social"> Public posts · 1 extra Tavily search</label>'
@@ -401,8 +417,13 @@ function area() {
           : 'Preview street photos'
         : discovery
           ? 'Find leads'
-          : 'Scan buildings') +
+          : 'Prepare inventory') +
       ' &nbsp; →</button>' +
+      (buildings
+        ? '<button class="thin" id="plain">Quick building map</button>'
+        : discovery
+          ? '<button id="goDeep">Deep scan mapped buildings →</button>'
+          : '') +
       '<p class="hint">' +
       (sweep
         ? 'Google Street View is for review only. Pins mark cameras, not property boundaries.'
@@ -418,7 +439,7 @@ function area() {
         ? enabled('tavily')
           ? 'Google News + Tavily. Checks may use credits.'
           : 'Google News included. Add Tavily for web and community search.'
-        : 'Choose a marker to inspect its evidence.'
+        : 'Start at 500 m for detailed map data. Preview the search count before spending credits.'
   }
   budget()
   $('configure').onclick = () => $('setup').click()
@@ -437,7 +458,10 @@ function area() {
       else limit = +e.target.value
       budget()
     }
-  $('scan').onclick = sweep ? visualScan : scan
+  if ($('goDeep')) $('goDeep').onclick = () => $('local').click()
+  if ($('openDeep')) $('openDeep').onclick = deepView
+  if ($('plain')) $('plain').onclick = scan
+  $('scan').onclick = sweep ? visualScan : buildings ? prepareDeep : scan
   $('scan').disabled =
     +size() > (sweep ? 25.1 : discovery ? 226 : 4) || +size() <= 0
   if ($('scan').disabled) $('scan').textContent = 'Resize selection'
@@ -657,6 +681,7 @@ document.addEventListener('click', (e) => {
   if (!$('search').contains(e.target)) $('hits').textContent = ''
 })
 function name(x) {
+  if (x.deepLabel) return esc(x.deepLabel)
   if (x.id.startsWith('footprint/'))
     return 'Outline · ' + x.lat.toFixed(5) + ', ' + x.lon.toFixed(5)
   return esc(
@@ -751,11 +776,7 @@ async function scan() {
           (!found.discovery || (!x.reviewedBefore && x.score > 15)),
       )
       .slice(0, limit)
-    if (
-      (found.discovery || enabled('gemini')) &&
-      !found.footprints &&
-      top.length
-    ) {
+    if (found.discovery && !found.footprints && top.length) {
       found.checks = { total: top.length, done: 0, photos: 0, ai: 0 }
       list(false)
       for (const x of top) {
@@ -1138,6 +1159,7 @@ function detail(x, book, auto = true) {
       '</button><button id="review">' +
       (r ? 'Refresh' : 'Research') +
       ' ↗</button></div><div id="pending"></div><details><summary>Add your own aerial or exterior image</summary><p class="hint">Only use images you have permission to share with Gemini. Select a file, then run research.</p><input id="upload" type="file" accept="image/jpeg,image/png,image/webp"></details>' +
+      (x.deepNote ? '<p class="hint">' + esc(x.deepNote) + '</p>' : '') +
       (x.visual
         ? '<div class="card"><label>' +
           esc(x.visual.status) +
@@ -1240,7 +1262,7 @@ function detail(x, book, auto = true) {
     $('showPano').onclick = () => panorama(x)
     if (auto) panorama(x)
   }
-  $('back').onclick = () => list(book)
+  $('back').onclick = () => (!book && x.deepLabel ? deepView() : list(book))
   if (pending.has(x.id)) {
     const t = run
     $('review').disabled = true
@@ -1295,6 +1317,13 @@ function detail(x, book, auto = true) {
     }
   }
 }
+let deepJob = null,
+  deepRunning = false,
+  pauseDeep = false,
+  deepMessage = '',
+  deepFilter = 'all',
+  deepQuery = '',
+  deepPage = 0
 $('saved').onclick = () => list(true)
 $('explore').onclick = () => preset(defaultWidth())
 focus([53.479, -2.225], 16)
@@ -1326,4 +1355,396 @@ if (
     },
     { passive: true },
   )
+}
+
+// Save the inventory once and checkpoint only the completed query after each call.
+let deepDB
+async function checkpoint(action, key, value) {
+  if (!deepDB)
+    deepDB = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('DecayIndexResearch', 1)
+      req.onupgradeneeded = () => req.result.createObjectStore('lastScan')
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
+  return new Promise((resolve, reject) => {
+    const tx = deepDB.transaction(
+      'lastScan',
+      action === 'read' ? 'readonly' : 'readwrite',
+    )
+    const store = tx.objectStore('lastScan')
+    let result
+    if (action === 'read') {
+      const cursor = store.openCursor()
+      result = new Map()
+      cursor.onsuccess = () => {
+        const c = cursor.result
+        if (c) {
+          result.set(c.key, c.value)
+          c.continue()
+        }
+      }
+    } else {
+      if (action === 'reset') store.clear()
+      if (key != null) store.put(value, key)
+    }
+    tx.oncomplete = () => resolve(result)
+    tx.onabort = () => reject(tx.error)
+  })
+}
+async function restoreDeep() {
+  const entries = await checkpoint('read')
+  const job = entries.get('plan')
+  if (!job || deepJob) return
+  for (const [k, v] of entries)
+    if (k !== 'plan') {
+      const [i, p] = k.split('/')
+      job.tasks[i][p] = v
+    }
+  deepJob = job
+  if (mode === 'area') area()
+}
+restoreDeep().catch(() => toast('Saved scan unavailable. Check local storage.'))
+async function prepareDeep() {
+  if (deepRunning)
+    return toast('Wait for the current search to finish pausing.')
+  if (
+    deepJob &&
+    !confirm(
+      'Replace the saved deep scan and its results? Saved buildings are kept.',
+    )
+  )
+    return
+  const b = selection.getBounds()
+  change('scan')
+  const token = run
+  loading(
+    'Building inventory',
+    'Collecting outlines, names, addresses and local headlines. No Serper credits used.',
+    area,
+  )
+  try {
+    const job = await api('deepPlan', {
+      bounds: [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()],
+    })
+    if (token !== run) return
+    if (!job.rows.length)
+      throw Error('No mapped buildings returned. Try another area.')
+    await checkpoint('reset', 'plan', job)
+    deepJob = job
+    deepFilter = 'all'
+    deepQuery = ''
+    deepPage = 0
+    deepMessage = ''
+    if (token === run) deepView()
+  } catch (e) {
+    if (token === run) {
+      area()
+      toast(e.message)
+    }
+  }
+}
+function deepView() {
+  if (!deepJob) return area()
+  change('deep')
+  data = undefined
+  discovery = false
+  sweep = false
+  const job = deepJob,
+    [s, w, n, e] = job.bounds
+  select([
+    [s, w],
+    [n, e],
+  ])
+  fixedSize = null
+  map.fitBounds(selection.getBounds(), {
+    paddingTopLeft: [mobile() ? 16 : 400, 100],
+    paddingBottomRight: [30, 45],
+    maxZoom: 18,
+    animate: false,
+  })
+  const exact = job.rows.filter((x) =>
+    ['address', 'name'].includes(x.scope),
+  ).length
+  const streets = job.rows.filter((x) => x.scope === 'street').length
+  const unknown = job.rows.length - exact - streets
+  render(
+    '<button id="exitDeep" class="thin">← New area</button><h2>' +
+      esc(job.place || 'UK') +
+      ' · Deep scan</h2>' +
+      '<div class="deepBox"><div class="row"><b>' +
+      job.rows.length +
+      ' buildings</b><label>' +
+      esc(job.source) +
+      '</label></div>' +
+      '<div class="coverage"><span><b>' +
+      exact +
+      '</b>Named / addressed</span><span><b>' +
+      streets +
+      '</b>Street only</span><span><b>' +
+      unknown +
+      '</b>Unresolved</span></div>' +
+      '<p class="hint">' +
+      job.headlineCount +
+      ' area headlines screened · ' +
+      new Date(job.created).toLocaleDateString('en-GB') +
+      '. ' +
+      (job.footprints
+        ? 'Generalised outlines may combine buildings. Try a smaller square. '
+        : job.limited
+          ? 'Some complex outlines may be missing. '
+          : '') +
+      (job.truncated || job.partial
+        ? 'Incomplete map. Reduce the area. '
+        : '') +
+      '</p></div>' +
+      '<div id="deepProgress" aria-live="polite"></div><button id="deepStart" class="primary"></button>' +
+      '<p class="hint">Two Google searches per distinct target via Serper. Credits may be charged. A street match cannot identify an individual building. Check sources and dates.</p>' +
+      '<div class="row"><select aria-label="Evidence" id="deepFilter"><option value="all">All buildings</option><option value="signals">Disuse clues</option><option value="history">History / reuse</option><option value="context">Street context</option><option value="unresolved">Unresolved</option></select><button class="thin" id="eraseDeep">Delete scan</button></div>' +
+      '<input id="deepQuery" class="card" placeholder="Filter by name or street"><div id="deepRows"></div><div class="row"><button id="prevDeep">Previous</button><label id="deepPage"></label><button id="nextDeep">Next</button></div>',
+  )
+  $('exitDeep').onclick = () => {
+    focus(selection.getBounds().getCenter(), 16)
+    preset(500)
+  }
+  $('deepStart').onclick = () => {
+    if (deepRunning) {
+      pauseDeep = true
+      updateDeep()
+      return
+    }
+    if (!enabled('serper')) return $('setup').click()
+    runDeep()
+  }
+  $('eraseDeep').onclick = async () => {
+    if (
+      deepRunning ||
+      !confirm('Delete this inventory and its search results from this device?')
+    )
+      return
+    await checkpoint('reset')
+    deepJob = null
+    preset(500)
+  }
+  $('deepFilter').value = deepFilter
+  $('deepFilter').onchange = (e) => {
+    deepFilter = e.target.value
+    deepPage = 0
+    paintDeep()
+  }
+  $('deepQuery').value = deepQuery
+  $('deepQuery').oninput = (e) => {
+    deepQuery = e.target.value
+    deepPage = 0
+    paintDeep()
+  }
+  $('prevDeep').onclick = () => {
+    deepPage--
+    paintDeep()
+    $('deepRows').scrollIntoView()
+  }
+  $('nextDeep').onclick = () => {
+    deepPage++
+    paintDeep()
+    $('deepRows').scrollIntoView()
+  }
+  updateDeep()
+  paintDeep()
+}
+function updateDeep() {
+  if (mode !== 'deep') return
+  const total = deepJob.tasks.length * 2
+  const done = deepJob.tasks.reduce(
+    (a, t) => a + Number(!!t[0]) + Number(!!t[1]),
+    0,
+  )
+  const remaining = total - done
+  const searched = deepJob.tasks.reduce(
+    (n, t) => n + (t[0] && t[1] && t.scope !== 'street' ? t.count : 0),
+    0,
+  )
+  $('deepProgress').innerHTML =
+    '<div class="row"><b>Google web</b><label>' +
+    done +
+    ' / ' +
+    total +
+    ' queries</label></div><progress max="' +
+    (total || 1) +
+    '" value="' +
+    done +
+    '"></progress><p class="hint">' +
+    searched +
+    (searched===1?' building checked by name or address · ':' buildings checked by name or address · ') +
+    remaining +
+    ' queries left</p>' +
+    (deepMessage ? '<p class="hint">' + esc(deepMessage) + '</p>' : '')
+  $('deepStart').textContent = deepRunning
+    ? pauseDeep
+      ? 'Pausing…'
+      : 'Pause after this query'
+    : !total
+      ? 'No searchable targets'
+      : !remaining
+        ? 'Search complete'
+        : !enabled('serper')
+          ? 'Add Serper key'
+          : (done ? 'Resume' : 'Start') + ' · ' + remaining + ' searches'
+  $('deepStart').disabled = deepRunning ? pauseDeep : !remaining
+  $('eraseDeep').disabled = deepRunning
+}
+async function runDeep() {
+  if (deepRunning) return
+  const job = deepJob
+  deepRunning = true
+  pauseDeep = false
+  deepMessage = ''
+  try {
+    for (const [i, t] of job.tasks.entries()) {
+      for (const pass of [0, 1]) {
+        if (pauseDeep || job !== deepJob || mode !== 'deep') return
+        if (t[pass]) continue
+        deepMessage = (pass ? 'History and reuse · ' : 'Condition · ') + t.label
+        updateDeep()
+        const result = await api('deepLookup', {
+          task: {
+            scope: t.scope,
+            label: t.label,
+            town: t.town,
+            alias: t.alias,
+            road: t.road,
+          },
+          pass,
+        })
+        await checkpoint('save', i + '/' + pass, result)
+        t[pass] = result
+        updateDeep()
+        if (mode === 'deep' && pass === 1 && !$('deepRows').matches(':hover'))
+          paintDeep()
+        if (!pauseDeep) await new Promise((resolve) => setTimeout(resolve, 600))
+      }
+    }
+    deepMessage = 'Finished. Open a result to verify its sources.'
+  } catch (e) {
+    deepMessage = 'Paused · ' + e.message
+  } finally {
+    if (pauseDeep) deepMessage = 'Paused. Completed queries are saved locally.'
+    deepRunning = false
+    updateDeep()
+    if (mode === 'deep') paintDeep()
+  }
+}
+function deepRow(x) {
+  const t = deepJob.tasks[x.task]
+  const evidence = [
+    ...new Map(
+      [
+        ...(t?.news || []),
+        ...(t?.[0]?.evidence || []),
+        ...(t?.[1]?.evidence || []),
+      ].map((v) => [v.url, v]),
+    ).values(),
+  ]
+  const has = (k) => evidence.some((e) => e.kind === k)
+  const context = t?.scope === 'street'
+  const conflict = has('Possible reuse or demolition')
+  const disuse = (has('Disuse mention') && t?.count === 1) || x.score > 0
+  const history = has('History or plans') || conflict
+  const state = conflict
+    ? 'Check reuse or demolition'
+    : disuse
+      ? 'Possible disuse'
+      : history
+        ? 'History or plans'
+        : context && evidence.length
+          ? 'Street context only'
+          : !t
+            ? 'No reliable search target'
+            : evidence.length
+              ? t.count > 1
+                ? 'Shared search result'
+                : 'Name match only'
+              : t[1]
+                ? 'No matching evidence'
+                : 'Web search pending'
+  const deepLabel =
+    (context
+      ? 'Near ' + t.label
+      : t?.alias
+        ? t.alias + ' · ' + t.label
+        : t?.label || x.name) +
+    (context || !t || t.count > 1
+      ? ' · ' + x.lat.toFixed(5) + ', ' + x.lon.toFixed(5)
+      : '')
+  const deepNote =
+    state +
+    '. ' +
+    (t && t[0] && !t[1] ? 'History search pending. ' : '') +
+    (context
+      ? 'Evidence for the nearby street only. '
+      : t?.count > 1
+        ? 'Multiple buildings share this search. '
+        : '') +
+    (t?.[1] ? 'Searched ' + t[1].date + '. ' : '') +
+    'Verify current use and exact location.'
+  return {
+    ...x,
+    deepLabel,
+    deepNote,
+    state,
+    context,
+    history,
+    disuse,
+    evidence,
+    priority: conflict ? 2 : disuse ? 5 : history ? 3 : evidence.length ? 1 : 0,
+  }
+}
+function paintDeep() {
+  markers.clearLayers()
+  const matches = deepJob.rows
+    .map(deepRow)
+    .filter(
+      (x) =>
+        (deepFilter === 'all' ||
+          (deepFilter === 'signals' && x.disuse) ||
+          (deepFilter === 'history' && x.history) ||
+          (deepFilter === 'context' && x.context) ||
+          (deepFilter === 'unresolved' && x.scope === 'unresolved')) &&
+        (x.deepLabel + ' ' + x.name + ' ' + (x.t['addr:street'] || ''))
+          .toLowerCase()
+          .includes(deepQuery.toLowerCase()),
+    )
+    .sort((a, b) => b.priority - a.priority || b.score - a.score)
+  const pages = Math.max(1, Math.ceil(matches.length / 50))
+  deepPage = Math.min(pages - 1, Math.max(0, deepPage))
+  const rows = matches.slice(deepPage * 50, deepPage * 50 + 50)
+  $('deepPage').textContent = deepPage + 1 + ' / ' + pages
+  $('prevDeep').disabled = !deepPage
+  $('nextDeep').disabled = deepPage >= pages - 1
+  $('deepRows').innerHTML =
+    '<p class="hint">' +
+    matches.length +
+    (matches.length===1?' match · map shows this page</p>':' matches · map shows this page</p>') +
+    rows
+      .map(
+        (x, i) =>
+          '<button class="result" data-i="' +
+          i +
+          '">' +
+          name(x) +
+          '<span>' +
+          esc(x.state) +
+          ' · ' +
+          x.evidence.length +
+          (x.evidence.length===1?' source</span></button>':' sources</span></button>'),
+      )
+      .join('')
+  $('deepRows').onclick = (e) => {
+    const b = e.target.closest('button')
+    if (b) detail(rows[b.dataset.i], false, false)
+  }
+  for (const x of rows)
+    pin(x, () => detail(x, false, false)).setStyle({
+      radius: 6,
+      fillColor: x.disuse ? '#ffb662' : x.history ? '#85dcff' : '#f3f3ea',
+    })
 }

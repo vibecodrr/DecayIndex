@@ -527,3 +527,112 @@ test('fresh single-source leads get priority and previous checks suppress nearby
   assert.ok(rows[3].priority > rows[0].priority)
   assert.equal(rows[3].score, 65)
 })
+
+import { makePlan, googleLookup, evaluate, queryFor } from './deep.mjs'
+test('deep inventory preserves every returned row, even beyond the quick map cap', async (t) => {
+  const elements = Array.from({ length: 620 }, (_, i) => ({
+    id: i + 1,
+    type: 'way',
+    center: { lat: 53.48, lon: -2.23 },
+    tags: {
+      building: 'yes',
+      'addr:housenumber': String(i + 1),
+      'addr:street': 'Mill Road',
+    },
+  }))
+  t.mock.method(globalThis, 'fetch', async (u) =>
+    u.endsWith('/scan')
+      ? Response.json({ elements })
+      : Response.json({ scores: [{ score: 0, reasons: [] }] }),
+  )
+  const inventory = await scan([53.479, -2.231, 53.481, -2.229], token, [])
+  assert.equal(inventory.rows.length, 620)
+  assert.equal(makePlan(inventory.rows, 'Manchester').length, 620)
+})
+test('deep plan groups street contexts without manufacturing exact addresses', () => {
+  const rows = [
+    { t: { name: 'Former Brewery' } },
+    { t: { 'addr:housenumber': '4', 'addr:street': 'Mill Lane' } },
+    { t: {} },
+    { t: {} },
+    { t: {}, lat: 53.6 },
+  ].map((x) => ({ lat: 53.5, lon: -2.2, ...x }))
+  const plan = makePlan(rows, 'Manchester', [
+    [
+      'Mill Lane',
+      [
+        [-2.21, 53.5002],
+        [-2.19, 53.5002],
+      ],
+    ],
+  ])
+  assert.deepEqual(
+    rows.map((r) => r.scope),
+    ['name', 'address', 'street', 'street', 'unresolved'],
+  )
+  assert.equal(plan.length, 3)
+  assert.equal(plan[2].count, 2)
+  assert.equal(rows[2].t['addr:street'], undefined)
+  assert.match(queryFor(plan[1], 1), /history/)
+  assert.match(queryFor(plan[1], 0), /derelict/)
+})
+test('deep evidence excludes address collisions, wrong towns and unsafe links and surfaces reuse', () => {
+  const task = { scope: 'address', label: '4 Mill Lane', town: 'Manchester' }
+  const hits = [
+    'Manchester derelict 14 Mill Lane',
+    'Leeds derelict 4 Mill Lane',
+    'Manchester 4 Mill Lane left empty',
+    'Manchester 4 Mill Lane reopened',
+    'Manchester 4 Mill Lane history',
+    'Manchester 4 Mill Lane: abandoned plans',
+  ].map((title, i) => ({ title, link: 'https://example.org/' + i }))
+  const evidence = evaluate(task, [
+    ...hits,
+    ...hits,
+    { link: 'javascript:alert(1)', title: hits[2].title },
+  ])
+  assert.deepEqual(
+    evidence.map((e) => e.kind),
+    [
+      'Possible reuse or demolition',
+      'Disuse mention',
+      'History or plans',
+      'Name match',
+    ],
+  )
+  assert.deepEqual(
+    [
+      ...new Set(
+        evaluate({ ...task, scope: 'street', label: 'Mill Lane' }, hits).map(
+          (x) => x.kind,
+        ),
+      ),
+    ],
+    ['Street context'],
+  )
+})
+test('deep lookup submits only a UK search and stops on quota or missing credentials', async () => {
+  const t = { scope: 'name', label: 'Green Mill', town: 'Manchester' }
+  const result = await googleLookup(t, 0, 'private', async (url, o) => {
+    assert.equal(url, 'https://google.serper.dev/search')
+    assert.equal(o.headers['X-API-KEY'], 'private')
+    assert.equal(JSON.parse(o.body).gl, 'gb')
+    assert.doesNotMatch(o.body, /private/)
+    return Response.json({
+      organic: [
+        {
+          link: 'https://example.org/',
+          title: 'Manchester Green Mill stands derelict',
+        },
+      ],
+    })
+  })
+  assert.equal(result.evidence[0].kind, 'Disuse mention')
+  await assert.rejects(
+    googleLookup(t, 1, 'secret', async () => {
+      throw Error('429')
+    }),
+    /limit/,
+  )
+  await assert.rejects(googleLookup(t, 0, null), /Serper key/)
+})

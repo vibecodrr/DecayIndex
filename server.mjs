@@ -1,3 +1,4 @@
+import { makePlan, googleLookup, evaluate } from './deep.mjs'
 import { news } from './news.mjs'
 import { plan, inspect } from './visual.mjs'
 import { providers, vault } from './vault.mjs'
@@ -104,13 +105,36 @@ async function scoreRows(rows, access) {
   }
   rows.sort((a, b) => b.score - a.score)
 }
-async function smallMap([s, w, n, e]) {
+async function smallMap([s, w, n, e], roads) {
   const r = await request(osm + 'map.json?bbox=' + [w, s, e, n])
   const { elements } = await r.json()
   const nodes = new Map(
     elements.filter((x) => x.type === 'node').map((x) => [x.id, x]),
   )
   const buildings = []
+  const addresses = roads
+    ? [...nodes.values()].filter(
+        (n) => n.tags?.['addr:street'] && n.tags?.['addr:housenumber'],
+      )
+    : []
+  if (roads)
+    for (const el of elements) {
+      if (
+        el.type === 'way' &&
+        el.tags?.name &&
+        /^(primary|secondary|tertiary|unclassified|residential|service|living_street|pedestrian)$/.test(
+          el.tags.highway,
+        )
+      )
+        roads.push([
+          el.tags.name,
+          el.nodes
+            .map((id) => nodes.get(id))
+            .filter(Boolean)
+            .map((p) => [p.lon, p.lat]),
+        ])
+    }
+
   for (const el of elements) {
     if (
       !el.tags ||
@@ -127,6 +151,43 @@ async function smallMap([s, w, n, e]) {
     const mid = (k) =>
       (Math.max(...pts.map((p) => p[k])) + Math.min(...pts.map((p) => p[k]))) /
       2
+    if (roads && !el.tags['addr:housenumber'] && pts.length >= 4) {
+      const west = Math.min(...pts.map((p) => p.lon)),
+        east = Math.max(...pts.map((p) => p.lon))
+      const south = Math.min(...pts.map((p) => p.lat)),
+        north = Math.max(...pts.map((p) => p.lat))
+      const matches = new Map()
+      for (const p of addresses) {
+        if (p.lon < west || p.lon > east || p.lat < south || p.lat > north)
+          continue
+        let inside = false
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const a = pts[i],
+            z = pts[j]
+          if (
+            a.lat > p.lat !== z.lat > p.lat &&
+            p.lon <
+              ((z.lon - a.lon) * (p.lat - a.lat)) / (z.lat - a.lat) + a.lon
+          )
+            inside = !inside
+        }
+        if (inside || el.nodes.includes(p.id))
+          matches.set(
+            p.tags['addr:housenumber'] + ' ' + p.tags['addr:street'],
+            p.tags,
+          )
+      }
+      if (matches.size === 1) {
+        const t = [...matches.values()][0]
+        if (
+          !el.tags['addr:street'] ||
+          el.tags['addr:street'] === t['addr:street']
+        ) {
+          el.tags['addr:housenumber'] = t['addr:housenumber']
+          el.tags['addr:street'] = t['addr:street']
+        }
+      }
+    }
     buildings.push({
       type: 'way',
       id: el.id,
@@ -175,7 +236,7 @@ async function hosted(access, bounds, ranking = false) {
   )
   return data
 }
-export async function scan(b, access) {
+export async function scan(b, access, roads) {
   check(
     Array.isArray(b) && b.length === 4 && b.every(Number.isFinite) && within(b),
   )
@@ -206,8 +267,8 @@ export async function scan(b, access) {
     ],
   ]
   if ((n - s) * (e - w) * 12364 * Math.cos((s * Math.PI) / 180) <= 0.36)
-    sources.push(['OSM map', () => smallMap(b)])
-  sources.push(['OpenFreeMap', () => footprints(b, request)])
+    sources.push(['OSM map', () => smallMap(b, roads)])
+  sources.push(['OpenFreeMap', () => footprints(b, request, roads)])
   const failed = []
   for (const [source, read] of sources) {
     try {
@@ -246,7 +307,7 @@ export async function scan(b, access) {
         limited: data.limited,
         count: rows.length,
         truncated: data.elements.length >= 5001,
-        rows: balanced(rows, b),
+        rows: roads ? rows : balanced(rows, b),
       }
     } catch (e) {
       if (e.hosted) throw e
@@ -680,7 +741,33 @@ export const server = http.createServer(async (req, res) => {
     )
     if (file === 'config' || file === 'settings')
       out = providers.filter((k) => keys[k])
-    else if (file === 'panorama') {
+    else if (file === 'deepLookup')
+      out = await googleLookup(p.task, p.pass, keys.serper, request)
+    else if (file === 'deepPlan') {
+      const roads = []
+      const inventory = await scan(p.bounds, p.access, roads)
+      if (!roads.length && inventory.source !== 'OpenFreeMap')
+        await footprints(p.bounds, request, roads).catch(() => {})
+      const local = await areaSearch(p.bounds, null, false).catch(() => null)
+      const place =
+        local?.place ||
+        inventory.rows.find((x) => x.t['addr:city'])?.t['addr:city'] ||
+        ''
+      const tasks = makePlan(inventory.rows, place, roads)
+      const headlines =
+        local?.feeds
+          .flatMap((f) => f.items || [])
+          .map((x) => ({ title: x.title, link: x.url })) || []
+      for (const task of tasks) task.news = evaluate(task, headlines)
+      out = {
+        ...inventory,
+        tasks,
+        place,
+        headlineCount: headlines.length,
+        bounds: p.bounds,
+        created: Date.now(),
+      }
+    } else if (file === 'panorama') {
       check(
         keys.google &&
           Number.isFinite(p.lat) &&

@@ -2,7 +2,7 @@ import { VectorTile } from '@mapbox/vector-tile'
 import Pbf from 'pbf'
 
 // OpenFreeMap has footprints but no reliable occupancy tags or OSM history IDs.
-export async function footprints([s, w, n, e], request) {
+export async function footprints([s, w, n, e], request, roads) {
   const idx = await (
     await request('https://tiles.openfreemap.org/planet')
   ).json()
@@ -26,6 +26,27 @@ export async function footprints([s, w, n, e], request) {
     const tile = new VectorTile(
       new Pbf(new Uint8Array(await (await request(url)).arrayBuffer())),
     )
+    if (roads) {
+      const names = tile.layers.transportation_name
+      for (let i = 0; i < (names?.length || 0); i++) {
+        const f = names.feature(i),
+          { name, class: kind, subclass } = f.properties
+        if (
+          !name ||
+          f.type !== 2 ||
+          ['rail', 'transit', 'motorway', 'trunk', 'ferry'].includes(kind) ||
+          (kind === 'path' && subclass !== 'pedestrian')
+        )
+          continue
+        for (const line of f.toGeoJSON(x, y, 14).geometry.coordinates) {
+          if (typeof line[0] === 'number') {
+            roads.push([name, f.toGeoJSON(x, y, 14).geometry.coordinates])
+            break
+          }
+          roads.push([name, line])
+        }
+      }
+    }
     const layer = tile.layers.building
     if (layer)
       for (let i = 0; i < layer.length; i++) {

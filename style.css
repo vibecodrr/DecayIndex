@@ -1262,3 +1262,45 @@ aside > * {
     animation: none !important;
   }
 }
+
+.deepBox {
+  background: linear-gradient(140deg, #fff9, #cff5e683);
+  border: 1px solid #fffc;
+  border-radius: 19px;
+  padding: 12px;
+  margin-bottom: 15px;
+}
+.coverage {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 5px;
+  font-size: 11px;
+  color: #45645a;
+}
+.coverage b {
+  display: block;
+  font-size: 24px;
+  color: #134d3c;
+  letter-spacing: -1px;
+}
+#panel .deepBox p {
+  margin-bottom: 0;
+}
+#deepProgress progress {
+  display: block;
+  width: 100%;
+  height: 9px;
+  accent-color: #008660;
+}
+#deepQuery,
+#deepStart,
+#goDeep {
+  width: 100%;
+  margin-top: 8px;
+}
+#deepRows button {
+  overflow-wrap: anywhere;
+}
+#panel #deepFilter {
+  max-width: 60%;
+}
