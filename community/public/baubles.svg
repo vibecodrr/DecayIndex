@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 100">
+  <defs>
+    <radialGradient id="red" cx=".32" cy=".27" r=".76">
+      <stop stop-color="#ffb798"/><stop offset=".32" stop-color="#e64739"/>
+      <stop offset=".8" stop-color="#930f24"/><stop offset="1" stop-color="#470f1d"/>
+    </radialGradient>
+    <radialGradient id="gold" cx=".3" cy=".26" r=".78">
+      <stop stop-color="#fffde2"/><stop offset=".42" stop-color="#ffcf68"/>
+      <stop offset="1" stop-color="#90511c"/>
+    </radialGradient>
+    <g id="pine" fill="none" stroke-linecap="round">
+      <path stroke="#214636" stroke-width="4" d="M0 0Q36 3 68 -10"/>
+      <path stroke="#458263" stroke-width="2.5" d="M0 0l19 9M8 0l22 10M19 0l24 8M29 -1l25 6M41 -4l19 4M52 -6l16 1M6 0l16 -8M16 0l17 -11M27 -1l16 -13M39 -3l15 -13M53 -7l10 -9"/>
+      <path stroke="#96bb86" stroke-width="1.4" d="M2 0l14 -3M12 0l14 5M22 0l18 -6M32 -2l19 3M46 -5l15 -7"/>
+    </g>
+    <path id="spark" fill="#fff2bd" d="M0 -9Q1 0 6 0Q1 1 0 9Q-1 1 -6 0Q-1 0 0 -9"/>
+  </defs>
+  <path stroke="#edc880" fill="none" d="M55 0v38M103 0v60"/>
+  <path fill="#eab35a" d="M51 34h8v6h-8zM98 54h10v7H98z"/>
+  <circle cx="55" cy="49" r="12" fill="url(#gold)"/>
+  <circle cx="103" cy="75" r="18" fill="url(#red)"/>
+  <path d="M86 74q16 10 34 0M87 80q16 9 32 0" stroke="#ffde92" stroke-width="1.5" fill="none"/>
+  <use href="#pine" transform="translate(14 18) rotate(-9)"/>
+  <use href="#pine" transform="translate(68 6) rotate(5)"/>
+  <use href="#pine" transform="translate(131 56) rotate(-106)"/>
+  <use href="#pine" transform="translate(71 32) rotate(-19)"/>
+  <g fill="url(#red)"><circle cx="91" cy="19" r="6"/><circle cx="103" cy="17" r="6"/><circle cx="99" cy="27" r="6"/></g>
+  <use href="#spark" x="96" y="68"/><use href="#spark" x="26" y="39"/>
+  <use href="#spark" x="74" y="76"/>
+</svg>
