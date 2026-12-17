@@ -814,8 +814,19 @@ export const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify({ error: e.message }))
   }
 })
-if (process.argv[1]?.endsWith('server.mjs'))
-  server.listen(48731, '127.0.0.1', () => {
+if (process.argv[1]?.endsWith('server.mjs')) {
+  let port = 48731
+  server.on('error', (e) => {
+    if (
+      e.code === 'EADDRINUSE' &&
+      port === 48731 &&
+      process.argv.includes('--desktop')
+    ) {
+      port = 48732
+      server.listen(port, '127.0.0.1')
+    } else throw e
+  })
+  server.once('listening', () => {
     const url = 'http://127.0.0.1:' + server.address().port
     console.log(
       'DecayIndex  ' + url + '\nKeep this window open. Press Ctrl+C to stop.',
@@ -823,3 +834,5 @@ if (process.argv[1]?.endsWith('server.mjs'))
     if (process.argv.includes('--open'))
       execFile('rundll32.exe', ['url.dll,FileProtocolHandler', url])
   })
+  server.listen(port, '127.0.0.1')
+}

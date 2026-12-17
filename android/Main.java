@@ -1,0 +1,78 @@
+package uk.co.decayindex.community;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.webkit.*;
+import android.view.*;
+import android.widget.*;
+
+public class Main extends Activity {
+    private WebView web;
+    private ValueCallback<Uri[]> file;
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request,result,data);
+        if (request != 42 || file == null) return;
+        Uri uri = data == null ? null : data.getData();
+        file.onReceiveValue(result == RESULT_OK && uri != null && "content".equals(uri.getScheme()) ? new Uri[]{uri} : null);
+        file = null;
+    }
+    private static boolean internal(Uri u) {
+        return "https".equals(u.getScheme()) && "decayindex.co.uk".equals(u.getHost()) && u.getPort() == -1;
+    }
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        web = new WebView(this);
+        web.setBackgroundColor(0xff111511);
+        web.setOnApplyWindowInsetsListener((v,i) -> {
+            v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
+            return i;
+        });
+        setContentView(web);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
+        web.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri u = request.getUrl();
+                if (internal(u)) return false;
+                if ("https".equals(u.getScheme()) && request.isForMainFrame())
+                    try { startActivity(new Intent(Intent.ACTION_VIEW,u)); } catch(Exception ignored) {}
+                return true;
+            }
+            @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){
+                if (!request.isForMainFrame()) return;
+                Button retry = new Button(Main.this);
+                retry.setText("Connection lost. Tap to retry DecayIndex");
+                retry.setOnClickListener(v -> {setContentView(web);web.loadUrl("https://decayindex.co.uk/");});
+                setContentView(retry);
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params){
+                if (!internal(Uri.parse(view.getUrl()))) return false;
+                if (file != null) file.onReceiveValue(null);
+                file = callback;
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try { startActivityForResult(pick,42); }
+                catch (Exception e) { file.onReceiveValue(null); file = null; }
+                return true;
+            }
+        });
+        web.setDownloadListener((url,ua,cd,mime,length)->{
+            Uri u = Uri.parse(url);
+            if(internal(u))try{startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception ignored){}
+        });
+        web.loadUrl("https://decayindex.co.uk/");
+    }
+    @Override public void onBackPressed(){
+        if(web.canGoBack()) web.goBack(); else super.onBackPressed();
+    }
+    @Override protected void onPause(){CookieManager.getInstance().flush();super.onPause();}
+    @Override protected void onDestroy(){web.destroy();super.onDestroy();}
+}

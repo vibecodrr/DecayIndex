@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#101412" />
+    <title>DecayIndex · UK Urban Exploration</title>
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="/leaflet.css" />
+    <link rel="stylesheet" href="/hub.css" />
+    <script defer src="/leaflet.js"></script>
+    <script defer src="/import.js"></script>
+    <script defer src="/points.js"></script>
+    <script defer src="/hub.js"></script>
+  </head>
+  <body>
+    <main id="gate">
+      <div class="intro">
+        <div class="radar"><i></i><b></b></div>
+        <img src="/brand.jpg" alt="DecayIndex" /><small
+          >UK URBAN EXPLORATION</small
+        >
+        <h1>Map the places<br />time left behind.</h1>
+        <p>
+          Build your own atlas, plan with your crew and share field notes with
+          the community.
+        </p>
+      </div>
+      <section class="glass login">
+        <div id="auth">Opening DecayIndex…</div>
+        <footer>
+          <a href="https://dcd.gg/decayindex" target="_blank" rel="noopener"
+            >Discord ↗</a
+          ><a
+            href="https://github.com/vibecodrr/DecayIndex"
+            target="_blank"
+            rel="noopener"
+            >GitHub ↗</a
+          ><a href="/android.apk">Android ↓</a>
+        </footer>
+      </section>
+    </main>
+    <div id="app" hidden>
+      <div id="map"></div>
+      <header class="glass">
+        <button id="brand" aria-label="Home">
+          <img src="/brand.jpg" alt="DecayIndex" />
+        </button>
+        <nav id="nav"></nav>
+        <button id="profile"></button>
+      </header>
+      <form id="search" class="glass">
+        <input
+          aria-label="Search UK"
+          name="q"
+          placeholder="UK town, postcode or landmark…"
+          required
+          maxlength="130"
+        /><button aria-label="Search">⌕</button>
+        <div id="hits"></div>
+      </form>
+      <aside id="panel" class="glass"></aside>
+      <button id="collapse" class="glass">Full map</button>
+      <div id="cross" hidden>＋</div>
+    </div>
+    <dialog id="modal" class="glass"></dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

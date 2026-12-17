@@ -1,14 +1,25 @@
-[![Join the DecayIndex Discord](https://img.shields.io/badge/dcd.gg%2Fdecayindex%20-%20%235865F2?style=for-the-badge&logo=Discord&logoColor=%23808080&color=%235865F2)](https://dcd.gg/decayindex) [![Download for Windows x64](https://img.shields.io/badge/Windows_x64-Download-0078D4?style=for-the-badge)](https://github.com/vibecodrr/DecayIndex/releases/latest/download/DecayIndex-UK-Windows-x64.zip)
+[![Join the DecayIndex Discord](https://img.shields.io/badge/dcd.gg%2Fdecayindex%20-%20%235865F2?style=for-the-badge&logo=Discord&logoColor=%23808080&color=%235865F2)](https://dcd.gg/decayindex) [![Download for Windows x64](https://img.shields.io/badge/Windows_x64-Download-0078D4?style=for-the-badge)](https://github.com/vibecodrr/DecayIndex/releases/latest/download/DecayIndex-UK-Windows-x64.zip) [![Android](https://img.shields.io/badge/Android-APK-78AB46?style=for-the-badge)](https://decayindex.co.uk/android.apk)
 
-**DecayIndex** is an AI-powered abandoned building discovery and intelligence platform designed to identify, analyse and map potentially abandoned, derelict and forgotten buildings.
+**DecayIndex** is an invite-only UK urban exploration app for mapping places, sharing research, discussing trips and finding overlooked sites.
 
 ![DecayIndex banner](https://github.com/user-attachments/assets/ead20d26-be1d-48d8-a8ae-6bad80aaa1a1)
 
 [Download for Windows](https://github.com/vibecodrr/DecayIndex/releases/latest/download/DecayIndex-UK-Windows-x64.zip) · [GitHub](https://github.com/vibecodrr/DecayIndex) · [Join Discord](https://dcd.gg/decayindex)
 
-**Private alpha** · Ask the project owner for an access key on [Discord](https://dcd.gg/decayindex) before downloading.
+**Invite only** · [Request access](https://decayindex.co.uk) online. For the separate Windows research tools, ask the owner for a desktop key on [Discord](https://dcd.gg/decayindex).
 
-## Overview
+## [Open DecayIndex](https://decayindex.co.uk)
+
+Use a one-time invite or select **Request access**. Keep your request code and check the decision in the same browser. An approved code can be entered under **Use an invite code**. Choose a username and save the account key shown once. It signs you in on the web, Windows and Android.
+
+- **Maps** has a community map for all approved members. Private maps are visible to their creators. Shared maps let their owners invite registered usernames, accept or remove editors and manage locations. Editors can add, change and delete pins after accepting.
+- **Import markers from a file** previews UK points from KML, KMZ, GPX waypoints, GeoJSON and CSV. Export markers from Google My Maps, Google Earth or Map Marker. Choose a new private map or an existing destination. Files stay on your device. Confirmed points upload in batches. Identical titles and coordinates are skipped. Use up to 5,000 markers and 16 MB per file. Export coordinates if a Google list only contains links. Attached media, custom styles, tracks and folder hierarchy are omitted.
+- **Finder** checks public photos, records, map data and local news around the map centre. Save a result to your map. Desktop finder includes extra provider integrations and Deep scan.
+- **High Points** searches public viewpoint records and lists visitor climbs. Check official access, restrictions, weather and permissions. Listings do not certify climbability.
+- **Forum** supports discussions, replies and moderation. Keep sensitive locations private.
+- **Android** uses a signed WebView app (Android 8 or later) with a system file picker. An internet connection is required.
+
+## Desktop finder
 
 Finding out whether a building has fallen into disuse can mean hours of comparing satellite maps, street-level photographs and public records. DecayIndex brings that research together on one interactive map.
 
@@ -34,6 +45,8 @@ DecayIndex is intended for research and geographical exploration. A building tha
 ---
 
 ## Run on 64-bit Windows
+
+The Community tab uses your website account. Desktop finder still uses its separate owner-issued desktop key. The following instructions apply to Desktop finder.
 
 1. [Download DecayIndex UK for Windows x64](https://github.com/vibecodrr/DecayIndex/releases/latest/download/DecayIndex-UK-Windows-x64.zip) and extract the entire ZIP into a folder.
 2. Open **DecayIndex.exe** and enter your access key. The app runs in its own window using the [Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). DecayIndex.cmd provides a browser fallback.
@@ -84,6 +97,8 @@ After unlocking the app, Research works without additional API keys. It searches
 
 ## Privacy and attribution
 
+The hosted community stores accounts, application messages, session hashes, map permissions, shared content, coordinates and forum posts on Cloudflare. Private maps are access-controlled and are not end-to-end encrypted. Sessions last up to 30 days. Account and invite keys are stored as hashes. The access request code stays in browser storage. Map tiles, place searches and finder queries contact public providers. Keep your account key safe and never share someone else's locations without permission. Contact the owner through [Discord](https://dcd.gg/decayindex) for access or deletion requests.
+
 When started, Google web searches send public building names, addresses, street names and localities to Serper. The latest inventory, matched snippets, links and progress stay in local IndexedDB without encryption. Use **Delete scan** to clear them. Saved buildings and provider keys are managed separately.
 
 The local server binds to 127.0.0.1. The official app sends the access key over HTTPS to the project’s Cloudflare Worker, which checks its hash against an owner-managed list. Scans send the bounding box and selected public building tags for ranking. The access key is held in memory for the session. The Worker never receives your optional provider keys. Map providers receive viewport requests, Nominatim receives search terms and reverse lookups, and data sources receive geographic queries. Discovery sends geographic queries to Wikimedia, Overpass and applicable registers. Google News receives the locality and follow-up queries for named leads through its UK RSS feed. Headlines may refer to nearby towns or namesakes. Read the original story and verify current use. Photon receives up to five candidate building names and search bounds. With optional keys, Tavily receives place details, Mapillary receives a search box and Gemini receives building details, available evidence, photos and any attachment. Review each service's terms and data retention before enabling it. Browser storage is local and unencrypted.
@@ -107,7 +122,11 @@ Set DECAYINDEX_ACCESS in your environment and run `node smoke.mjs` for an option
 
 ## Service administration
 
-The hosted alpha requires a project key. This applies to the official service and application. The MIT source and older releases remain publicly available. A key can be shared, so issue separate keys and revoke any that leak.
+The website uses a separate Worker in community/wrangler.json and a SQLite-backed Durable Object. Its owner sign-in checks the OWNER_HASH secret against the SHA-256 digest of a randomly generated private key. Only the owner account can issue or revoke seven-day invites, approve applications and suspend members. Do not publish signing keys, admin keys or provider credentials. The Android build requires JDK 17, Android platform 35 and build tools 35.0.0. The web bundle for viewpoint fallbacks uses the vector tile dependencies in package.json.
+
+### Desktop alpha
+
+The hosted alpha requires a project key. This applies to the official service and application. Earlier MIT releases remain publicly available. A key can be shared, so issue separate keys and revoke any that leak.
 
 Only the Cloudflare account with management permissions can issue keys for this deployment. The Windows release has no management credentials. In a source checkout, install the admin tools with `npm ci` and sign in with `node owner.mjs login`.
 
@@ -118,4 +137,4 @@ Only the Cloudflare account with management permissions can issue keys for this 
 
 ## Licence
 
-DecayIndex is available under the [MIT License](LICENSE). Third-party software, imagery and datasets retain their respective licences and usage restrictions.
+Copyright © 2026 vibecodrr. [All rights reserved](LICENSE) for new work from v0.5.0 onward. The [MIT terms](LICENSE-MIT-legacy.txt) remain in effect for earlier MIT material. Third-party software, imagery and datasets retain their respective licences and usage restrictions.

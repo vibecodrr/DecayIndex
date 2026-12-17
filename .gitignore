@@ -11,3 +11,10 @@ WEBVIEW-*.txt
 node_modules/
 .wrangler/
 *.local
+
+*.apk
+*.idsig
+*.p12
+*.jks
+*.password
+.dev.vars*
