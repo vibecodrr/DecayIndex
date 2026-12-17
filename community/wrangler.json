@@ -30,5 +30,8 @@
       "pattern": "decayindex.co.uk/*",
       "zone_name": "decayindex.co.uk"
     }
+  ],
+  "compatibility_flags": [
+    "nodejs_compat"
   ]
 }

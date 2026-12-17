@@ -24,14 +24,23 @@ let user,
   layer,
   page,
   active = 'public',
-  ticket = localStorage.ticket || '',
+  mapEntries = [],
   timer,
   sequence = 0
 function notify(s) {
   clearTimeout(timer)
+  const root = $('modal').open ? $('modal') : document.body
+  if (!$('toast')) {
+    const t = document.createElement('div')
+    t.id = 'toast'
+    root.append(t)
+  }
+  root.append($('toast'))
   $('toast').textContent = s
   $('toast').hidden = false
-  timer = setTimeout(() => ($('toast').hidden = true), 5000)
+  timer = setTimeout(() => {
+    if ($('toast')) $('toast').hidden = true
+  }, 4500)
 }
 async function api(action, p = {}) {
   const res = await fetch('/api', {
@@ -106,7 +115,9 @@ function submit(id, fn) {
   $(id).onsubmit = async (e) => {
     e.preventDefault()
     const f = e.currentTarget,
-      b = f.querySelector('button')
+      b =
+        e.submitter ||
+        f.querySelector('button.primary,button[type=submit],button:not([type])')
     if (b.disabled) return
     b.disabled = true
     try {
@@ -121,80 +132,338 @@ function submit(id, fn) {
 window.addEventListener('unhandledrejection', (e) => {
   notify(e.reason.message || 'Please try again')
 })
-function showCode(id, key, next) {
-  $(id).innerHTML =
-    '<h2>Save your account key</h2><p>Keep this key private. You’ll need it to sign in on another device. It’s only shown once.</p><div class="keys">' +
-    esc(key) +
-    '</div>' +
-    btn('copy', 'Copy key') +
-    btn('continue', 'I saved it · Enter', 'primary')
-  on('copy', () => copy(key))
-  on('continue', next)
+const icons = {
+  maps: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15',
+  finder: 'M10 4a7 7 0 1 0 .1 0M15 15l6 6',
+  high: 'M2 20 10 5l4 8 3-5 6 12zM7 11l3 2 3-2',
+  forum:
+    'M21 14a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4zM8 9h8m-8 4h5',
+  people:
+    'M9 4a4 4 0 1 0 .1 0M2 21v-2c0-6 14-6 14 0v2M16 4a4 4 0 0 1 0 8m2 3q4 1 4 6',
+  admin: 'M12 2 3 6v5q1 8 9 11 8-3 9-11V6zM8 11l3 3 5-5',
+  invite: 'M4 5h16v14H4zM4 6l8 6 8-6',
+  edit: 'M16 4l4 4M3 21l5-1L21 7l-4-4L4 16z',
+  camera: 'M3 7h4l2-3h6l2 3h4v13H3zM12 10a3.5 3.5 0 1 0 .1 0',
+  check: 'M4 12l5 5L20 6',
+  user: 'M12 3a4 4 0 1 0 .1 0M4 21c0-9 16-9 16 0',
 }
-async function copy(s) {
-  await navigator.clipboard.writeText(s)
-  notify('Copied')
+const icon = (k) =>
+  '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="' +
+  icons[k] +
+  '"/></svg>'
+const avatar = (u, size = 34) =>
+  '<span class="avatar" style="--diam:' +
+  size +
+  'px;--tint:' +
+  (u.accent || '#c7fc77') +
+  '">' +
+  (u.avatar
+    ? '<img src="/media/' + u.avatar + '" alt="">'
+    : esc((u.display || u.id).slice(0, 1).toUpperCase())) +
+  '</span>'
+const badge = (r) =>
+  '<span class="badge" style="--tone:' +
+  r.color +
+  '">' +
+  (r.id === 'verified' ? icon('check') : '') +
+  esc(r.title) +
+  '</span>'
+function badges(u, ranks = user.ranks) {
+  const ids = JSON.parse(u.badges || '[]')
+  return (
+    '<div class="badges">' +
+    ranks
+      .filter((r) => ids.includes(r.id))
+      .map(badge)
+      .join('') +
+    '</div>'
+  )
 }
-function auth(tab = 'login') {
-  const signup = tab === 'register',
-    request = tab === 'request'
+const handleName = (u) => esc(u.display || u.id)
+function titlebar() {
+  $('profile').innerHTML =
+    avatar(user.me) + '<span>' + handleName(user.me) + '</span>'
+  $('invites').innerHTML = icon('invite') + '<span>Invites</span>'
+}
+async function proof(name, password) {
+  const e = new TextEncoder(),
+    key = await crypto.subtle.importKey(
+      'raw',
+      e.encode(password),
+      'PBKDF2',
+      false,
+      ['deriveBits'],
+    )
+  const bytes = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: e.encode('DecayIndex/v6/' + name.trim().toLowerCase()),
+      iterations: 600000,
+      hash: 'SHA-256',
+    },
+    key,
+    256,
+  )
+  return [...new Uint8Array(bytes)]
+    .map((v) => v.toString(16).padStart(2, '0'))
+    .join('')
+}
+let incoming = new URLSearchParams(location.hash.slice(1)).get('invite') || ''
+if (incoming) {
+  sessionStorage.incoming = incoming
+  history.replaceState(null, '', location.pathname)
+}
+incoming = incoming || sessionStorage.incoming || ''
+function auth(tab = incoming ? 'join' : 'login', message = '') {
+  const login = tab === 'login',
+    apply = tab === 'apply'
   $('auth').innerHTML =
-    '<small class="accent">Invite only · United Kingdom</small><h2>' +
-    (signup
-      ? 'Join the community'
-      : request
-        ? 'Request access'
-        : 'Welcome back') +
-    '</h2>' +
+    '<small class="eyebrow">' +
+    icon('user') +
+    ' ' +
+    (login ? 'Member access' : apply ? 'Membership' : 'Invitation') +
+    '</small><h2>' +
+    (login ? 'Welcome back' : apply ? 'Request access' : 'Join DecayIndex') +
+    '</h2><p>' +
+    (message ||
+      (login
+        ? 'Sign in to your exploration community.'
+        : apply
+          ? 'Choose your login now. Once the owner approves you, sign in with these details.'
+          : 'Your invitation gives you one place in the community.')) +
+    '</p>' +
     form(
       'access',
-      field('name', request ? 'Your handle' : 'Username', request ? 50 : 24) +
-        (request
-          ? field('note', 'Why would you like to join?', 450, '', 'note')
-          : field(
-              'code',
-              signup ? 'One-time invite code' : 'Account key',
-              100,
-              signup ? ticket : '',
-              'password',
-            )),
-      signup ? 'Create account' : request ? 'Send to owner' : 'Sign in',
+      '<label for="username">Username</label><input id="username" required autocomplete="username" name="name" autocapitalize="none" pattern="[a-zA-Z0-9_\\-]{3,24}" placeholder="Your username" title="3–24 letters, numbers, hyphens or underscores"><label for="password">Password</label><div class="pass"><input id="password" type="password" required autocomplete="' +
+        (login ? 'current' : 'new') +
+        '-password" minlength="12" maxlength="128" name="password" placeholder="' +
+        (login ? 'Your password' : 'At least 12 characters') +
+        '"><button type="button" class="plain" id="show">Show</button></div>' +
+        (apply
+          ? field('note', 'Why would you like to join?', 600, '', 'note')
+          : '') +
+        '<p role="alert" id="error" hidden></p>',
+      login ? 'Sign in   →' : apply ? 'Send request   →' : 'Accept invite   →',
     ) +
-    btn('switch', tab === 'login' ? 'Use an invite code' : 'Back to sign in') +
-    (request ? '' : btn('request', 'Request access', 'plain wide')) +
-    (ticket ? btn('track', 'Check request status') : '')
-  on('switch', () => auth(tab === 'login' ? 'register' : 'login'))
-  on('request', () => auth('request'))
-  on('track', async () => {
-    const r = await api('status', { code: ticket })
-    if (r.state === 'approved') {
-      auth('register')
-      notify('Approved. Choose your username.')
-    } else notify('Request · ' + r.state)
-  })
-  submit('access', async (p) => {
-    const d = await api(tab, p)
-    if (request) {
-      ticket = localStorage.ticket = d.ticket
-      $('auth').innerHTML =
-        '<h2>Request sent</h2><p>Check back here for the owner’s decision. Save your private request code. Once approved it works as your invite.</p><div class="keys">' +
-        esc(ticket) +
+    (login
+      ? '<div class="switch">New here? ' +
+        btn('apply', 'Request access', 'plain') +
         '</div>' +
-        btn('back', 'Back to sign in', 'primary')
-      on('back', () => auth())
-      return
+        (incoming ? btn('join', 'Accept invitation') : '')
+      : btn('back', '← Back to sign in', 'plain wide'))
+  on('show', () => {
+    const p = $('password')
+    p.type = p.type === 'password' ? 'text' : 'password'
+    $('show').textContent = p.type === 'password' ? 'Show' : 'Hide'
+  })
+  on('apply', () => auth('apply'))
+  on('back', () => auth('login'))
+  on('join', () => auth('join'))
+  submit('access', async (p) => {
+    try {
+      await api(tab, {
+        name: p.name,
+        proof: await proof(p.name, p.password),
+        note: p.note,
+        invite: incoming,
+      })
+      if (apply) {
+        auth('login', 'Request received. You can sign in here after approval.')
+        $('username').value = p.name
+        return
+      }
+      sessionStorage.removeItem('incoming')
+      await start()
+    } catch (e) {
+      $('error').hidden = false
+      $('error').textContent = e.message
     }
-    if (signup) {
-      ticket = ''
-      localStorage.removeItem('ticket')
-      return showCode('auth', d.key, start)
-    }
-    await start()
   })
 }
+async function invites() {
+  const d = await api('home')
+  user = d
+  const info = d.invite,
+    valid = info?.token && info.expires > Date.now()
+  popup(
+    'Invites',
+    '<div class="inviteArt">' +
+      icon('invite') +
+      '<b>' +
+      (info?.used ? '0' : '1') +
+      ' / 1</b></div><p>' +
+      (info?.used
+        ? 'Your invitation was accepted by @' +
+          esc(info.used) +
+          '. They now have one invitation to pass on.'
+        : 'Invite one person you trust. When they join, they get one invitation of their own.') +
+      '</p>' +
+      (info?.used
+        ? ''
+        : valid
+          ? '<input readonly aria-label="Invite link" id="link" value="' +
+            location.origin +
+            '/#invite=' +
+            info.token +
+            '"><p>Expires ' +
+            date(info.expires) +
+            '</p>' +
+            btn('copy', 'Copy invite link', 'primary') +
+            btn('cancelInvite', 'Cancel unused link', 'plain wide')
+          : btn('generate', 'Create my invite link', 'primary')),
+  )
+  on('generate', async () => {
+    await api('invite')
+    invites()
+  })
+  on('cancelInvite', async () => {
+    await api('cancelInvite')
+    invites()
+  })
+  on('copy', async () => {
+    const input = $('link')
+    input.select()
+    try {
+      await navigator.clipboard.writeText(input.value)
+      $('copy').textContent = 'Copied ✓'
+    } catch {
+      notify('Select and copy the link above')
+    }
+  })
+}
+function photoGrid(ids = []) {
+  return ids.length
+    ? '<div class="gallery g' +
+        ids.length +
+        '">' +
+        ids
+          .map(
+            (id) =>
+              '<button type="button" class="zoom" data-img="' +
+              id +
+              '"><img loading="lazy" alt="Member photograph" src="/media/' +
+              id +
+              '"></button>',
+          )
+          .join('') +
+        '</div>'
+    : ''
+}
+document.addEventListener('click', (e) => {
+  const image = e.target.closest('[data-img]')
+  if (image) {
+    const viewer = $('viewer')
+    viewer.innerHTML =
+      '<img alt="Full photograph" src="/media/' +
+      image.dataset.img +
+      '">' +
+      btn('dismiss', '×', 'plain')
+    viewer.showModal()
+    viewer.onclick = () => viewer.close()
+  }
+  const u = e.target.closest('[data-profile]')
+  if (u) {
+    $('modal').close()
+    profile(u.dataset.profile)
+  }
+})
+async function jpeg(file, limit) {
+  if (
+    !file ||
+    file.size > 22000000 ||
+    !['image/jpeg', 'image/webp', 'image/png', 'image/avif'].includes(file.type)
+  )
+    throw Error('Choose a JPEG, WebP, AVIF or PNG under 22 MB.')
+  const im = await createImageBitmap(file)
+  try {
+    const canvas = document.createElement('canvas'),
+      ctx = canvas.getContext('2d')
+    for (let max = limit; max >= 240; max = Math.floor(max * 0.8)) {
+      const ratio = Math.min(1, max / Math.max(im.width, im.height))
+      canvas.width = Math.max(1, Math.round(im.width * ratio))
+      canvas.height = Math.max(1, Math.round(im.height))
+      ctx.drawImage(im, 0, 0, canvas.width, canvas.height)
+      const data = canvas.toDataURL('image/jpeg', 0.83).split(',')[1]
+      if (data.length < 355000) return data
+    }
+    throw Error('Choose a smaller photo.')
+  } finally {
+    im.close()
+  }
+}
+function picker(
+  box,
+  initial = [],
+  limit = 4,
+  title = 'Add photos',
+  width = 1600,
+) {
+  const target = $(box),
+    values = initial.slice()
+  let busy = false
+  function render() {
+    target.innerHTML =
+      '<div class="thumbs">' +
+      values
+        .map(
+          (v, i) =>
+            '<button type="button" aria-label="Remove photo" data-remove="' +
+            i +
+            '"><img alt="" src="' +
+            (v.length === 48 ? '/media/' + v : 'data:image/jpeg;base64,' + v) +
+            '"><span>×</span></button>',
+        )
+        .join('') +
+      '</div><label class="upload">' +
+      icon('camera') +
+      esc(title) +
+      ' · ' +
+      values.length +
+      '/' +
+      limit +
+      '<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" ' +
+      (limit > 1 ? 'multiple' : '') +
+      '></label>'
+    target.querySelectorAll('[data-remove]').forEach(
+      (el) =>
+        (el.onclick = () => {
+          values.splice(+el.dataset.remove, 1)
+          render()
+        }),
+    )
+    target.querySelector('input').onchange = async (e) => {
+      const files = Array.from(e.target.files)
+      if (!files.length) return
+      busy = true
+      try {
+        if (limit !== 1 && files.length + values.length > limit)
+          throw Error('Choose up to four photos.')
+        target.innerHTML = '<div class="busy"></div>'
+        for (const f of files) {
+          const next = await jpeg(f, width)
+          if (limit === 1) values.length = 0
+          values.push(next)
+        }
+      } catch (e) {
+        notify(e.message)
+      } finally {
+        busy = false
+        render()
+      }
+    }
+  }
+  render()
+  return () => {
+    if (busy) throw Error('Please wait for your photos to finish processing.')
+    return values
+  }
+}
+
 async function start() {
   user = await api('home')
   $('gate').hidden = true
+  $('auth').replaceChildren()
+  localStorage.removeItem('ticket')
   $('app').hidden = false
   if (!map) {
     map = L.map('map', {
@@ -212,36 +481,51 @@ async function start() {
       if (page === 'maps') editSpot({ lat: e.latlng.lat, lon: e.latlng.lng })
     })
   }
-  $('profile').textContent = '@' + user.who
+  titlebar()
+  on('invites', invites)
   $('nav').innerHTML = [
     ['maps', 'Maps'],
     ['finder', 'Finder'],
     ['high', 'High Points'],
     ['forum', 'Forum'],
+    ['people', 'Members'],
     ...(user.admin ? [['admin', 'Admin']] : []),
   ]
-    .map(([k, v]) => btn(k, v, ''))
+    .map(
+      ([k, v]) =>
+        '<button type="button" id="' +
+        k +
+        '">' +
+        icon(k) +
+        '<span>' +
+        esc(v) +
+        '</span></button>',
+    )
     .join('')
   for (const [k, v] of Object.entries({
     maps: () => maps(),
     finder: () => research(false),
     high: () => research(true),
     forum,
-    admin,
+    people,
+    admin: () => admin(),
     brand: () => maps(),
-    profile,
+    profile: () => profile(),
   }))
     on(k, v)
   on('collapse', () => {
     $('panel').hidden = !$('panel').hidden
     $('collapse').textContent = $('panel').hidden ? 'Show panel' : 'Full map'
   })
+  $('search').querySelector('button').innerHTML = icon('finder')
   submit('search', async (p) => {
+    $('hits').replaceChildren()
     const hits = await api('place', { query: p.q })
     $('hits').innerHTML = hits.map((x, i) => btn('place' + i, x.name)).join('')
     if (!hits.length) notify('No UK results')
     hits.forEach((x, i) =>
       on('place' + i, () => {
+        $('search').elements.q.value = x.name
         map.setView([x.lat, x.lon], 15)
         $('hits').innerHTML = ''
         if (page === 'high' || page === 'finder') research(page === 'high')
@@ -249,42 +533,30 @@ async function start() {
     )
   })
   await maps()
-}
-function profile() {
-  panel(
-    'profile',
-    '<small>Account</small><h2>@' +
-      esc(user.who) +
-      '</h2><p>Member access · UK. Keep private locations private. Check permissions and visitor access before travelling.</p>' +
-      btn('logout', 'Sign out') +
-      '<footer>' +
-      ext('https://dcd.gg/decayindex', 'Discord') +
-      ext('https://github.com/vibecodrr/DecayIndex', 'GitHub') +
-      '<a href="/android.apk">Android ↓</a></footer><p>© 2026 vibecodrr. All rights reserved.</p>',
-  )
-  on('logout', async () => {
-    await api('logout')
-    location.reload()
-  })
+  const candidate = sessionStorage.getItem('candidate-' + user.who)
+  if (candidate) {
+    sessionStorage.removeItem('candidate-' + user.who)
+    const x = JSON.parse(candidate)
+    focus(x)
+    editSpot(x)
+  }
 }
 function panel(k, html, clear = true) {
   page = k
+  $('app').classList.toggle(
+    'full',
+    ['forum', 'profile', 'people', 'admin'].includes(k),
+  )
+  if (!document.querySelector('#app.full'))
+    requestAnimationFrame(() => map.invalidateSize())
   sequence++
   if (clear) layer.clearLayers()
   $('cross').hidden = !(k === 'finder' || k === 'high')
   $('panel').hidden = false
   $('collapse').textContent = 'Full map'
   $('panel').classList.toggle('tall', ['forum', 'admin', 'profile'].includes(k))
-  $('panel').innerHTML = html
+  $('panel').innerHTML = '<div class="content">' + html + '</div>'
   $('panel').scrollTop = 0
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-    $('panel').animate(
-      [
-        { opacity: 0.4, transform: 'translateY(7px)' },
-        { opacity: 1, transform: 'translateY(0)' },
-      ],
-      { duration: 225 },
-    )
   document
     .querySelectorAll('nav button')
     .forEach((x) => x.classList.toggle('active', x.id === k))
@@ -358,6 +630,7 @@ async function maps(id = active, fit = true) {
   const d = await api('map', { map: m.id })
   if (n !== sequence) return
   active = m.id
+  mapEntries = d.spots
   panel(
     'maps',
     '<div class="row"><small class="accent">' +
@@ -483,6 +756,13 @@ async function maps(id = active, fit = true) {
     editSpot({ lat: c.lat, lon: c.lng })
   })
   const pins = d.spots.map((x, i) => {
+    if (x.photos?.length) {
+      const image = new Image()
+      image.src = '/media/' + x.photos[0]
+      image.className = 'spotThumb'
+      image.loading = 'lazy'
+      $('spot' + i).prepend(image)
+    }
     const open = () => {
       focus(x)
       popup(
@@ -491,7 +771,10 @@ async function maps(id = active, fit = true) {
           esc(x.author) +
           ' · ' +
           date(x.updated) +
-          '</small><div class="card">' +
+          '</small>' +
+          photoGrid(x.photos) +
+          btn('author', 'View profile', 'plain') +
+          '<div class="card">' +
           esc(x.note || 'No field notes') +
           '</div><p>' +
           x.lat.toFixed(5) +
@@ -503,8 +786,12 @@ async function maps(id = active, fit = true) {
             : '') +
           btn('copySpot', 'Copy to another map'),
       )
+      on('author', () => {
+        $('modal').close()
+        profile(x.author)
+      })
       on('edit', () => editSpot(x))
-      on('copySpot', () => editSpot({ ...x, id: null }))
+      on('copySpot', () => editSpot({ ...x, id: null, photos: [] }))
     }
     on('spot' + i, open)
     return marker(x, open)
@@ -557,6 +844,7 @@ function editSpot(x) {
         : '') +
         field('title', 'Name', 90, x.title || x.name || '') +
         field('note', 'Field notes', 1200, x.note || '', 'note', false) +
+        '<div id="spotPhotos"></div>' +
         '<div class="row"><div>' +
         field('lat', 'Latitude', 15, x.lat.toFixed(6)) +
         '</div><div>' +
@@ -565,16 +853,20 @@ function editSpot(x) {
       'Save spot',
     ) + (x.id ? btn('deleteSpot', 'Delete spot', 'danger wide') : ''),
   )
+  const photos = picker('spotPhotos', x.photos || [])
   submit('save', async (p) => {
     const target = p.map || active
     if (
       target === 'public' &&
-      !confirm('Share these coordinates and notes with every approved member?')
+      !confirm(
+        'Share these coordinates, notes and photos with every approved member?',
+      )
     )
       return
     await api('spot', {
       ...p,
       id: x.id,
+      photos: photos(),
       map: target,
       lat: Number(p.lat),
       lon: Number(p.lon),
@@ -632,11 +924,7 @@ function research(high) {
         ? '<hr><small>Visitor directory · UK</small>' +
           directory.map((x, i) => item('visit' + i, x.name, x.info)).join('')
         : '<p>' +
-          ext(
-            'https://github.com/vibecodrr/DecayIndex/releases/latest/download/DecayIndex-UK-Windows-x64.zip',
-            'Windows Deep scan',
-          ) +
-          ' · separate desktop key</p>'),
+          '<a class="lab" href="/lab/">Open research tools · Deep scan & Visual →</a></p>'),
   )
   directory.forEach((x, i) =>
     on('visit' + i, () => {
@@ -768,78 +1056,405 @@ function research(high) {
     }
   })
 }
-async function forum() {
+const byline = (u) =>
+  '<button class="byline" data-profile="' +
+  esc(u.id) +
+  '">' +
+  avatar(u) +
+  '<span><b>' +
+  handleName(u) +
+  '</b><small>@' +
+  esc(u.id) +
+  '</small></span>' +
+  badges(u) +
+  '</button>'
+const metric = (n, label) =>
+  '<div class="metric"><strong>' +
+  n +
+  '</strong><span>' +
+  esc(label) +
+  '</span></div>'
+async function profile(id = user.who) {
   const n = ++sequence,
-    rows = await api('forum')
-  if (n !== sequence) return
+    d = await api('profile', { name: id })
+  if (sequence !== n) return
+  const u = d.person,
+    own = u.id === user.who
+  if (own) {
+    user.me = u
+    titlebar()
+  }
+  user.ranks = d.ranks
+  const images = [...d.posts, ...d.spots].flatMap((x) => x.photos)
   panel(
-    'forum',
-    '<small class="accent">Members only</small><h2>Community forum</h2>' +
-      btn('newPost', 'Start a discussion', 'primary') +
-      '<p>Share trip reports, research and photography tips. Keep sensitive locations off the forum.</p>' +
-      (rows
-        .map((x, i) =>
-          item(
-            'post' + i,
-            x.title,
-            '@' +
-              x.author +
-              ' · ' +
-              date(x.created) +
-              ' · ' +
-              x.replies +
-              ' replies',
-          ),
-        )
-        .join('') || '<div class="card">No discussions yet.</div>'),
+    'profile',
+    '<div class="profilePage" style="--tint:' +
+      u.accent +
+      '"><div class="cover" ' +
+      (u.cover ? 'style="background-image:url(/media/' + u.cover + ')"' : '') +
+      '><div class="coverLabel">' +
+      esc(u.region || 'United Kingdom') +
+      '</div></div><div class="identity">' +
+      avatar(u, 112) +
+      '<div class="row tools">' +
+      (own || user.admin ? btn('editProfile', 'Edit profile', '') : '') +
+      (own
+        ? btn('settings', 'Account', '')
+        : btn(
+            'follow',
+            d.following ? 'Following' : 'Follow',
+            d.following ? '' : 'primary fit',
+          )) +
+      '</div></div><div class="bio"><h2>' +
+      handleName(u) +
+      '</h2><div class="handle">@' +
+      esc(u.id) +
+      ' <span>·</span> Joined ' +
+      date(u.created) +
+      '</div>' +
+      badges(u) +
+      '<p>' +
+      esc(
+        u.bio ||
+          (own
+            ? 'Add a bio, a profile picture and a cover to make this space yours.'
+            : ''),
+      ) +
+      '</p></div><div class="stats">' +
+      metric(d.counts.spots, 'Public spots') +
+      metric(d.counts.posts, 'Posts & replies') +
+      metric(d.followers, 'Followers') +
+      '</div><div id="subnav" class="tabs">' +
+      btn('portfolio', 'Photos', 'active') +
+      btn('activity', 'Posts', '') +
+      btn('places', 'Spots', '') +
+      '</div><div id="stream"></div></div>',
   )
-  rows.forEach((x, i) => on('post' + i, () => thread(x.id)))
-  on('newPost', () => {
+  const view = (id, html) => {
+    document
+      .querySelectorAll('#subnav button')
+      .forEach((b) => b.classList.toggle('active', b.id === id))
+    $('stream').innerHTML =
+      html ||
+      empty(
+        'No public activity yet',
+        'Photos from community spots and forum posts appear here. Private maps stay private.',
+      )
+  }
+  on('portfolio', () => view('portfolio', photoGrid(images)))
+  on('activity', () => {
+    view(
+      'activity',
+      d.posts
+        .map((x, i) =>
+          item('entry' + i, x.title || 'Reply', x.body.slice(0, 170)),
+        )
+        .join(''),
+    )
+    d.posts.forEach((x, i) => on('entry' + i, () => thread(x.parent || x.id)))
+  })
+  on('places', () => {
+    view(
+      'places',
+      d.spots
+        .map((x, i) => item('entry' + i, x.title, date(x.updated)))
+        .join(''),
+    )
+    d.spots.forEach((x, i) =>
+      on('entry' + i, async () => {
+        await maps('public', false)
+        $('spot' + mapEntries.findIndex((s) => s.id === x.id))?.click()
+      }),
+    )
+  })
+  $('portfolio').click()
+  on('settings', account)
+  on('follow', async (e) => {
+    e.currentTarget.disabled = true
+    await api('follow', { name: u.id, on: !d.following })
+    profile(u.id)
+  })
+  on('editProfile', () => editProfile(u, () => profile(u.id)))
+}
+function account() {
+  popup(
+    'My account',
+    '<p>Signed in as @' +
+      esc(user.who) +
+      '</p>' +
+      btn('inviteMe', 'My invitation', 'primary') +
+      btn('change', 'Change password') +
+      btn('logout', 'Sign out', 'wide danger') +
+      '<footer>' +
+      ext('https://dcd.gg/decayindex', 'Discord') +
+      ext('https://github.com/vibecodrr/DecayIndex', 'GitHub') +
+      '<a href="/android.apk">Android ↓</a></footer>',
+  )
+  on('inviteMe', invites)
+  on('change', () => {
     popup(
-      'Start a discussion',
+      'Change password',
       form(
-        'compose',
-        field('title', 'Title', 120) +
-          field('body', 'Message', 5000, '', 'note'),
-        'Publish',
+        'pwForm',
+        field('old', 'Current password', 128, '', 'password') +
+          field(
+            'next',
+            'New password · 12+ characters',
+            128,
+            '',
+            'password',
+          ).replace('current-password', 'new-password'),
+        'Change and sign out other devices',
       ),
     )
-    submit('compose', async (p) => {
-      const r = await api('post', p)
+    submit('pwForm', async (p) => {
+      if (p.next.length < 12) throw Error('Choose at least 12 characters.')
+      await api('password', {
+        current: await proof(user.who, p.old),
+        proof: await proof(user.who, p.next),
+      })
       $('modal').close()
-      thread(r.id)
+      notify('Password updated.')
     })
   })
+  on('logout', async () => {
+    await api('logout')
+    sessionStorage.clear()
+    location.reload()
+  })
+}
+function editProfile(u, back) {
+  popup(
+    'Edit @' + u.id,
+    form(
+      'update',
+      '<div class="row choices"><div id="uploadAvatar"></div><div id="uploadCover"></div></div>' +
+        field('display', 'Display name', 36, u.display || u.id) +
+        field('region', 'Region · optional', 60, u.region, 'text', false) +
+        field('bio', 'Bio', 480, u.bio, 'note', false) +
+        '<label>Profile colour</label><input name="accent" type="color" value="' +
+        u.accent +
+        '">',
+      'Save changes',
+    ),
+  )
+  const face = picker(
+      'uploadAvatar',
+      u.avatar ? [u.avatar] : [],
+      1,
+      'Avatar',
+      512,
+    ),
+    cover = picker('uploadCover', u.cover ? [u.cover] : [], 1, 'Cover', 1600)
+  submit('update', async (p) => {
+    const a = face()[0] || '',
+      b = cover()[0] || ''
+    await api('updateProfile', {
+      ...p,
+      name: u.id,
+      avatar: a === u.avatar ? undefined : a,
+      cover: b === u.cover ? undefined : b,
+    })
+    $('modal').close()
+    notify('Profile saved')
+    await back()
+  })
+}
+function empty(t, p) {
+  return (
+    '<div class="empty">' +
+    icon('camera') +
+    '<h3>' +
+    esc(t) +
+    '</h3><p>' +
+    esc(p) +
+    '</p></div>'
+  )
+}
+async function people() {
+  const n = ++sequence,
+    d = await api('directory')
+  if (n !== sequence) return
+  user.ranks = d.ranks
+  panel(
+    'people',
+    '<small class="eyebrow">Community</small><h2>Explorers</h2><input id="memberSearch" type="search" placeholder="Search members"><div class="tabs">' +
+      btn('everyone', 'All members', 'active') +
+      btn('following', 'Following · ' + d.following.length, '') +
+      '</div><div class="memberGrid" id="directory"></div>',
+  )
+  let onlyFollowing = false
+  const draw = () => {
+    $('directory').innerHTML =
+      d.users
+        .filter((u) => !onlyFollowing || d.following.includes(u.id))
+        .filter((u) =>
+          (u.id + ' ' + u.display + ' ' + u.region)
+            .toLowerCase()
+            .includes($('memberSearch').value.trim().toLowerCase()),
+        )
+        .map(
+          (u) =>
+            '<button data-profile="' +
+            u.id +
+            '" class="memberCard" style="--tint:' +
+            u.accent +
+            '"><div class="miniCover" ' +
+            (u.cover
+              ? 'style="background-image:url(/media/' + u.cover + ')"'
+              : '') +
+            '></div>' +
+            avatar(u, 66) +
+            '<strong>' +
+            handleName(u) +
+            '</strong><p>@' +
+            u.id +
+            '</p>' +
+            badges(u) +
+            '</button>',
+        )
+        .join('') || '<p>No members found.</p>'
+  }
+  $('memberSearch').oninput = draw
+  draw()
+  for (const k of ['everyone', 'following'])
+    on(k, () => {
+      onlyFollowing = k === 'following'
+      $('following').classList.toggle('active', onlyFollowing)
+      $('everyone').classList.toggle('active', !onlyFollowing)
+      draw()
+    })
+}
+const author = (users, id) =>
+  users.find((u) => u.id === id) || { id, display: id }
+function compose(parent = '') {
+  popup(
+    parent ? 'Reply' : 'Start a discussion',
+    form(
+      'compose',
+      (parent ? '' : field('title', 'Title', 120)) +
+        field('body', 'Message', 5000, '', 'note') +
+        '<div id="uploadPost"></div>',
+      'Publish',
+    ),
+  )
+  const photos = picker('uploadPost')
+  submit('compose', async (p) => {
+    const r = await api('post', { ...p, parent, photos: photos() })
+    $('modal').close()
+    await thread(r.id)
+    if (parent) $('panel').scrollTop = $('panel').scrollHeight
+  })
+}
+const likeButton = (x) =>
+  '<button type="button" class="like" data-like="' +
+  x.id +
+  '" aria-pressed="' +
+  !!x.liked +
+  '">' +
+  (x.liked ? '♥' : '♡') +
+  ' ' +
+  x.likes +
+  '</button>'
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-like]')
+  if (!b) return
+  b.disabled = true
+  try {
+    const x = await api('like', {
+      id: b.dataset.like,
+      on: b.getAttribute('aria-pressed') !== 'true',
+    })
+    b.textContent = (x.liked ? '♥ ' : '♡ ') + x.likes
+    b.setAttribute('aria-pressed', !!x.liked)
+  } finally {
+    b.disabled = false
+  }
+})
+async function forum() {
+  const n = ++sequence,
+    [rows, d] = await Promise.all([api('forum'), api('directory')])
+  if (n !== sequence) return
+  user.ranks = d.ranks
+  panel(
+    'forum',
+    '<div class="row"><div><small class="eyebrow">Community</small><h2>Field notes</h2></div>' +
+      btn('newPost', '＋ New post', 'primary fit') +
+      '</div><input type="search" id="filterTopics" placeholder="Find a discussion"><div id="feed"></div>',
+  )
+  const draw = () => {
+    $('feed').innerHTML =
+      rows
+        .map((x, i) =>
+          (x.title + ' ' + x.body + ' ' + x.author)
+            .toLowerCase()
+            .includes($('filterTopics').value.toLowerCase())
+            ? '<article>' +
+              byline(author(d.users, x.author)) +
+              '<small>' +
+              date(x.created) +
+              '</small><h3>' +
+              esc(x.title) +
+              '</h3><p>' +
+              esc(x.body.slice(0, 340)) +
+              '</p>' +
+              photoGrid(x.photos) +
+              likeButton(x) +
+              btn(
+                'post' + i,
+                x.replies + ' replies · Open discussion →',
+                'plain',
+              ) +
+              '</article>'
+            : '',
+        )
+        .join('') ||
+      empty(
+        'No posts here yet',
+        'Start a discussion or share your first photo.',
+      )
+    rows.forEach((x, i) => on('post' + i, () => thread(x.id)))
+  }
+  $('filterTopics').oninput = draw
+  draw()
+  on('newPost', () => compose())
 }
 async function thread(id) {
   const n = ++sequence,
-    rows = await api('thread', { id })
+    [rows, d] = await Promise.all([api('thread', { id }), api('directory')])
   if (n !== sequence) return
   if (!rows.length) return forum()
+  user.ranks = d.ranks
   panel(
     'forum',
-    btn('topics', '← Discussions', 'plain') +
-      '<h2>' +
+    '<div class="row">' +
+      btn('topics', '← Forum', 'plain') +
+      btn('reply', 'Reply', 'primary fit') +
+      '</div><h2>' +
       esc(rows[0].title) +
       '</h2>' +
       rows
         .map(
           (x, i) =>
-            '<div class="card"><small>@' +
-            esc(x.author) +
-            ' · ' +
+            '<article>' +
+            byline(author(d.users, x.author)) +
+            '<small>' +
             date(x.created) +
             '</small><p>' +
             esc(x.body) +
             '</p>' +
+            photoGrid(x.photos) +
+            likeButton(x) +
             (x.author === user.who || user.admin
               ? btn('del' + i, 'Delete', 'danger plain')
               : '') +
-            '</div>',
+            '</article>',
         )
         .join('') +
-      form('answer', field('body', 'Reply', 5000, '', 'note'), 'Post reply'),
+      btn('answer', 'Write a reply', 'primary'),
   )
+  on('reply', () => compose(id))
+  on('answer', () => compose(id))
   on('topics', forum)
   rows.forEach((x, i) =>
     on('del' + i, async () => {
@@ -849,93 +1464,235 @@ async function thread(id) {
       }
     }),
   )
-  submit('answer', async (p) => {
-    await api('post', { ...p, parent: id })
-    thread(id)
-  })
 }
-async function admin() {
+async function admin(section = 'queue') {
   const n = ++sequence,
     d = await api('admin')
   if (n !== sequence) return
+  user.ranks = d.ranks
+  const pending = d.requests.filter((r) => r.state === 'pending')
   panel(
     'admin',
-    '<small class="accent">Owner only</small><h2>Admin panel</h2>' +
-      form('issue', field('label', 'Invite label', 50), 'Create one-use code') +
-      '<p>Expires after seven days. Share the code privately.</p>' +
-      d.invites
-        .map((x, i) =>
-          item('rev' + i, 'Revoke · ' + x.label, 'Expires ' + date(x.expires)),
-        )
+    '<div class="row"><div><small class="eyebrow">Owner workspace</small><h2>Administration</h2></div>' +
+      btn('refresh', 'Refresh', '') +
+      '</div><div class="stats">' +
+      metric(d.users.length, 'Accounts') +
+      metric(pending.length, 'Pending') +
+      metric(d.users.filter((u) => u.blocked).length, 'Suspended') +
+      '</div><div class="tabs">' +
+      [
+        ['queue', 'Requests'],
+        ['members', 'Members'],
+        ['ranks', 'Ranks'],
+      ]
+        .map(([id, title]) => btn(id, title, id === section ? 'active' : ''))
         .join('') +
-      '<hr><h3>Access requests</h3>' +
-      (d.requests
+      '</div><div id="adminBody"></div>',
+  )
+  on('refresh', () => admin(section))
+  for (const id of ['queue', 'members', 'ranks']) on(id, () => admin(id))
+  const run = async (action, p) => {
+    await api(action, p)
+    $('modal').close()
+    await admin(section)
+    notify('Changes saved')
+  }
+  const box = $('adminBody')
+  if (section === 'queue') {
+    box.innerHTML =
+      d.requests
         .map(
           (x, i) =>
-            '<div class="card"><b>' +
-            esc(x.name) +
-            '</b><p>' +
-            esc(x.note) +
-            '</p><small>' +
+            '<article><div class="row"><strong>@' +
+            esc(x.id) +
+            '</strong><small>' +
             esc(x.state) +
-            '</small><div class="row">' +
-            btn('approve' + i, 'Approve') +
-            btn('reject' + i, 'Decline') +
-            '</div></div>',
+            ' · ' +
+            date(x.created) +
+            '</small></div><p>' +
+            esc(x.note) +
+            '</p><div class="row">' +
+            btn('approve' + i, 'Approve', 'primary') +
+            (x.state === 'pending'
+              ? btn('reject' + i, 'Decline', 'wide danger')
+              : '') +
+            '</div></article>',
         )
-        .join('') || '<p>No pending requests</p>') +
-      '<hr><h3>Members · ' +
-      d.users.length +
-      '</h3>' +
-      d.users
-        .map((x, i) =>
-          x.id !== user.who
-            ? item(
-                'member' + i,
-                '@' + x.id,
-                x.blocked ? 'Restore access' : 'Suspend access',
-              )
+        .join('') ||
+      empty('All caught up', 'New access requests will appear here.')
+    d.requests.forEach((x, i) => {
+      for (const k of ['approve', 'reject'])
+        on(k + i, async (e) => {
+          const button = e.currentTarget
+          button.disabled = true
+          try {
+            await run('decision', {
+              name: x.id,
+              created: x.created,
+              state: k === 'approve' ? 'approved' : 'declined',
+            })
+          } finally {
+            button.disabled = false
+          }
+        })
+    })
+  } else if (section === 'members') {
+    box.innerHTML =
+      '<input id="lookup" placeholder="Find a member"><div id="accounts"></div>'
+    function draw() {
+      $('accounts').innerHTML = d.users
+        .map((u, i) =>
+          (u.id + ' ' + u.display)
+            .toLowerCase()
+            .includes($('lookup').value.toLowerCase())
+            ? '<article>' +
+              byline(u) +
+              '<div class="row"><small>' +
+              (u.blocked ? 'Suspended' : 'Active') +
+              ' · ' +
+              u.spots +
+              ' spots · ' +
+              u.posts +
+              ' posts</small>' +
+              btn('manage' + i, 'Manage', '') +
+              '</div></article>'
             : '',
         )
-        .join(''),
-  )
-  submit('issue', async (p) => {
-    const d = await api('issue', p)
-    popup(
-      'One-time invite',
-      '<p>Copy this before closing.</p><div class="keys">' +
-        esc(d.code) +
-        '</div>' +
-        btn('copy', 'Copy code', 'primary'),
-    )
-    on('copy', () => copy(d.code))
-    admin()
-  })
-  d.invites.forEach((x, i) =>
-    on('rev' + i, async () => {
-      if (confirm('Revoke this code?')) {
-        await api('revoke', { id: x.hash })
-        admin()
-      }
-    }),
-  )
-  d.requests.forEach((x, i) => {
-    for (const op of ['approve', 'reject'])
-      on(op + i, async () => {
-        await api('decision', {
-          id: x.ticket,
-          state: op === 'approve' ? 'approved' : 'declined',
-        })
-        admin()
+        .join('')
+      d.users.forEach((u, i) => on('manage' + i, () => manage(u)))
+    }
+    $('lookup').oninput = draw
+    draw()
+    function manage(u) {
+      const own = u.id === user.who
+      popup(
+        '@' + u.id,
+        '<div class="stats">' +
+          metric(u.maps, 'Maps') +
+          metric(u.spots, 'Spots') +
+          metric(u.sessions, 'Sessions') +
+          '</div><p>Joined ' +
+          date(u.created) +
+          '<br>Last active ' +
+          (u.seen ? new Date(u.seen).toLocaleString('en-GB') : 'Never') +
+          '<br>Joined via ' +
+          esc(u.sponsor || 'Owner') +
+          '<br>Invitation ' +
+          esc(
+            u.invited
+              ? 'accepted by @' + u.invited
+              : u.expires > Date.now()
+                ? 'active'
+                : 'available',
+          ) +
+          '</p>' +
+          btn('editUser', 'Edit profile') +
+          form(
+            'assign',
+            '<small>Ranks</small><div class="rankGrid">' +
+              d.ranks
+                .filter((r) => r.id !== 'owner')
+                .map(
+                  (r) =>
+                    '<label><input name="rank" type="checkbox" value="' +
+                    r.id +
+                    '" ' +
+                    (JSON.parse(u.badges).includes(r.id) ? 'checked' : '') +
+                    '>' +
+                    badge(r) +
+                    '</label>',
+                )
+                .join('') +
+              '</div>',
+            'Save ranks',
+          ) +
+          (u.expires > Date.now()
+            ? btn('revoke', 'Cancel active invitation')
+            : '') +
+          (!own
+            ? btn('expire', 'Sign out all devices') +
+              btn(
+                'suspend',
+                u.blocked ? 'Restore access' : 'Suspend account',
+                'danger wide',
+              )
+            : ''),
+      )
+      on('editUser', async () =>
+        editProfile((await api('profile', { name: u.id })).person, () =>
+          admin(section),
+        ),
+      )
+      submit('assign', () =>
+        run('assign', {
+          name: u.id,
+          ranks: new FormData($('assign')).getAll('rank'),
+        }),
+      )
+      on('expire', () => run('expire', { name: u.id }))
+      on('revoke', () => run('revokeInvite', { name: u.id }))
+      on('suspend', () => {
+        if (confirm('Change access for @' + u.id + '?'))
+          run('block', { name: u.id, blocked: !u.blocked })
       })
-  })
-  d.users.forEach((x, i) =>
-    on('member' + i, async () => {
-      if (confirm((x.blocked ? 'Restore' : 'Suspend') + ' @' + x.id + '?')) {
-        await api('block', { name: x.id, blocked: !x.blocked })
-        admin()
-      }
-    }),
-  )
+    }
+  } else {
+    box.innerHTML =
+      '<p>Ranks appear on profiles and posts. Only the owner account can manage the site.</p>' +
+      btn('createRank', '＋ Create rank', 'primary') +
+      d.ranks
+        .map(
+          (r, i) =>
+            '<div class="row card rankItem">' +
+            badge(r) +
+            (r.fixed
+              ? '<small>Built in</small>'
+              : btn('editRank' + i, 'Edit', 'plain')) +
+            '</div>',
+        )
+        .join('')
+    function edit(r = {}) {
+      popup(
+        'Custom rank',
+        form(
+          'rank',
+          field('title', 'Name', 24, r.title || '') +
+            '<label>Badge colour</label><input type="color" name="color" value="' +
+            (r.color || '#95d6ff') +
+            '">',
+          'Save rank',
+        ) + (r.id ? btn('removeRank', 'Delete rank', 'danger wide') : ''),
+      )
+      submit('rank', (p) => run('rank', { id: r.id, ...p }))
+      on('removeRank', () => {
+        if (confirm('Remove this rank from all members?'))
+          run('removeRank', { id: r.id })
+      })
+    }
+    on('createRank', () => edit())
+    d.ranks.forEach((r, i) => on('editRank' + i, () => edit(r)))
+  }
 }
 start().catch(() => auth())
+
+if (
+  matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)').matches
+) {
+  let frame, event
+  document.addEventListener(
+    'pointermove',
+    (e) => {
+      event = e
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const el = event.target.closest('.login,article,.memberCard,.item')
+        if (!el) return
+        const box = el.getBoundingClientRect()
+        el.style.setProperty('--x', event.clientX - box.left + 'px')
+        el.style.setProperty('--y', event.clientY - box.top + 'px')
+      })
+    },
+    { passive: true },
+  )
+}

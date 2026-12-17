@@ -1,0 +1,83 @@
+﻿<!doctype html>
+<html lang="en-GB">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <link rel="icon" href="/mark.svg" /><title>DecayIndex · UK Explorer</title>
+  <link rel="stylesheet" href="/leaflet.css" /><link
+    rel="stylesheet"
+    href="style.css"
+  />
+  <header>
+    <a href="/" class="return">← Community</a
+    ><strong
+      ><img src="/mark.svg" width="34" height="34" alt="" />Decay<span
+        >Index</span
+      ></strong
+    >
+    <nav>
+      <button id="explore" class="active">Explorer</button
+      ><button id="saved">Saved <small id="total">0</small></button>
+    </nav>
+    <div class="space"></div>
+    <a href="https://github.com/vibecodrr/DecayIndex" target="_blank"
+      >GitHub ↗</a
+    ><a href="https://dcd.gg/decayindex" target="_blank">Discord ↗</a>
+    <button id="setup">API keys</button>
+  </header>
+  <main>
+    <div id="map"></div>
+    <section id="pano" hidden>
+      <div class="panobar">
+        <button id="returnMap">← Back to map</button><b>Google Street View</b
+        ><span class="space"></span
+        ><span id="panoStatus">Nearest panorama</span>
+      </div>
+      <iframe
+        title="Google Street View"
+        id="streetFrame"
+        allowfullscreen
+        referrerpolicy="strict-origin-when-cross-origin"
+      ></iframe>
+    </section>
+    <form id="search">
+      <span aria-hidden="true">⌕</span
+      ><input
+        id="place"
+        required
+        placeholder="Search UK town, postcode or landmark"
+        aria-label="Search the UK"
+      /><button>↵</button>
+      <div id="hits"></div>
+    </form>
+    <div id="tools">
+      <button id="layer">Street map</button><button id="draw">Draw area</button>
+    </div>
+    <aside id="panel"></aside>
+    <div id="toast" hidden></div>
+  </main>
+  <dialog id="settings">
+    <form id="keys">
+      <button type="button" id="close" aria-label="Close">×</button
+      ><label>CONFIGURATION</label>
+      <h2>Research sources</h2>
+      <p>
+        Keys are kept in this tab for your session. The hosted service forwards
+        them to your chosen providers.
+      </p>
+      <div id="inputs"></div>
+      <p id="saveState" aria-live="polite" class="hint"></p>
+      <p>
+        Research sends selected building details and available images to Gemini
+        when enabled. Google News receives area and site names. Tavily receives
+        location queries when enabled. Deep scan sends public names, addresses
+        and street queries to Serper when started. Provider limits and charges
+        may apply.
+      </p>
+      <button class="primary">Done</button>
+    </form>
+  </dialog>
+  <script src="/leaflet.js"></script>
+  <script src="start.js"></script>
+</html>

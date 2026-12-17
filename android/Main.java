@@ -15,7 +15,16 @@ public class Main extends Activity {
         super.onActivityResult(request,result,data);
         if (request != 42 || file == null) return;
         Uri uri = data == null ? null : data.getData();
-        file.onReceiveValue(result == RESULT_OK && uri != null && "content".equals(uri.getScheme()) ? new Uri[]{uri} : null);
+        java.util.ArrayList<Uri> picked = new java.util.ArrayList<>();
+        if (result == RESULT_OK && data != null) {
+            if (data.getClipData() != null) {
+                for(int i=0;i<data.getClipData().getItemCount() && i<4;i++) {
+                    Uri item = data.getClipData().getItemAt(i).getUri();
+                    if(item != null && "content".equals(item.getScheme())) picked.add(item);
+                }
+            } else if(uri != null && "content".equals(uri.getScheme())) picked.add(uri);
+        }
+        file.onReceiveValue(picked.isEmpty()?null:picked.toArray(new Uri[0]));
         file = null;
     }
     private static boolean internal(Uri u) {
@@ -59,6 +68,10 @@ public class Main extends Activity {
                 if (file != null) file.onReceiveValue(null);
                 file = callback;
                 Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                for (String type : params.getAcceptTypes()) {
+                    if (type.startsWith("image/")) { pick.setType("image/*"); break; }
+                }
+                pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
                 try { startActivityForResult(pick,42); }
                 catch (Exception e) { file.onReceiveValue(null); file = null; }
                 return true;
