@@ -567,6 +567,7 @@ function navigation() {
     '" title="' + name + '">' + icon(key === 'openMenu' ? 'grid' : key) + '</button>'
   ).join('')
   const menu = $('directoryMenu')
+  $('nav').style.setProperty('--count', links.length + 1)
   $('openMenu').setAttribute('aria-haspopup', 'dialog')
   on('openMenu', () => {
     $('destinations').innerHTML = [...links, ...personal].map(([key, name, text, symbol]) =>
@@ -851,8 +852,9 @@ function panel(k, html, clear = true, path) {
           )
       })
   document
-    .querySelectorAll('nav button')
-    .forEach((x) => {
+    .querySelectorAll('#nav button')
+    .forEach((x, i) => {
+      if (x.id === k) $('nav').style.setProperty('--selected', i)
       x.classList.toggle('active', x.id === k)
       if (x.id === k) x.setAttribute('aria-current', 'page')
       else x.removeAttribute('aria-current')
@@ -868,6 +870,10 @@ function popup(title, body) {
     '</div>' +
     body
   if (!m.open) m.showModal()
+  else if (!reduced()) m.animate(
+    [{ opacity: .55, transform: 'translateY(12px) scale(.98)' }, { opacity: 1, transform: 'none' }],
+    { duration: 320, easing: 'cubic-bezier(.2,.85,.22,1)' }
+  )
   on('close', () => {
     if (reduced()) return m.close()
     const target = m.firstChild
@@ -1154,7 +1160,7 @@ async function maps(id = active, fit = true) {
       {
         maxZoom: 15,
         paddingTopLeft: [innerWidth > 800 ? 420 : 25, 165],
-        paddingBottomRight: [36, innerWidth > 800 ? 48 : innerHeight * 0.43],
+        paddingBottomRight: [36, innerWidth > 820 ? 100 : innerHeight * 0.31 + 100],
       },
     )
 }
@@ -1473,7 +1479,7 @@ function research(high) {
             paddingTopLeft: [innerWidth > 800 ? 418 : 22, 170],
             paddingBottomRight: [
               30,
-              innerWidth > 800 ? 36 : innerHeight * 0.44,
+              innerWidth > 820 ? 100 : innerHeight * 0.31 + 100,
             ],
             maxZoom: 16,
           },
@@ -2434,6 +2440,10 @@ function previewAccount() {
   on('accountSettings', account)
 }
 function previewPin(p) {
+  const mobile = innerWidth <= 820
+  const sheet = $('panel')
+  if (mobile) sheet.classList.remove('expanded')
+  const bottom = innerHeight - $('nav').getBoundingClientRect().top + 12
   const x = { lat: p.lat, lon: p.lng },
     div = document.createElement('div')
   div.innerHTML =
@@ -2444,8 +2454,8 @@ function previewPin(p) {
     '</p>' +
     btn('confirmPin', 'Add details', 'primary')
   L.popup({
-    autoPanPaddingTopLeft: [innerWidth > 820 ? 420 : 15, 145],
-    autoPanPaddingBottomRight: [16, innerWidth > 820 ? 24 : innerHeight * 0.34],
+    autoPanPaddingTopLeft: [mobile || sheet.hidden ? 15 : 420, mobile ? 116 : 145],
+    autoPanPaddingBottomRight: [16, bottom + (mobile && !sheet.hidden ? innerHeight * .30 : 0)],
   })
     .setLatLng(p)
     .setContent(div)
@@ -2810,7 +2820,7 @@ if (
       if (frame) return
       frame = requestAnimationFrame(() => {
         frame = 0
-        const glass = ev.target.closest('header.glass,#mapTools,#directoryMenu,.login.glass')
+        const glass = ev.target.closest('#nav,header.glass,#mapTools,#directoryMenu,.login.glass')
         if (glass !== surface) {
           surface?.style.removeProperty('--glint')
           surface = glass
@@ -2960,7 +2970,7 @@ function renderStructures(box, d, params, view, n) {
         {
           maxZoom: 15,
           paddingTopLeft: [innerWidth > 820 ? 415 : 26, 160],
-          paddingBottomRight: [35, innerWidth > 820 ? 40 : innerHeight * 0.36],
+          paddingBottomRight: [35, innerWidth > 820 ? 100 : innerHeight * 0.31 + 100],
         },
       )
     plot()
