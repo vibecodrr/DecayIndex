@@ -18,6 +18,10 @@ const land = outline.map(([ring]) => {
     n: Math.max(...ys),
   }
 })
+// A spot may be anywhere, including islands, piers and water. Only research uses the UK outline.
+function validPoint(lat,lon) {
+  return Number.isFinite(lat) && Math.abs(lat)<=90 && Number.isFinite(lon) && Math.abs(lon)<=180
+}
 function inUK(y, x) {
   return (
     Number.isFinite(y) &&
@@ -98,11 +102,11 @@ async function remote(url, opts, time = 9500) {
 const json = async (...args) => (await remote(...args)).json()
 async function search(p) {
   if (p.action === 'place') {
-    const data = await places(str(p.query, 130))
+    const data = await places(str(p.query, 130), true)
     return data.map((x) => ({ name: x.display_name, lat: +x.lat, lon: +x.lon }))
   }
   const { lat, lon } = p
-  ok(inUK(lat, lon), 'Move the map centre onto UK land', 400)
+  ok(inUK(lat, lon), 'This research tool covers UK land. You can save map pins worldwide.', 400)
   const r =
       p.action === 'heights' && [20, 50, 100].includes(p.km)
         ? p.km / 2
@@ -1130,7 +1134,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         let added = 0
         this.ctx.storage.transactionSync(() => {
           for (const x of p.points) {
-            if (!inUK(x.lat, x.lon)) continue
+            if (!validPoint(x?.lat, x?.lon)) continue
             const title = str(x.title, 90)
             if (
               one(
@@ -1173,7 +1177,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
             return reply({})
           }
         }
-        ok(a === 'spot' && inUK(p.lat, p.lon), 'Choose a UK location', 400)
+        ok(a === 'spot' && validPoint(p.lat, p.lon), 'Check latitude (−90 to 90) and longitude (−180 to 180)', 400)
         const fields = [
           str(p.title, 90),
           str(p.note || '', 1200, 0),

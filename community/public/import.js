@@ -99,10 +99,8 @@ async function parseMarkers(file) {
       !String(lon).trim() ||
       !Number.isFinite(+lat) ||
       !Number.isFinite(+lon) ||
-      +lat < 49.8 ||
-      +lat > 61 ||
-      +lon < -8.8 ||
-      +lon > 2
+      Math.abs(+lat) > 90 ||
+      Math.abs(+lon) > 180
     ) {
       skipped++
       return
@@ -201,41 +199,15 @@ async function importMap() {
     input.disabled = true
     preview.textContent = 'Checking coordinates…'
     try {
-      const result = await parseMarkers(file)
-      const rings = await api('outline')
-      const polygons = rings.map(([ring]) => {
-        const xs = ring.map((p) => p[0]),
-          ys = ring.map((p) => p[1])
-        return {
-          ring,
-          w: Math.min(...xs),
-          e: Math.max(...xs),
-          s: Math.min(...ys),
-          n: Math.max(...ys),
-        }
-      })
-      const points = result.points.filter(({ lat: y, lon: x }) =>
-        polygons.some(({ ring, w, e, s, n }) => {
-          if (x < w || x > e || y < s || y > n) return false
-          let inside = false
-          for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-            const [a, b] = ring[i],
-              [c, d] = ring[j]
-            if (b > y !== d > y && x < ((c - a) * (y - b)) / (d - b) + a)
-              inside = !inside
-          }
-          return inside
-        }),
-      )
-      const skip = result.skipped + result.points.length - points.length
+      const {points, skipped:skip} = await parseMarkers(file)
       if (!points.length)
         throw Error(
-          'No UK points found. A Google list with place links alone needs an export containing coordinates.',
+          'No valid coordinates found. A Google list with place links alone needs an export containing coordinates.',
         )
       preview.innerHTML =
         '<b>' +
         points.length +
-        (points.length === 1 ? ' UK marker · ' : ' UK markers · ') +
+        (points.length === 1 ? ' marker · ' : ' markers · ') +
         skip +
         ' skipped</b><p>Preview only. No marker data has been uploaded.</p>' +
         points

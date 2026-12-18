@@ -514,7 +514,7 @@ function picker(
 }
 
 const sections = [
-  ['maps', 'Maps', 'Satellite, streets and 3D terrain with community pins.'],
+  ['maps', 'Maps', 'Worldwide pins on satellite, street and 3D maps.'],
   ['finder', 'Spot Finder', 'Compare local news, heritage records and photos.'],
   ['high', 'Climb', 'Browse mapped cranes, masts and towers from public viewpoints.'],
   ['forum', 'Forum', 'Post photo stories and join discussions.'],
@@ -597,6 +597,7 @@ async function start() {
     map = L.map('map', {
       zoomControl: false,
       preferCanvas: true,
+      worldCopyJump: true,
       zoomAnimation: !reduced(),
       fadeAnimation: !reduced(),
       inertia: !reduced(),
@@ -777,7 +778,7 @@ async function start() {
     }).join('')
     $('hits').scrollTop=0
     $('search').elements.q.blur()
-    if (!hits.length) notify('No UK results')
+    if (!hits.length) notify('No places found')
     hits.forEach((x, i) =>
       on('place' + i, () => {
         $('search').elements.q.value = x.name
@@ -1141,7 +1142,7 @@ async function maps(id = active, fit = true, initialHome) {
   on('import', importMap)
   on('add', () => {
     const c = reliefMap?.getCenter() || map.getCenter()
-    editSpot({ lat: c.lat, lon: c.lng })
+    editSpot({ lat: c.lat, lon: L.Util.wrapNum(c.lng, [-180,180], true) })
   })
   const pins = d.spots.map((x, i) => {
     if (x.photos?.length) {
@@ -1225,12 +1226,11 @@ function editSpot(x) {
       !m ||
       !Number.isFinite(+p.lat) ||
       !Number.isFinite(+p.lon) ||
-      +p.lat < 49 ||
-      +p.lat > 61.5 ||
-      +p.lon < -9 ||
-      +p.lon > 2
+      !p.lat.trim() || !p.lon.trim() ||
+      Math.abs(+p.lat) > 90 ||
+      Math.abs(+p.lon) > 180
     )
-      throw Error('Check the map and coordinates')
+      throw Error('Check the map, latitude (−90 to 90) and longitude (−180 to 180)')
     const editor = $('save'),
       del = $('deleteSpot')
     const review = document.createElement('section')
@@ -1262,7 +1262,7 @@ function editSpot(x) {
       '</p>' +
       (target === 'public'
         ? riskMeter({ map: target, risk: +p.risk }) +
-          '<p>All approved members will see this location, notes and photos.</p>'
+          '<p>All members will see this location, notes and photos.</p>'
         : '<p>' +
           (m.kind === 'shared'
             ? 'Visible to this map’s members.'
@@ -1354,8 +1354,8 @@ function research(high) {
       (high ? 'Climb' : 'Spot finder') +
       '</h2><p>' +
       (high
-        ? 'Explore mapped cranes, radio masts, communications towers and chimneys. Records can be outdated. Observe from public areas and never climb infrastructure.'
-        : 'Compare local headlines, map tags, photographs and heritage records. Treat results as research leads and check current use.') +
+        ? 'UK coverage · Explore mapped cranes, radio masts, communications towers and chimneys. Records can be outdated. Observe from public areas and never climb infrastructure.'
+        : 'UK coverage · Compare local headlines, map tags, photographs and heritage records. Treat results as research leads and check current use.') +
       '</p><select aria-label="Search width" id="width">' +
       (high ? [2, 5, 10, 20, 50, 100] : [2, 5, 10])
         .map(
@@ -2454,7 +2454,7 @@ function previewPin(p) {
   const sheet = $('panel')
   if (mobile) sheet.classList.remove('expanded')
   const bottom = innerHeight - $('nav').getBoundingClientRect().top + 12
-  const x = { lat: p.lat, lon: p.lng },
+  const x = { lat: p.lat, lon: L.Util.wrapNum(p.lng, [-180,180], true) },
     div = document.createElement('div')
   div.innerHTML =
     '<b>New pin</b><p>' +

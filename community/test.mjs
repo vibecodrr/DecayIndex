@@ -177,12 +177,25 @@ assert.equal((await b('placePage', pub)).spot.risk, 4)
 await b('spot', { ...pin, title: 'No' }, 403)
 assert.equal(await b.media(pin.photos[0]), 403)
 assert.equal(await a.media(pin.photos[0]), 200)
+// Brighton Palace Pier, beyond the simplified land polygon.
+const pier = {map,title:'Coast',lat:50.8152,lon:-0.1368}
+const coastal = await a('spot',pier)
+assert.equal((await a('placePage',coastal)).spot.lat,pier.lat)
+const overseas = {...pier,...coastal,lat:-33.8688,lon:151.2093}
+await a('spot',overseas)
+assert.equal((await a('placePage',coastal)).spot.lon,151.2093)
+for(const [lat,lon] of [[90.01,0],[-91,0],[0,180.01],[0,-181],[null,0],[0,'12']])
+  await a('spot',{...overseas,lat,lon},400)
 const points = [
   { lat: 53.479, lon: -2.24, title: 'Import test' },
-  { lat: 0, lon: 0, title: 'Out of bounds' },
+  { lat: 0, lon: 0, title: 'Equator' },
+  { lat: 35.68, lon: 139.69, title: 'Tokyo' },
+  { lat: -90, lon: 180, title: 'Boundary' },
+  { lat: 91, lon: 0, title: 'Invalid' },
+  { lat: 0, lon: -181, title: 'Invalid longitude' },
 ]
 await b('import', { map, points }, 403)
-assert.equal((await a('import', { map, points })).added, 1)
+assert.equal((await a('import', { map, points })).added, 4)
 assert.equal((await a('import', { map, points })).added, 0)
 const topic = (
   await b('post', { title: 'Title', body: 'Topic', photos: [photo] })

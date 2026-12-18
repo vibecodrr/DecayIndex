@@ -697,7 +697,7 @@ export async function lab(file, p) {
   return out
 }
 
-export async function places(query) {
+export async function places(query, worldwide = false) {
   const q = encodeURIComponent(
     String(query || '')
       .trim()
@@ -705,7 +705,7 @@ export async function places(query) {
   )
   if (!q) return []
   const primary =
-    'https://nominatim.openstreetmap.org/search?format=json&countrycodes=gb&limit=5&q=' +
+    'https://nominatim.openstreetmap.org/search?format=json&' + (worldwide ? '' : 'countrycodes=gb&') + 'limit=5&q=' +
     q
   if (memo.get(primary)?.until > Date.now()) return memo.get(primary).value
   if (Date.now() - last >= 1100) {
@@ -716,19 +716,19 @@ export async function places(query) {
     } catch {}
   }
   const fallback = await json(
-    'https://photon.komoot.io/api/?lang=en&limit=10&bbox=-8.7,49.8,2,61&q=' + q,
+    'https://photon.komoot.io/api/?lang=en&limit=10&' + (worldwide ? '' : 'bbox=-8.7,49.8,2,61&') + 'q=' + q,
     undefined,
     5000,
   )
   return fallback.features
-    .filter((x) => x.properties?.countrycode?.toUpperCase() === 'GB')
+    .filter((x) => worldwide || x.properties?.countrycode?.toUpperCase() === 'GB')
     .slice(0, 5)
     .map(({ geometry, properties: p }) => ({
       lat: geometry.coordinates[1],
       lon: geometry.coordinates[0],
       display_name: [
         ...new Set(
-          [p.name, p.street, p.city, p.county, p.state, p.postcode].filter(
+          [p.name, p.street, p.city, p.county, p.state, p.postcode, worldwide && p.country].filter(
             Boolean,
           ),
         ),
