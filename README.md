@@ -22,6 +22,10 @@ A boarded-up mill might have closed years ago, or it might be halfway through a 
 >
 > A building can look unused and still be occupied or maintained. Results cannot establish vacancy, ownership, structural safety or permission to enter. Always obtain permission before visiting.
 
+## Privacy and safety
+
+DecayIndex is for adults aged 18 or over. The app uses self-declaration. Read the [privacy notice](https://decayindex.co.uk/privacy), [terms and community rules](https://decayindex.co.uk/terms) and [cookie information](https://decayindex.co.uk/cookies). In **My account → Privacy, reports & account deletion** you can request erasure, report a concern or check replies. Anyone can contact [support](mailto:support@decayindex.co.uk) without signing in.
+
 ## Joining the community
 
 [![DecayIndex sign-in screen overlooking an old mill](assets/DecayIndex-v6.webp)](https://decayindex.co.uk)
@@ -41,7 +45,7 @@ Select your avatar and open **Account settings** for themes, animations, perform
 
 ## iPhone and iPad
 
-Open [DecayIndex in Safari](https://decayindex.co.uk/login) and tap **Install app** for instructions. In Safari, choose **Share → Add to Home Screen**, enable **Open as Web App** if offered, then tap **Add**. Launch the new icon and sign in. This standalone web app needs an internet connection. The service worker does not cache private information.
+Open [DecayIndex in Safari](https://decayindex.co.uk/login) and tap **iOS** for instructions. In Safari, choose **Share → Add to Home Screen**, enable **Open as Web App** if offered, then tap **Add**. Launch the new icon and sign in. This standalone web app needs an internet connection. The service worker does not cache private information.
 
 ## Messages
 
@@ -98,7 +102,7 @@ Only the owner can issue a reset link for another account. Under **Admin → Mem
 
 Basic maps and discovery work without a personal API key. Under **Finder → Research tools → API keys**, optional services include [Serper](https://serper.dev/) for Google results, [Tavily](https://tavily.com/) for web research, [Mapillary](https://www.mapillary.com/) for street photos, [Gemini](https://aistudio.google.com/) for visual evidence and Google Maps Embed for manual Street View review. Google Street View imagery is excluded from Gemini analysis.
 
-Personal provider keys are saved for the browser tab session and sent over HTTPS to the hosted research service. Enabled providers can receive searches, coordinates, building information and selected photos. Check their terms and quotas first. Scan progress can remain in local browser storage. Avoid shared devices.
+Personal provider keys are saved for the browser tab session and sent over HTTPS to the hosted research service. Enabled providers can receive searches, coordinates, building information and selected photos. Check their terms and quotas first. Deep scan progress is stored locally only when enabled. Avoid shared devices.
 
 The Cloudflare service stores profiles, optional recovery addresses, spot ratings, password verifiers, sessions, referral and coin records, purchases, giveaway entries, historic invitations and requests, permissions, coordinates, photos and community activity. Private maps use server-side access controls and have no end-to-end encryption. Map and search providers receive location queries. Email [support@decayindex.co.uk](mailto:support@decayindex.co.uk) or contact the owner on [Discord](https://dcd.gg/decayindex) for account help or data removal.
 

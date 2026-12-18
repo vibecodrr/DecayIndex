@@ -217,6 +217,12 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
     this.q(`CREATE TABLE IF NOT EXISTS media_requests(
       who TEXT PRIMARY KEY, platform TEXT, username TEXT, created INTEGER, state TEXT);
       CREATE INDEX IF NOT EXISTS bytopic_author ON posts(parent,author);`)
+    this.q(`CREATE TABLE IF NOT EXISTS requests(
+      id INTEGER PRIMARY KEY,who TEXT NOT NULL,category TEXT NOT NULL,details TEXT NOT NULL,
+      created INTEGER NOT NULL,resolved INTEGER,answer TEXT);
+      CREATE INDEX IF NOT EXISTS by_requester ON requests(who,id);
+      CREATE INDEX IF NOT EXISTS open_requests ON requests(resolved,id);
+      CREATE TABLE IF NOT EXISTS agreements(who TEXT PRIMARY KEY,version TEXT,accepted INTEGER)`)
     setupMessages(this.q)
     initialiseCoins(this.q)
     migrate(ctx,this.q,this.one)
@@ -368,6 +374,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           ok(result?.success === true && ((local && result.metadata?.result_with_testing_key) ||
             (result.hostname === host && result.action === 'signup')), 'Security check failed. Please try again.')
         }
+        if(a==='join')ok(p.adult===true && p.terms==='uk1','Read and accept the current terms to join.',400)
         this.rate('signin' + ip, 25, 60000)
         const name = handle(p.name)
         const verified = await password(name, p.proof)
@@ -404,6 +411,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               this.rate('affiliate:'+ip+':'+code, 1,day)
               change(q,one,ok,code,10,'Referral',name,'ref:'+name)
             }
+            q('INSERT INTO agreements VALUES(?,?,?)',name,p.terms,now)
             q('DELETE FROM applications WHERE id=?', name)
           }
           const others = saved().filter((x) => x.id !== name)
@@ -451,6 +459,30 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       const admin = can('members')
       if (p.acting)
         ok(p.acting === who, 'Account switched. Reload the page.', 401)
+      if(a==='acceptTerms'){
+        ok(p.adult===true && p.terms==='uk1','Confirm your age and read the terms',400)
+        q('INSERT OR IGNORE INTO agreements VALUES(?,?,?)',who,p.terms,now)
+        return reply({})
+      }
+      if(a==='myRequests') return reply({items:q('SELECT * FROM requests WHERE who=? ORDER BY id DESC LIMIT 50',who)})
+      if(a==='supportRequest'){
+        this.rate('support:'+who,10,3600000)
+        ok(['Erasure','Access','Correction','Objection','Safety','Copyright','Appeal','Privacy complaint'].includes(p.category),'Choose a request type',400)
+        const details=str(p.details||'',1400,p.category==='Erasure'?0:1)
+        if(p.category==='Erasure')ok(p.confirm===who,'Type your username to confirm',400)
+        const item=one('INSERT INTO requests(who,category,details,created) VALUES(?,?,?,?) RETURNING id',who,p.category,details,now)
+        return reply(item)
+      }
+      if(a==='requestQueue'){
+        ok(owner)
+        return reply({items:q('SELECT * FROM requests WHERE resolved IS NULL ORDER BY CASE WHEN category=\'Safety\' THEN 0 ELSE 1 END,id LIMIT 100')})
+      }
+      if(a==='respondRequest'){
+        ok(owner)
+        ok(Number.isSafeInteger(p.id),'Invalid request',400)
+        ok(one('UPDATE requests SET resolved=?,answer=? WHERE id=? AND resolved IS NULL RETURNING id',now,str(p.answer,1400),p.id),'Already closed',409)
+        return reply({})
+      }
       if(a.startsWith('dm'))return reply(direct({q,one,p,who,ok,str,handle,tx,now,rate:this.rate.bind(this)}))
       if (['email','resetLink','backupKey','revokeOthers'].includes(a)) {
         this.rate('email' + who, 6, 60000)
@@ -861,6 +893,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           who,
           admin,
           permissions,
+          needsAgreement:!one("SELECT who FROM agreements WHERE who=? AND version='uk1'",who),
           welcome: !user.introduced,
           mediaState: mediaState(),
           owner,
@@ -895,6 +928,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         const m = map(x.map)
         if (a === 'rateSpot') {
           ok(m.kind === 'public')
+          ok(x.author!==who,'You cannot rate your own spot.')
           this.rate('rating' + who, 40, 60000)
           ok(
             Number.isInteger(p.stars) && p.stars >= 0 && p.stars <= 5,
@@ -920,9 +954,9 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           return reply({
             spot: gallery(x),
             rating: one(
-              'SELECT round(avg(stars),1) average,count(*) votes,max(case when member=? then stars else 0 end) mine FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=? AND blocked=0',
+              'SELECT round(avg(stars),1) average,count(*) votes,max(case when member=? then stars else 0 end) mine FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=? AND member<>? AND blocked=0',
               who,
-              x.id,
+              x.id,x.author,
             ),
             comments: q(
               'SELECT * FROM comments WHERE spot=? ORDER BY created DESC',
@@ -965,7 +999,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         const m = map(p.map)
         return reply({
           spots: q(
-            `SELECT s.*, (SELECT round(avg(stars),1) FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=s.id AND blocked=0) average, (SELECT json_group_array(id) FROM images WHERE parent=s.id) photos FROM spots s WHERE map=? ORDER BY updated DESC`,
+            `SELECT s.*, (SELECT round(avg(stars),1) FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=s.id AND member<>s.author AND blocked=0) average, (SELECT json_group_array(id) FROM images WHERE parent=s.id) photos FROM spots s WHERE map=? ORDER BY updated DESC`,
             m.id,
           ).map((x) => ({ ...x, photos: JSON.parse(x.photos) })),
           manage: manages(m),
@@ -1218,6 +1252,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       ok(admin)
       if (a === 'admin')
         return reply({
+          pendingRequests:owner?one('SELECT count(*) n FROM requests WHERE resolved IS NULL').n:undefined,
           mediaRequests: owner ? q("SELECT who,platform,username,media_requests.created FROM media_requests JOIN accounts ON accounts.id=who WHERE state='pending' AND blocked=0 ORDER BY media_requests.created") : [],
           users: !can('members') ? [] : q(
             (owner ? 'SELECT u.recovery,' : 'SELECT ') +

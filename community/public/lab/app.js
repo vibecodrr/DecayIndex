@@ -76,7 +76,7 @@ const sources = [
   [
     'google',
     'Google Maps Embed',
-    'Automatic Street View display',
+    'Optional Street View display',
     'https://developers.google.com/maps/documentation/embed/get-api-key',
   ],
   [
@@ -182,6 +182,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('settings').open) closePano()
 })
 async function panorama(x) {
+  if(!confirm('Load Google Street View? Google will receive the location, your IP address and browser details and may use cookies. Cancel to keep using the map without Google. Close the view to stop loading it.'))return
   const seq = ++panoSeq
   try {
     const response = await api('panorama', { lat: x.lat, lon: x.lon })
@@ -1281,7 +1282,7 @@ function detail(x, book, auto = true) {
   )
   if ($('showPano')) {
     $('showPano').onclick = () => panorama(x)
-    if (auto) panorama(x)
+
   }
   $('back').onclick = () => (!book && x.deepLabel ? deepView() : list(book))
   if (pending.has(x.id)) {
@@ -1395,8 +1396,27 @@ if (
 }
 
 // Save the inventory once and checkpoint only the completed query after each call.
+const scanOpt='save-scan-'+memberId
+$('keepScan').checked=sessionStorage.getItem(scanOpt)==='yes'
+$('keepScan').onchange=async()=>{
+  if($('keepScan').checked){
+    sessionStorage.setItem(scanOpt,'yes')
+    if(!deepJob)await restoreDeep()
+    else await checkpoint('reset','plan',deepJob)
+  }else{
+    sessionStorage.removeItem(scanOpt)
+    await checkpoint('reset')
+  }
+}
+$('forgetScan').onclick=async()=>{
+  $('keepScan').checked=false
+  sessionStorage.removeItem(scanOpt)
+  await checkpoint('reset')
+  toast('Saved progress cleared')
+}
 let deepDB
 async function checkpoint(action, key, value) {
+  if(!$('keepScan').checked && !(action==='reset' && key==null))return new Map()
   if (!deepDB)
     deepDB = await new Promise((resolve, reject) => {
       const req = indexedDB.open('DecayIndexResearch-' + memberId, 1)

@@ -2616,3 +2616,16 @@ a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;borde
 #search #hits button.placeHit{font-size:13px;color:inherit}
 #app:not(.full) #panel.peek:not(.dragging) .content{display:none}
 @media(min-width:821px){#app:not(.full) #panel.peek:not(.dragging) .content{display:block}}
+
+#gate .policyLinks,.policyLinks{display:flex;flex-wrap:wrap;gap:5px 18px;justify-content:center;margin:10px 0;position:relative;font-size:13px}
+.policyLinks a,.termsCheck a,.notice a{color:#e5fac7;text-decoration:underline;text-underline-offset:3px}
+.policyLinks a{padding:6px 0}
+#auth .termsCheck{display:block;color:#eef6ef;font-size:14px;letter-spacing:0;text-transform:none;margin:10px 0}
+#auth .termsCheck input{width:19px;height:19px;accent-color:var(--lime);vertical-align:middle;margin:0 6px 0 0}
+#auth .notice{color:#d3dcd6;font-size:13px;margin:10px 0}
+.caseCard{padding:16px;border:1px solid #ffffff40;border-radius:16px;margin:12px 0;overflow-wrap:anywhere}
+.jump{position:fixed;top:-120px;left:12px;z-index:1000;padding:12px;color:#151911;background:#cff788}
+.jump:focus{top:12px}
+:where(a,button,input,textarea,select,summary,[tabindex]):focus-visible{outline:3px solid #e6ff96!important;outline-offset:3px;box-shadow:0 0 0 4px #0a110c!important}
+#gate footer a,input::placeholder,textarea::placeholder{color:#c9d4cd;opacity:1}
+#gate .login:has(.termsCheck){max-height:none;overflow:visible}

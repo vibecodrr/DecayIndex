@@ -35,17 +35,22 @@ await owner('login', {
   name: 'yuyh',
   proof: proof('vibecodrr', 'local-test-owner-only'),
 })
-const aa = { name, proof: proof(name) }
+const aa = { name, proof: proof(name),adult:true,terms:'uk1' }
 const challenge='XXXX.DUMMY.TOKEN.XXXX'
 await a('apply',aa,403)
 await a('join',aa,403)
+await a('join',{...aa,challenge,adult:false},400)
+await a('join',{...aa,challenge,terms:''},400)
 await a('join',{...aa,challenge})
-const bb={name:second,proof:proof(second),challenge,affiliate:name}
+assert.equal((await a('home')).needsAgreement,false)
+await owner('acceptTerms',{adult:true,terms:'uk1'})
+assert.equal((await owner('home')).needsAgreement,false)
+const bb={adult:true,terms:'uk1',name:second,proof:proof(second),challenge,affiliate:name}
 await b('join',bb)
 await b('join',bb,409)
 await a('invite',{},403)
 await a('admin',{},403)
-assert.equal((await a('wallet')).coins,10)
+assert.equal((await a('wallet')).coins,12)
 for (const action of ['buy','equip','adjustCoins','donate','startDraw','enterDraw','endDraw'])
   await owner(action,{},403)
 assert.equal((await a('home')).coins,12)
@@ -107,7 +112,7 @@ await a('follow', { name: second, on: false })
 assert.equal((await a('profile', { name: second })).followers, 0)
 await owner('issue',{},403)
 const extra=client()
-await extra('join',{name:'c'+name,proof:proof('c'+name),challenge,affiliate:'yuyh'})
+await extra('join',{adult:true,terms:'uk1',name:'c'+name,proof:proof('c'+name),challenge,affiliate:'yuyh'})
 assert.equal((await owner('wallet')).referrals,1)
 await owner('staff', { name, enabled: true })
 await a('admin')
@@ -208,8 +213,8 @@ await owner('removeRank', { id: mod.id })
 await b('deleteSpot', { ...pub, map:'public' }, 403)
 assert.equal(await a.media(messages[1].photos[0]), 404)
 
-await a('rateSpot', { ...pub, stars: 1 })
-await a('rateSpot', { ...pub, stars: 4 })
+await a('rateSpot', { ...pub, stars: 1 },403)
+await a('rateSpot', { ...pub, stars: 4 },403)
 const balance=(await a('wallet')).coins
 assert.equal(balance,15)
 await b('rateSpot', { ...pub, stars: 5 })
@@ -219,14 +224,14 @@ await owner('rateSpot',{...pub,stars:5})
 assert.equal((await a('wallet')).coins,balance+5)
 await owner('rateSpot',{...pub,stars:0})
 assert.deepEqual((await a('placePage', pub)).rating, {
-  mine: 4,
-  average: 4.5,
-  votes: 2,
+  mine: 0,
+  average: 5,
+  votes: 1,
 })
 await b('rateSpot', { ...pub, stars: 0 })
-assert.equal((await a('placePage', pub)).rating.votes, 1)
+assert.equal((await a('placePage', pub)).rating.votes, 0)
 await a('rateSpot', { id: pin.id, stars: 5 }, 403)
-await a('rateSpot', { ...pub, stars: 6 }, 400)
+await b('rateSpot', { ...pub, stars: 6 }, 400)
 const device = client()
 for (const credentials of [
   aa,
@@ -272,6 +277,14 @@ await b('recover',reset,403)
 await a('home',{},401)
 await a('login',aa)
 assert.equal((await a('security')).hasKey,false)
+await a('supportRequest',{category:'Erasure',confirm:second},400)
+const ticket=await a('supportRequest',{category:'Erasure',confirm:name})
+await b('requestQueue',{},403)
+assert.equal((await b('myRequests')).items.length,0)
+assert.ok((await owner('requestQueue')).items.some(row=>row.id===ticket.id))
+await b('respondRequest',{id:ticket.id,answer:'test'},403)
+await owner('respondRequest',{id:ticket.id,answer:'response'})
+assert.equal((await a('myRequests')).items[0].answer,'response')
 const dm={name:second,body:'<b>private</b>',nonce:randomUUID()}
 await a('dmSend',dm)
 await a('dmSend',dm)

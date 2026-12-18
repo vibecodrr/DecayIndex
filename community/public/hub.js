@@ -322,9 +322,10 @@ async function proof(name, password) {
     .join('')
 }
 let incoming = new URLSearchParams(location.search).get('ref') || ''
-function auth(tab = incoming ? 'join' : 'login', message = '') {
+function auth(tab = incoming ? 'join' : 'login', message = '', adult=false) {
   const login = tab === 'login'
   removeChallenge()
+  if(!login && !adult)return ageQuestion(false)
   $('auth').innerHTML =
     '<small class="eyebrow">' +
     icon('user') +
@@ -335,7 +336,7 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
     '</h2><p>' +
     (message ||
       (login
-        ? 'Sign in to your exploration community.'
+        ? 'Sign in to your 18+ exploration community.'
         : 'Choose a username and a password with at least 12 characters.')) +
     '</p>' +
     form(
@@ -346,6 +347,7 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
         (login ? 'Your password' : 'At least 12 characters') +
         '"><button type="button" class="plain" id="show">Show</button></div>' +
         (login ? '' : field('affiliate','Affiliate code · optional',24,incoming,'text',false) +
+          '<label class="termsCheck"><input type="checkbox" required name="terms" value="uk1"> I agree to the <a href="/terms" target="_blank" rel="noopener">Terms & safety rules</a>.</label><p class="notice">Your username and public contributions are visible to members. Read our <a href="/privacy" target="_blank" rel="noopener">privacy notice</a>. Cloudflare checks signups for abuse.</p>'+
           '<div id="challenge" aria-live="polite">Loading security check…</div>') +
         '<p role="alert" id="error" hidden></p>',
       login ? 'Sign in   →' : 'Create account   →',
@@ -370,6 +372,7 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
         name: p.name,
         proof: await proof(p.name, p.password),
         affiliate: p.affiliate?.trim(),
+        adult:!login, terms:p.terms,
         challenge: p['cf-turnstile-response'],
       })
       removeChallenge()
@@ -382,17 +385,17 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
     }
   })
 }
-function photoGrid(ids = []) {
+function photoGrid(ids = [],subject='Member photograph') {
   return ids.length
     ? '<div class="gallery g' +
         ids.length +
         '">' +
         ids
           .map(
-            (id) =>
+            (id,i) =>
               '<button type="button" class="zoom" data-img="' +
               id +
-              '"><img loading="lazy" alt="Member photograph" src="' + mediaBase +
+              '"><img loading="lazy" alt="'+esc(subject)+' · photo '+(i+1)+' of '+ids.length+'" src="' + mediaBase +
               id +
               '"></button>',
           )
@@ -405,10 +408,10 @@ document.addEventListener('click', (e) => {
   if (image) {
     const viewer = $('viewer')
     viewer.innerHTML =
-      '<img alt="Full photograph" src="' + mediaBase +
+      '<img alt="'+esc(image.querySelector('img')?.alt||'Member photograph')+'" src="' + mediaBase +
       image.dataset.img +
       '">' +
-      btn('dismiss', '×', 'plain')
+      btn('dismiss', 'Close', 'plain')
     viewer.showModal()
     viewer.onclick = () => viewer.close()
   }
@@ -581,6 +584,7 @@ async function start() {
     return location.replace('https://app.decayindex.co.uk'+(/^\/[a-z-]+(\/[-\w]+)?\/?$/.test(next||'') && next!='/login'?next:'/'))
   }
   user = await api('home')
+  if(user.needsAgreement)return ageQuestion(true)
   $('gate').hidden = true
   $('learn').hidden = true
   $('toTop').hidden = true
@@ -868,6 +872,8 @@ function popup(title, body) {
     btn('close', '×', 'plain') +
     '</div>' +
     body
+  m.setAttribute('aria-label',title)
+  $('close').setAttribute('aria-label','Close dialog')
   if (!m.open) m.showModal()
   else if (!reduced()) m.animate(
     [{ opacity: .55, transform: 'translateY(12px) scale(.98)' }, { opacity: 1, transform: 'none' }],
@@ -1246,7 +1252,7 @@ function editSpot(x) {
       images
         .map(
           (v) =>
-            '<img alt="Pin photo" src="' +
+            '<img alt="Photograph attached to this pin" src="' +
             (v.length === 48 ? mediaBase + v : 'data:image/jpeg;base64,' + v) +
             '">',
         )
@@ -1559,7 +1565,7 @@ async function profile(id = user.who) {
         ? '<p class="tagline">' + esc(style.tagline) + '</p>'
         : '') +
       badges(u) +
-      (!own ? btn('sendDM','Message','primary fit') : '') +
+      (!own ? btn('sendDM','Message','primary fit')+btn('reportProfile','Report','plain') : '') +
       (own ? btn('guide','View all badges','plain') + mediaButton('applyMedia') : '') +
       socials(u) +
       '<div class="interests">' +
@@ -1626,6 +1632,7 @@ async function profile(id = user.who) {
   on('guide',badgeGuide)
   on('applyMedia', () => mediaForm(true))
   on('settings', account)
+  on('reportProfile',()=>supportForm())
   on('sendDM',()=>messages(u.id))
   on('follow', async (e) => {
     e.currentTarget.disabled = true
@@ -1651,6 +1658,7 @@ function account() {
         user.recovery ? 'Manage recovery email' : 'Link recovery email',
       ) +
       btn('change', 'Change password') +
+      btn('rights','Privacy, reports & account deletion') +
       btn('logout', 'Sign out', 'wide danger') +
       '<footer><a href="mailto:support@decayindex.co.uk">support@decayindex.co.uk</a>' +
       ext('https://dcd.gg/decayindex', 'Discord') +
@@ -1662,6 +1670,7 @@ function account() {
   bindPreferences()
   on('tourAgain', () => tour(false))
   on('security',securitySettings)
+  on('rights',supportCentre)
   on('devices', () => location.assign(loginBase+'/login'))
   on('recoveryEmail', editEmail)
   on('openShop', () => openWallet())
@@ -1909,7 +1918,7 @@ async function forum() {
               '</h3><p>' +
               esc(x.body.slice(0, 340)) +
               '</p>' +
-              photoGrid(x.photos) +
+              photoGrid(x.photos,x.title||"Member contribution") +
               likeButton(x) +
               btn(
                 'post' + i,
@@ -1940,7 +1949,7 @@ async function thread(id) {
   panel(
     'forum',
     '<div class="row">' +
-      btn('topics', '← Forum', 'plain') +
+      btn('topics', '← Forum', 'plain') + btn('reportTopic','Report','plain') +
       btn('reply', 'Reply', 'primary fit') +
       '</div><h2>' +
       esc(rows[0].title) +
@@ -1955,7 +1964,7 @@ async function thread(id) {
             '</small><p>' +
             esc(x.body) +
             '</p>' +
-            photoGrid(x.photos) +
+            photoGrid(x.photos,x.title||"Member contribution") +
             likeButton(x) +
             (x.author === user.who || allowed('forum')
               ? btn('del' + i, 'Delete', 'danger plain')
@@ -1969,6 +1978,7 @@ async function thread(id) {
   )
   on('reply', () => compose(id))
   on('answer', () => compose(id))
+  on('reportTopic',()=>supportForm())
   on('topics', forum)
   rows.forEach((x, i) =>
     on('del' + i, async () => {
@@ -2004,6 +2014,7 @@ async function admin(section = 'members') {
           ? [
               ['media', 'Media' + (d.mediaRequests?.length ? ' · ' + d.mediaRequests.length : '')],
               ['ranks', 'Roles'],
+              ['requests','Requests · '+d.pendingRequests],
 
             ]
           : []),
@@ -2016,7 +2027,7 @@ async function admin(section = 'members') {
   )
   on('example', openExample)
   on('refresh', () => admin(section))
-  for (const id of ['members', 'media', 'ranks'])
+  for (const id of ['members', 'media', 'ranks','requests'])
     on(id, () => admin(id))
   const run = async (action, p) => {
     await api(action, p)
@@ -2025,6 +2036,7 @@ async function admin(section = 'members') {
     notify('Changes saved')
   }
   const box = $('adminBody')
+  if(section==='requests')return requestQueue(box)
   if (section === 'media') {
     mediaQueue(box, d, run)
   } else if (section === 'members') {
@@ -2316,7 +2328,7 @@ async function route(initialHome) {
   if (k === 'members') return people()
   if (k === 'admin' && user.admin)
     return admin(
-      (user.owner ? ['members', 'media', 'ranks'] : ['members']).includes(id)
+      (user.owner ? ['members', 'media', 'ranks','requests'] : ['members']).includes(id)
         ? id
         : 'members',
     )
@@ -2497,7 +2509,7 @@ async function placePage(id) {
     'places',
     '<div class="row">' +
       btn('backMap', '← Show on map', 'plain') +
-      btn('copySpot', 'Copy pin', 'plain') +
+      btn('reportSpot','Report','plain')+btn('copySpot', 'Copy pin', 'plain') +
       '</div><h2>' +
       esc(x.title) +
       '</h2><button data-profile="' +
@@ -2511,12 +2523,12 @@ async function placePage(id) {
       ', ' +
       x.lon.toFixed(5) +
       '</p>' +
-      photoGrid(x.photos) +
+      photoGrid(x.photos,x.title||"Member contribution") +
       '<p>' +
       esc(x.note) +
       '</p>' +
       risk +
-      (x.map === 'public' ? ratingWidget(d.rating) : '') +
+      (x.map === 'public' ? ratingWidget(d.rating,x.author===user.who) : '') +
       (x.map !== 'public' || x.author === user.who || allowed('spots')
         ? btn('edit', 'Edit spot')
         : '') +
@@ -2552,6 +2564,7 @@ async function placePage(id) {
     '/places/' + x.id,
   )
   bindRating(id)
+  on('reportSpot',()=>supportForm())
   const photos = picker('commentPhotos')
   submit('comment', async (p) => {
     await api('comment', { ...p, id, photos: photos() })
@@ -2643,7 +2656,8 @@ function styleFields(u) {
     '</details>'
   )
 }
-function ratingWidget(r) {
+function ratingWidget(r,own=false) {
+  if(own)return '<section class="card">'+(r.votes?'★ '+r.average+' / 5 · '+r.votes+' ratings':'No ratings yet')+' · You cannot rate your own spot.</section>'
   return (
     '<section id="rating" class="card"><strong>' +
     (r.votes
@@ -2654,7 +2668,7 @@ function ratingWidget(r) {
         ' rating' +
         (r.votes === 1 ? '' : 's')
       : 'Be the first to rate this spot') +
-    '</strong><p>Rate the spot, separately from its risk.</p><div>' +
+    '</strong><p>Rate honestly from first-hand knowledge. Ratings do not establish safety or permission.</p><div>' +
     [1, 2, 3, 4, 5]
       .map(
         (i) =>

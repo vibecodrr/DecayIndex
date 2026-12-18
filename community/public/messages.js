@@ -14,7 +14,7 @@ async function messages(peer){
     btn('allChats','← Inbox','plain')+btn('dmProfile','@'+peer,'plain')+btn('muteChat',data.blocked?'Unblock':'Block','plain'):
     '<h2>Messages</h2>'+btn('newChat','New message','primary fit')
   panel('messages','<section class="mail"><div class="row mailHeader">'+header+'</div>'+
-    (peer?'<div id="conversation" aria-label="Messages"></div>'+
+    (peer?btn('reportChat','Report conversation','plain')+'<div id="conversation" aria-label="Messages"></div>'+
       (data.disabled?'<p>Messaging is turned off for this conversation.</p>':
       '<form id="compose"><textarea aria-label="Message" placeholder="Write a message…" name="body" rows="2" maxlength="1500" required></textarea><button class="primary fit">Send</button></form>'):
       '<p>Only participants can open a chat in the app. Messages are stored on the server without end-to-end encryption.</p>'+
@@ -66,6 +66,7 @@ async function messages(peer){
     },15000)
     return
   }
+  on('reportChat',()=>supportForm())
   on('dmProfile',()=>profile(peer))
   on('allChats',()=>messages())
   on('muteChat',async()=>{
