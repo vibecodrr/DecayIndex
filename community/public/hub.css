@@ -2529,3 +2529,23 @@ dialog[open]::backdrop { animation: veil .28s ease-out; }
 .medal.unlocked small{color:var(--accent,#c7fc77)}
 .medal:not(.unlocked) .badge{filter:saturate(.45);opacity:.8}
 @media(max-width:500px){.medal{gap:6px 12px;grid-template-columns:44px 1fr}.medal small{grid-column:2}.medal .badge{align-self:start}}
+
+a.androidDownload {
+  display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;
+  min-height:44px;padding:0 16px;background:linear-gradient(125deg,#254936dc,#14251fe8);
+  color:#f1fff6;border:1px solid #71e59b66;box-shadow:inset 0 1px #ffffff12,0 4px 15px #0002;
+  font-size:13px;gap:0;text-decoration:none;
+}
+.androidDownload::before{content:"";width:23px;height:18px;margin-right:9px;background:url(/android.svg) center/contain no-repeat}
+.androidDownload span{margin-right:.28em}
+.androidDownload svg{width:16px;height:16px;margin-left:10px;color:#97f3b9}
+a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;border-color:#88ecad}
+.robotCredit{margin:28px auto 0;max-width:440px;color:#a0ada5;font-size:11px;text-align:center}
+.robotCredit summary{cursor:pointer}
+@media(max-width:530px){
+  a.androidDownload{padding:0 12px;font-size:12px}
+  .androidDownload span{display:none}
+  .androidDownload::before{width:20px;margin-right:6px}
+  .androidDownload svg{margin-left:6px}
+}
+@media(max-width:360px){#gate .mast .wordmark{font-size:20px}#gate .mast .wordmark img{width:29px;height:29px}}

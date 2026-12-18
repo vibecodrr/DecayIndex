@@ -1640,7 +1640,7 @@ function account() {
       '<footer><a href="mailto:support@decayindex.co.uk">support@decayindex.co.uk</a>' +
       ext('https://dcd.gg/decayindex', 'Discord') +
       ext('https://github.com/vibecodrr/DecayIndex', 'GitHub') +
-      '<a href="/android.apk">Android ↓</a></footer>',
+      '<a class="download androidDownload" href="/android.apk" download="DecayIndex-Android.apk" aria-label="Download for Android (APK)"><span>Download for </span>Android<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v10m-4-4 4 4 4-4M3 13v3h14v-3"/></svg></a></footer>',
   )
   on('accountMedia', () => mediaForm(false))
   bindPreferences()
