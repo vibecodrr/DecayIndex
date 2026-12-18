@@ -11,13 +11,13 @@
     <link rel="icon" href="/mark.svg" />
     <link rel="preload" as="image" href="/mill.webp" />
     <link rel="stylesheet" href="/leaflet.css" />
-    <link rel="stylesheet" href="/hub.css" />
+    <link rel="stylesheet" href="/hub.css?v=glass1" />
     <!-- Remove this script to restore standard login and Maps immediately. -->
     <script defer src="/christmas.js"></script>
     <script defer src="/leaflet.js"></script>
     <script defer src="/import.js"></script>
 
-    <script defer src="/hub.js"></script>
+    <script defer src="/hub.js?v=glass1"></script>
   </head>
   <body>
     <main id="gate">
@@ -34,10 +34,9 @@
             ><i class="pulse"></i> United Kingdom &nbsp; / &nbsp; Urban
             exploration</small
           >
-          <h1>Map the places<br />time <em>left behind.</em></h1>
+          <h1>Your maps.<br />Your <em>crew.</em></h1>
           <p>
-            Discover forgotten buildings, share your photography and chart your
-            next trip with people you trust.
+            Keep your maps, field notes and photos together. Choose what to share and who can edit.
           </p>
         </section>
         <section class="glass login">
@@ -45,7 +44,7 @@
         </section>
       </div>
       <button class="exploreBelow plain" id="exploreBelow">
-        How it works <span>↓</span>
+        Explore features <span>↓</span>
       </button>
       <footer>
         <a href="mailto:support@decayindex.co.uk">support@decayindex.co.uk</a
@@ -60,116 +59,11 @@
       </footer>
     </main>
     <section id="learn" aria-label="Inside DecayIndex">
-      <div class="chapter reveal">
-        <div>
-          <small class="eyebrow">01 &nbsp; / &nbsp; Research</small>
-          <h2>What happened<br />to that <em>mill?</em></h2>
-          <p>
-            Start with a postcode or draw an area on the map. Finder brings
-            local headlines, planning history and public photographs together so
-            you can trace a building’s past and look for signs of reuse.
-          </p>
-          <p>
-            Research leads can be incomplete. Check the dates and get permission
-            before visiting.
-          </p>
-        </div>
-        <div class="tilt sample">
-          <div class="frost">
-            <small>EXAMPLE &nbsp; / &nbsp; PRIVATE MAP</small>
-            <h3>Riverside Works</h3>
-            <p>Red brick spinning mill · North West</p>
-            <span>Compare archive photographs</span>
-          </div>
-        </div>
+      <div class="featureIntro reveal">
+        <small class="eyebrow">Inside DecayIndex</small>
+        <h2>Your exploration <em>toolkit.</em></h2>
       </div>
-      <div class="chapter reveal reverse">
-        <div>
-          <small class="eyebrow">02 &nbsp; / &nbsp; Your atlas</small>
-          <h2>Choose who sees<br />each <em>pin.</em></h2>
-          <p>
-            Bring your own markers from Google Earth or My Maps. Keep a map
-            private, invite a few editors, or publish a place for the whole
-            community. You’ll see a preview before it goes live.
-          </p>
-        </div>
-        <div class="tilt atlas">
-          <svg viewBox="0 0 480 340" aria-hidden="true">
-            <g fill="none" stroke="#67796a" stroke-width="2">
-              <path
-                d="M-40 67L226 145 355 121 500 160M-20 226L152 217 225 144 253 -10M5 345L78 179 27 160 100 -10M267 360L234 242 339 109 390 -10M436 357L405 222 509 173M195 360L162 252 90 270 10 240M0 124L134 173 157 127M304 0L284 92 480 29"
-              />
-              <path
-                stroke="#39564c"
-                stroke-width="18"
-                d="M-15 316Q130 250 179 302T360 232T510 215"
-              />
-              <path
-                stroke="#d3fd88"
-                stroke-width="3"
-                stroke-dasharray="4 8"
-                d="M88 159L152 217 225 144 355 121 378 59"
-              />
-            </g>
-            <g fill="#ceff82" stroke="#223126" stroke-width="6">
-              <circle cx="88" cy="159" r="10" />
-              <circle cx="225" cy="144" r="10" />
-              <circle cx="378" cy="59" r="10" />
-            </g>
-          </svg>
-          <div class="frost">
-            <small>SHARED MAP</small>
-            <h3>Along the canal</h3>
-            <span>3 pins · Invited editors only</span>
-          </div>
-        </div>
-      </div>
-      <div class="chapter reveal">
-        <div>
-          <small class="eyebrow">03 &nbsp; / &nbsp; Community</small>
-          <h2>Share the <em>story.</em></h2>
-          <p>
-            Build a photo gallery, discuss a site’s history and rate community
-            spots. Ratings reflect members’ opinions. Risk reports are separate
-            and never guarantee safe access.
-          </p>
-        </div>
-        <div class="frost questions">
-          <h3>Before you join</h3>
-          <details open>
-            <summary>Do I need an invite?</summary>
-            <p>
-              You can request access on the sign-in screen. A note is optional.
-              If you already have a member link or an owner code, use it to join
-              directly.
-            </p>
-          </details>
-          <details>
-            <summary>Where does it work?</summary>
-            <p>
-              Maps cover England, Scotland, Wales and Northern Ireland. Sign in
-              from a browser or install the Android app.
-            </p>
-          </details>
-          <details>
-            <summary>Do I need API keys?</summary>
-            <p>
-              Maps, profiles and basic searches work without keys. Optional web
-              and visual research services use your own keys and quotas.
-            </p>
-          </details>
-          <details>
-            <summary>How do I recover my account?</summary>
-            <p>
-              Link an email in Account settings. Contact
-              <a href="mailto:support@decayindex.co.uk"
-                >support@decayindex.co.uk</a
-              >
-              from that address for manual verification.
-            </p>
-          </details>
-        </div>
-      </div>
+      <div id="features"></div>
       <button id="returnLogin" class="primary">Return to sign in ↑</button>
     </section>
     <button id="toTop" class="glass" hidden aria-label="Back to top">↑</button>
@@ -179,7 +73,7 @@
         <button id="brand" aria-label="Home" class="wordmark">
           <img src="/mark.svg" alt="" />Decay<span>Index</span>
         </button>
-        <nav id="nav"></nav>
+        <nav id="nav" aria-label="Features"></nav>
         <div class="actions">
           <button id="invites" aria-label="Invites"></button
           ><button id="profile"></button>
@@ -197,13 +91,18 @@
       </form>
       <div id="mapTools" class="glass">
         <button id="locate" aria-label="My location" title="My location">
-          ◎</button
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M21.5 2.5 14 22l-3.1-8.9L2 10z" stroke="currentColor" stroke-linejoin="round" /></svg>
+          <span>My location</span></button
         ><button id="basemap">Streets</button>
       </div>
       <aside id="panel" class="glass"></aside>
       <button id="collapse" class="glass">Full map</button>
       <div id="cross" hidden>＋</div>
     </div>
+    <dialog id="directoryMenu" class="glass" aria-labelledby="menuHeading">
+      <div class="row"><h2 id="menuHeading">Features</h2><button id="dismissMenu" aria-label="Close menu">×</button></div>
+      <div id="destinations"></div>
+    </dialog>
     <dialog id="modal" class="glass"></dialog>
     <dialog id="viewer"></dialog>
     <div id="toast" role="status" hidden></div>

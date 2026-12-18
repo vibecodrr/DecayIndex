@@ -1,3 +1,11 @@
+// A cached page can briefly outlive its matching assets during a rollout.
+if (!document.getElementById('features')) {
+  const fresh = new URL(location.href)
+  if (!fresh.searchParams.has('refreshUI')) {
+    fresh.searchParams.set('refreshUI', 'glass1')
+    location.replace(fresh)
+  }
+}
 const $ = (id) => document.getElementById(id)
 const esc = (s) =>
   String(s ?? '')
@@ -159,7 +167,10 @@ window.addEventListener('unhandledrejection', (e) => {
 const icons = {
   maps: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15',
   finder: 'M10 4a7 7 0 1 0 .1 0M15 15l6 6',
-  high: 'M2 20 10 5l4 8 3-5 6 12zM7 11l3 2 3-2',
+  high: 'M12 4v4M7 21l5-13 5 13M9 16l7 4M15 16l-7 4M5 21h14M8 4q-3 3 0 6m8-6q3 3 0 6',
+  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  layers: 'M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5',
+  upload: 'M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6',
   forum:
     'M21 14a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4zM8 9h8m-8 4h5',
   people:
@@ -521,6 +532,62 @@ function picker(
   }
 }
 
+const sections = [
+  ['maps', 'Maps', 'Satellite and street maps with community pins.'],
+  ['finder', 'Spot Finder', 'Compare local news, heritage records and photos.'],
+  ['high', 'Climb', 'Browse mapped cranes, masts and towers from public viewpoints.'],
+  ['forum', 'Forum', 'Post photo stories and join discussions.'],
+  ['people', 'Members', 'Follow explorers and browse their portfolios.'],
+]
+const personal = [
+  ['profile', 'Profile', 'Customise your gallery, social links and badges.', 'user'],
+  ['invites', 'Invites', 'Pass on your invite and see referrals.', 'invite'],
+]
+const featureList = [
+  sections[0],
+  ['layers', 'Private & shared maps', 'Keep pins private or invite editors and map admins.'],
+  ['upload', 'Marker imports', 'Bring pins from Google Earth, My Maps and Map Marker via KML, KMZ, GPX, GeoJSON or CSV.'],
+  sections[1], sections[2],
+  ['camera', 'Place pages', 'Preview pins, add photos and comments, and compare ratings with reported risk.'],
+  sections[3], sections[4], ...personal,
+  ['check', 'Quick login', 'Switch between up to three accounts and link an email for support-assisted recovery.'],
+  ['grid', 'Web & Android', 'Use the same maps and account on your phone and computer.'],
+]
+$('features').innerHTML = featureList.map(([key, name, text, symbol]) =>
+  '<article class="feature tilt reveal">' + icon(symbol || key) +
+  '<h3>' + esc(name) + '</h3><p>' + esc(text) + '</p></article>'
+).join('')
+
+function navigation() {
+  const links = user.admin
+    ? [...sections, ['admin', 'Admin', 'Manage access, members and ranks.']]
+    : sections
+  $('nav').innerHTML = [...links, ['openMenu', 'All features']].map(([key, name]) =>
+    '<button type="button" id="' + key + '" aria-label="' + name +
+    '" title="' + name + '">' + icon(key === 'openMenu' ? 'grid' : key) + '</button>'
+  ).join('')
+  const menu = $('directoryMenu')
+  $('openMenu').setAttribute('aria-haspopup', 'dialog')
+  on('openMenu', () => {
+    $('destinations').innerHTML = [...links, ...personal].map(([key, name, text, symbol]) =>
+      '<button data-go="' + key + '"' + (page === key ? ' aria-current="page"' : '') +
+      '>' + icon(symbol || key) + '<span><b>' + esc(name) +
+      '</b><span>' + esc(text) + '</span></span></button>'
+    ).join('')
+    menu.showModal()
+  })
+  on('dismissMenu', () => menu.close())
+  on('directoryMenu', (e) => {
+    const target = e.target.closest('[data-go]')
+    if (target) {
+      menu.close()
+      const key = target.dataset.go
+      if (key === 'profile') profile()
+      else $(key).click()
+    } else if (e.target === menu) menu.close()
+  })
+}
+
 async function start() {
   user = await api('home')
   $('gate').hidden = true
@@ -534,6 +601,12 @@ async function start() {
   if (!map) {
     map = L.map('map', {
       zoomControl: false,
+      zoomAnimation: !reduced(),
+      fadeAnimation: !reduced(),
+      inertia: !reduced(),
+      wheelDebounceTime: 60,
+      wheelPxPerZoomLevel: 95,
+      bounceAtZoomLimits: false,
       attributionControl: true,
     }).setView([53.479, -2.24], 13)
     map.attributionControl.setPrefix(false)
@@ -541,6 +614,9 @@ async function start() {
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       {
         maxZoom: 19,
+        keepBuffer: 3,
+        updateWhenIdle: false,
+        updateInterval: 180,
         maxNativeZoom: 18,
         attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
       },
@@ -550,6 +626,9 @@ async function start() {
       'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       {
         maxZoom: 19,
+        keepBuffer: 3,
+        updateWhenIdle: false,
+        updateInterval: 180,
         attribution:
           '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       },
@@ -597,9 +676,21 @@ async function start() {
     on('locate', () => {
       if (!navigator.geolocation)
         return notify('Location unavailable on this device')
+      const button = $('locate')
+      const finish = () => {
+        button.disabled = false
+        button.removeAttribute('aria-busy')
+        button.querySelector('span').textContent = 'My location'
+      }
+      button.disabled = true
+      button.setAttribute('aria-busy', 'true')
+      button.querySelector('span').textContent = 'Locating…'
+      const current = page
       notify('Finding your location…')
       navigator.geolocation.getCurrentPosition(
         ({ coords: c }) => {
+          finish()
+          if (current !== page) return
           if (here) here.remove()
           here = L.circleMarker([c.latitude, c.longitude], {
             radius: 8,
@@ -608,45 +699,35 @@ async function start() {
             fillOpacity: 1,
             interactive: false,
           }).addTo(map)
-          map.flyTo(here.getLatLng(), 16, {
-            duration: 0.95,
-            animate: !reduced(),
-          })
+          $('panel').classList.remove('expanded')
+          focus({ lat: c.latitude, lon: c.longitude })
           notify('Location shown on this device')
         },
-        () =>
-          notify(
-            'Location unavailable. Allow location in your device settings.',
-          ),
+        () => {
+          finish()
+          notify('Location unavailable. Allow location in your device settings.')
+        },
         { timeout: 12000, maximumAge: 30000 },
       )
     })
     layer = L.layerGroup().addTo(map)
+    // Wait for the second tap before creating a preview during double-tap zoom.
+    let pendingPin
+    const cancelPin = () => clearTimeout(pendingPin)
+    map.on('dblclick movestart dragstart zoomstart', cancelPin)
     map.on('click', (e) => {
-      if (page === 'maps') previewPin(e.latlng)
+      cancelPin()
+      if (page !== 'maps' || e.originalEvent?.detail > 1) return
+      const version = sequence
+      pendingPin = setTimeout(() => {
+        if (page === 'maps' && version === sequence && !$('directoryMenu').open)
+          previewPin(e.latlng)
+      }, 300)
     })
   }
   titlebar()
   on('invites', invites)
-  $('nav').innerHTML = [
-    ['maps', 'Maps'],
-    ['finder', 'Finder'],
-    ['high', 'High Points'],
-    ['forum', 'Forum'],
-    ['people', 'Members'],
-    ...(user.admin ? [['admin', 'Admin']] : []),
-  ]
-    .map(
-      ([k, v]) =>
-        '<button type="button" id="' +
-        k +
-        '">' +
-        icon(k) +
-        '<span>' +
-        esc(v) +
-        '</span></button>',
-    )
-    .join('')
+  navigation()
   for (const [k, v] of Object.entries({
     maps: () => maps(),
     finder: () => research(false),
@@ -662,6 +743,7 @@ async function start() {
     const sheet = $('panel')
     if (!sheet.hidden && !reduced()) {
       const content = sheet.firstChild
+      $('collapse').disabled = true
       sheet
         .animate(
           [
@@ -672,6 +754,8 @@ async function start() {
         )
         .finished.then(() => {
           if (sheet.firstChild === content) sheet.hidden = true
+        }, () => {}).finally(() => {
+          $('collapse').disabled = false
         })
       $('collapse').textContent = 'Show panel'
       return
@@ -710,7 +794,7 @@ function panel(k, html, clear = true, path) {
   go(
     path ||
       '/' +
-        ({ people: 'members', high: 'high-points', maps: 'maps/' + active }[
+        ({ people: 'members', high: 'climb', maps: 'maps/' + active }[
           k
         ] || k),
   )
@@ -723,7 +807,7 @@ function panel(k, html, clear = true, path) {
     ['forum', 'profile', 'people', 'admin', 'places'].includes(k),
   )
   if (!document.querySelector('#app.full'))
-    requestAnimationFrame(() => map.invalidateSize())
+    requestAnimationFrame(() => map.invalidateSize({ pan: false, debounceMoveend: true }))
   sequence++
   if (clear) layer.clearLayers()
   $('cross').hidden = !(k === 'finder' || k === 'high')
@@ -768,7 +852,11 @@ function panel(k, html, clear = true, path) {
       })
   document
     .querySelectorAll('nav button')
-    .forEach((x) => x.classList.toggle('active', x.id === k))
+    .forEach((x) => {
+      x.classList.toggle('active', x.id === k)
+      if (x.id === k) x.setAttribute('aria-current', 'page')
+      else x.removeAttribute('aria-current')
+    })
 }
 function popup(title, body) {
   const m = $('modal')
@@ -811,10 +899,10 @@ function marker(x, fn, color = '#c3ef87') {
 }
 function focus(x) {
   const target = map.unproject(
-    map.project([x.lat, x.lon], 16).add(innerWidth > 820 ? [-186, 0] : [0, 54]),
+    map.project([x.lat, x.lon], 16).add($('panel').hidden ? [0, 0] : innerWidth > 820 ? [-186, 0] : [0, 54]),
     16,
   )
-  map.flyTo(target, 16, { animate: !reduced(), duration: 0.78 })
+  map.stop().flyTo(target, 16, { animate: !reduced(), duration: 0.78 })
 }
 function item(id, title, note) {
   return (
@@ -1258,7 +1346,7 @@ function research(high) {
   panel(
     k,
     '<small class="accent">Around the crosshair</small><h2>' +
-      (high ? 'High Points' : 'Spot finder') +
+      (high ? 'Climb' : 'Spot finder') +
       '</h2><p>' +
       (high
         ? 'Explore mapped cranes, radio masts, communications towers and chimneys. Records can be outdated. Observe from public areas and never climb infrastructure.'
@@ -2216,6 +2304,7 @@ function go(path) {
     ]({}, '', path)
 }
 async function route() {
+  $('directoryMenu').close()
   $('modal').close()
   $('viewer').close()
   const [, k, id] = location.pathname.split('/')
@@ -2229,8 +2318,8 @@ async function route() {
         ? id
         : 'queue',
     )
-  if (k === 'finder' || k === 'high-points')
-    return research(k === 'high-points')
+  if (['finder', 'climb', 'high-points'].includes(k))
+    return research(k !== 'finder')
   await maps(k === 'maps' && id ? id : active)
   if (k === 'invites') invites()
 }
@@ -2705,7 +2794,8 @@ if (
 ) {
   let last,
     frame = 0,
-    ev
+    ev,
+    surface
   function clear() {
     if (last) {
       last.style.translate = ''
@@ -2720,6 +2810,15 @@ if (
       if (frame) return
       frame = requestAnimationFrame(() => {
         frame = 0
+        const glass = ev.target.closest('header.glass,#mapTools,#directoryMenu,.login.glass')
+        if (glass !== surface) {
+          surface?.style.removeProperty('--glint')
+          surface = glass
+        }
+        if (glass) {
+          const bounds = glass.getBoundingClientRect()
+          glass.style.setProperty('--glint', (ev.clientX - bounds.left) + 'px')
+        }
         const el = ev.target.closest(
           '#gate button,#gate .download,#returnLogin,#app header button,.tilt',
         )

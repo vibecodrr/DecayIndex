@@ -2098,3 +2098,146 @@ summary {
 body.signed {
   overflow: hidden;
 }
+
+/* Shared glass surfaces */
+#app:not(.full) .glass,
+#app header.glass,
+#directoryMenu.glass,
+dialog.glass,
+#gate .login.glass {
+  background-color: #0c1612d9;
+  background-image:
+    radial-gradient(ellipse 260px 115px at var(--glint, 10%) 0%, #effff624, transparent),
+    linear-gradient(118deg, #defbe308, transparent 50%, #96ffcf0c);
+  border: 1px solid #effff62b;
+  box-shadow: inset 0 1px 0 #ffffff29, inset 0 -1px 0 #ffffff0f,
+    0 9px 32px #0003;
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+}
+#nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#nav button {
+  margin: 0;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 16px;
+  justify-content: center;
+}
+#nav button svg {
+  width: 21px !important;
+  height: 21px !important;
+}
+#nav #openMenu {
+  background: #ffffff12;
+  color: #fff;
+  box-shadow: inset 0 1px 1px #ffffff27;
+}
+#nav button.active, #mapTools #locate, #destinations [aria-current] {
+  background: linear-gradient(140deg,#e2ffbb35,#b8ff7e10);
+  color: var(--lime);
+  box-shadow: inset 0 1px 1px #fbffe94a, inset 0 0 0 1px #ceff931e;
+}
+#mapTools { right: 152px; gap: 4px; }
+#mapTools #locate {
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  border-radius: 19px;
+  padding: 0 13px;
+}
+#mapTools #locate[aria-busy] svg { animation: pop 1s infinite alternate; }
+#directoryMenu {
+  width: min(620px,94vw);
+  border-radius: 28px;
+  padding: 22px;
+}
+#directoryMenu h2 { font-size: 26px; margin: 0; }
+#dismissMenu { width: 40px; height: 40px; padding: 0; font-size: 22px; }
+#destinations {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 8px;
+  margin-top: 15px;
+}
+#destinations button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  text-align: left;
+  border-radius: 17px;
+  margin: 0;
+  padding: 15px;
+}
+#destinations button svg, #features svg { color: var(--lime); }
+#destinations span span {
+  display: block;
+  color: #c1cdc6;
+  font-size: 12px;
+  line-height: 1.45;
+  margin-top: 4px;
+  font-weight: 500;
+}
+#learn {
+  background: radial-gradient(ellipse at 80% 28%,#23392988,transparent 50%),#0c110f;
+  padding: 70px 5vw;
+}
+.featureIntro, #features { max-width: 1130px; margin: 0 auto; }
+.featureIntro h2 { font-size: clamp(34px,5vw,64px); margin: 12px 0 34px; }
+.featureIntro em { color: var(--lime); font-style: normal; }
+#features {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 14px;
+  margin-bottom: 38px;
+}
+#features .feature {
+  background: linear-gradient(130deg,#ffffff0f,#dafad904);
+  box-shadow: inset 0 1px 0 #fff1;
+  border-radius: 24px;
+  min-height: 0;
+  aspect-ratio: auto;
+  display: block;
+  margin: 0;
+  padding: 24px;
+}
+#features svg {
+  background: #caff8c12;
+  border-radius: 14px;
+  padding: 11px;
+  width: 46px;
+  height: 46px;
+}
+#features h3 { font-size: 21px; margin: 17px 0 7px; }
+#features p { margin: 0; line-height: 1.55; color: #c1cdc6; }
+@media (hover:hover) {
+  #nav button:hover, #destinations button:hover { background-color: #e6ffeb1a; }
+}
+@media (max-width: 900px) {
+  #features { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 820px) {
+  #mapTools { right: 9px; }
+  #mapTools #locate { font-size: 12px; min-height: 37px; }
+  #nav { bottom: 2px; gap: 2px; }
+  #nav button { height: 38px; min-width: 0; border-radius: 13px; }
+}
+@media (max-width: 590px) {
+  #destinations, #features { grid-template-columns: 1fr; }
+  #directoryMenu { padding: 16px; }
+  #destinations button { padding: 11px 14px; }
+  #features .feature { padding: 18px 16px 18px 78px; }
+  #features svg { position: absolute; top: 16px; left: 16px; }
+  #features h3 { margin-top: 0; font-size: 18px; }
+  #features p { font-size: 14px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #directoryMenu[open] { animation: glide .34s var(--ease); }
+  #features .feature { transition: opacity .55s, translate .65s var(--ease), transform .48s var(--ease); }
+}

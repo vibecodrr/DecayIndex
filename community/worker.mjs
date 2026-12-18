@@ -1341,7 +1341,7 @@ export default {
     }
     if (
       req.method === 'GET' &&
-      /^\/(login|maps|finder|high-points|forum|members|admin|profile|places|invites)(\/[-\w]+)?\/?$/.test(
+      /^\/(login|maps|finder|climb|high-points|forum|members|admin|profile|places|invites)(\/[-\w]+)?\/?$/.test(
         url.pathname,
       )
     )
