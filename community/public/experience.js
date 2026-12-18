@@ -176,15 +176,19 @@ function bindFilters(spots, pins, m) {
 
 let reliefMap, terrainLoad, terrainRequest = 0, reliefTimeout
 function chooseLayers(aerial, switchTiles) {
-  const choices = [['air','Satellite'],['road','Streets'],['earth','3D terrain']]
+  const choices = [['air','Satellite'],['road','Streets'],['earth','3D buildings']]
   popup('Map layers', '<div class="layers">' + choices.map(([key,title]) =>
-    '<button id="view-' + key + '" aria-pressed="' + (key === (aerial ? 'air' : 'road')) +
+    '<button id="view-' + key + '" aria-pressed="' + (key === (reliefMap ? 'earth' : aerial ? 'air' : 'road')) +
     '"><span class="tileSample ' + key + '"></span>' + title + '</button>'
-  ).join('') + '</div><p>3D uses satellite imagery and elevation data. Rotate with right-drag or two fingers. Terrain requires WebGL and more data.</p>')
+  ).join('') + '</div><p>Zoom in for buildings. Heights are estimates where measurements are missing. Rotate with right-drag or two fingers. Terrain requires WebGL and more data.</p>')
   for (const [key] of choices) on('view-'+key, () => {
     $('modal').close()
-    if (key === 'earth') openTerrain()
-    else if (aerial !== (key === 'air')) switchTiles()
+    if (key === 'earth') {
+      if ($('terrain').hidden) openTerrain()
+    } else {
+      closeTerrain()
+      if (aerial !== (key === 'air')) switchTiles()
+    }
   })
 }
 function terrainLibrary() {
@@ -203,15 +207,83 @@ function terrainLibrary() {
   })
   return terrainLoad
 }
+// Keep clickable markers above the terrain and buildings. Reuse DOM nodes on pan.
+const reliefPins = new Map()
+let reliefFrame, pendingPick, syncingView = false
+function refreshRelief() {
+  if (!reliefMap || reliefFrame) return
+  reliefFrame = requestAnimationFrame(() => {
+    reliefFrame = 0
+    if (!reliefMap) return
+    const bounds = reliefMap.getBounds()
+    const visible = new Set()
+    map.eachLayer(point => {
+      if (!(point instanceof L.CircleMarker || point instanceof L.Marker)) return
+      const {lng,lat} = point.getLatLng()
+      if (!bounds.contains([lng,lat])) return
+      visible.add(point)
+      if (reliefPins.has(point)) return
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'reliefPin'
+      button.style.backgroundColor = point.options.fillColor || '#cdfb80'
+      const label = point.options.title || point.getTooltip()?.getContent()?.textContent || 'My location'
+      button.title = label
+      button.setAttribute('aria-label', label)
+      if (point instanceof L.Marker) button.textContent = parseInt(label,10) || ''
+      button.onclick = e => {
+        e.stopPropagation()
+        clearTimeout(pendingPick)
+        if (map.hasLayer(point)) point.fire('click',{latlng:point.getLatLng()})
+      }
+      const pin = new maplibregl.Marker({element:button,opacityWhenCovered:'1'})
+        .setLngLat([lng,lat]).addTo(reliefMap)
+      reliefPins.set(point,pin)
+    })
+    for (const [point,pin] of reliefPins) {
+      if (visible.has(point)) continue
+      pin.remove()
+      reliefPins.delete(point)
+    }
+  })
+}
+function followLeaflet() {
+  if (syncingView || !reliefMap) return
+  const c = map.getCenter()
+  reliefMap.easeTo({center:[c.lng,c.lat],zoom:map.getZoom()-1,duration:reduced()?0:330})
+}
+function followTerrain() {
+  if (!reliefMap || syncingView) return
+  const {lng,lat} = reliefMap.getCenter()
+  syncingView = true
+  try { map.setView([lat,lng], Math.round(reliefMap.getZoom()+1), {animate:false}) }
+  finally { syncingView = false }
+}
+function terrainClick(e) {
+  const view = reliefMap
+  clearTimeout(pendingPick)
+  if (e.originalEvent.target.closest('.reliefPin')) return
+  if (page !== 'maps') return
+  const version = sequence
+  pendingPick = setTimeout(() => {
+    if (view === reliefMap && version === sequence && !document.querySelector('dialog[open]'))
+      previewPin(e.lngLat)
+  }, 300)
+}
 function closeTerrain() {
   terrainRequest++
   clearTimeout(reliefTimeout)
   $('terrain').hidden = true
   if (!reliefMap) return
-  const pos = reliefMap.getCenter(), zoom = reliefMap.getZoom()
+  clearTimeout(pendingPick)
+  map.off('moveend', followLeaflet)
+  map.off('layeradd layerremove', refreshRelief)
+  followTerrain()
+  for (const pin of reliefPins.values()) pin.remove()
+  reliefPins.clear()
   reliefMap.remove()
   reliefMap = null
-  map.setView([pos.lat,pos.lng], Math.round(zoom+1), {animate:false})
+  map.fire('terrainclose')
 }
 async function openTerrain() {
   const id = ++terrainRequest
@@ -231,28 +303,49 @@ async function openTerrain() {
     const gl = await terrainLibrary()
     if (id !== terrainRequest) return
     const c = map.getCenter()
-    const m = user.maps.find(x => x.id === active)
-    const features = page === 'maps' ? mapEntries.flatMap((x,i) =>
-      $('spot'+i)?.hidden ? [] : [{type:'Feature',geometry:{type:'Point',coordinates:[x.lon,x.lat]},
-        properties:{spot:x.id, color:pinColour(x,m)}}]) : []
     const view = reliefMap = new gl.Map({
-      container:'relief', center:[c.lng,c.lat], zoom:map.getZoom()-1, pitch:58, bearing:-20,
+      container:'relief', center:[c.lng,c.lat], zoom:Math.max(15,map.getZoom()-1), pitch:54, bearing:-20,
       maxPitch:76, maxZoom:18, pixelRatio:liteMode()?1:Math.min(devicePixelRatio,1.6),
+      attributionControl:false,
       style:{version:8,sources:{
         imagery:{type:'raster', tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],tileSize:256,maxzoom:18,attribution:'Esri · Maxar · Earthstar Geographics'},
         elevation:{type:'raster-dem',tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],encoding:'terrarium',tileSize:256,maxzoom:13,attribution:'Elevation · Mapzen / AWS Terrain Tiles'},
-        pins:{type:'geojson',data:{type:'FeatureCollection',features}},
+        buildings:{type:'vector',url:'https://tiles.openfreemap.org/planet',
+          attribution:'<a href="https://openfreemap.org">OpenFreeMap</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'},
       },terrain:{source:'elevation',exaggeration:1.3},layers:[
         {id:'aerial',source:'imagery',type:'raster'},
-        {id:'markers',source:'pins',type:'circle',paint:{'circle-color':['get','color'],'circle-radius':8,'circle-stroke-width':2,'circle-stroke-color':'#142016'}}
+        {
+          id:'buildings',type:'fill-extrusion',source:'buildings','source-layer':'building',
+          minzoom:13,filter:['!=',['get','hide_3d'],true],
+          paint:{
+            'fill-extrusion-height':['coalesce',['get','render_height'],6],
+            'fill-extrusion-base':['coalesce',['get','render_min_height'],0],
+            'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','render_height'],6],
+              0,'#c7c4b5',16,'#e7e1cf',60,'#b8cacf',145,'#9bbacc'],
+            'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],13,0,14.5,.90],
+            'fill-extrusion-vertical-gradient':true,
+          },
+        },
       ]},
     })
-    view.addControl(new gl.NavigationControl({visualizePitch:true}))
-    view.on('click','markers',e => {
-      const target = e.features[0].properties.spot
-      closeTerrain()
-      placePage(target)
+    map.closePopup()
+    map.fire('terrainopen')
+    map.on('layeradd layerremove', refreshRelief)
+    map.on('moveend', followLeaflet)
+    view.on('moveend', followTerrain)
+    view.on('click', terrainClick)
+    view.on('movestart', () => clearTimeout(pendingPick))
+    view.on('dblclick', () => clearTimeout(pendingPick))
+    view.on('load', refreshRelief)
+    view.on('moveend', refreshRelief)
+    view.on('style.load', refreshRelief)
+    view.addControl(new gl.AttributionControl({compact:true}), 'bottom-right')
+    view.once('load', () => {
+      const attribution = $('relief').querySelector('details.maplibregl-ctrl-attrib')
+      if (attribution?.open) attribution.querySelector('summary').click()
     })
+    view.addControl(new gl.NavigationControl({visualizePitch:true}))
+    followTerrain()
     view.on('webglcontextlost',fail)
     const ready = new Set()
     view.on('sourcedata', e => {
@@ -262,11 +355,16 @@ async function openTerrain() {
         status.hidden = true
       }
     })
-    view.on('error', () => {
+    let warned = false
+    view.on('error', e => {
+      if (!warned && e.sourceId === 'buildings') {
+        warned = true
+        notify('Some building outlines could not load. Terrain remains available.')
+      }
       if (!status.hidden) status.textContent = 'Waiting for map tiles…'
     })
   } catch { fail() }
 }
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && !$('terrain').hidden) closeTerrain()
+  if (e.key === 'Escape' && !$('terrain').hidden && !document.querySelector('dialog[open]')) closeTerrain()
 })

@@ -654,6 +654,8 @@ async function start() {
       $('basemap').classList.toggle('road', !aerial)
       $('map').classList.toggle('streets', !aerial)
     }
+    map.on('terrainopen', () => map.removeLayer(aerial ? satellite : streets))
+    map.on('terrainclose', () => (aerial ? satellite : streets).addTo(map))
     on('basemap', () => chooseLayers(aerial, switchTiles))
     // Only change providers after an entire viewport failed.
     let triedFallback = false,
@@ -778,7 +780,8 @@ async function start() {
     hits.forEach((x, i) =>
       on('place' + i, () => {
         $('search').elements.q.value = x.name
-        map.setView([x.lat, x.lon], 15)
+        if (reliefMap) reliefMap.easeTo({center:[+x.lon,+x.lat],zoom:16,duration:reduced()?0:500})
+        else map.setView([x.lat, x.lon], 15)
         $('hits').innerHTML = ''
         if (page === 'high' || page === 'finder') research(page === 'high')
       }),
@@ -796,7 +799,7 @@ async function start() {
 }
 let stopClusters
 function panel(k, html, clear = true, path) {
-  closeTerrain()
+  if (!['maps','high','finder','places'].includes(k)) closeTerrain()
   stopClusters?.()
   stopClusters = null
   go(
@@ -911,6 +914,10 @@ function marker(x, fn, color = '#c3ef87') {
     .on('click', fn)
 }
 function focus(x) {
+  if (reliefMap) {
+    reliefMap.easeTo({center:[+x.lon,+x.lat],zoom:16,duration:reduced()?0:550})
+    return
+  }
   const target = map.unproject(
     map.project([x.lat, x.lon], 16).add($('panel').hidden ? [0, 0] : innerWidth > 820 ? [-186, 0] : [0, 54]),
     16,
@@ -953,6 +960,7 @@ async function maps(id = active, fit = true, initialHome) {
   const m = user.maps.find((m) => m.id === id) || user.maps[0]
   const d = await api('map', { map: m.id })
   if (n !== sequence) return
+  const changedMap = active !== m.id
   active = m.id
   mapEntries = d.spots
   panel(
@@ -1136,7 +1144,7 @@ async function maps(id = active, fit = true, initialHome) {
   })
   on('import', importMap)
   on('add', () => {
-    const c = map.getCenter()
+    const c = reliefMap?.getCenter() || map.getCenter()
     editSpot({ lat: c.lat, lon: c.lng })
   })
   const pins = d.spots.map((x, i) => {
@@ -1152,7 +1160,7 @@ async function maps(id = active, fit = true, initialHome) {
     return marker(x, open, pinColour(x, m))
   })
   if ($('filter')) bindFilters(d.spots, pins, m)
-  if (fit && pins.length)
+  if (fit && pins.length && (!reliefMap || changedMap))
     map.fitBounds(
       pins.map((x) => x.getLatLng()),
       {
@@ -1428,7 +1436,7 @@ function research(high) {
   }
   on('run', async () => {
     const n = ++sequence
-    const c = map.getCenter(),
+    const c = reliefMap?.getCenter() || map.getCenter(),
       r = $('results')
     $('run').disabled = true
     r.innerHTML = '<div class="busy"></div><p>Checking public sources…</p>'
@@ -2462,6 +2470,12 @@ function previewPin(p) {
     x.lon.toFixed(5) +
     '</p>' +
     btn('confirmPin', 'Add details', 'primary')
+  if (reliefMap) {
+    popup('New pin', '<p>' + x.lat.toFixed(5) + ', ' + x.lon.toFixed(5) + '</p>' +
+      btn('confirmPin', 'Add details', 'primary'))
+    on('confirmPin', () => editSpot(x))
+    return
+  }
   L.popup({
     autoPanPaddingTopLeft: [mobile || sheet.hidden ? 15 : 420, mobile ? 116 : 145],
     autoPanPaddingBottomRight: [16, bottom + (mobile && !sheet.hidden ? innerHeight * .30 : 0)],
@@ -2904,7 +2918,9 @@ function renderStructures(box, d, params, view, n) {
     const groups = [],
       z = map.getZoom(),
       gap = innerWidth <= 820 ? 62 : 53
-    const boundsOnScreen = map.getBounds().pad(0.35)
+    const boundsOnScreen = reliefMap ? L.latLngBounds(
+      reliefMap.getBounds().toArray().map(([lng,lat]) => [lat,lng])
+    ).pad(.15) : map.getBounds().pad(.35)
     for (const x of visible) {
       if (!boundsOnScreen.contains([x.lat, x.lon])) continue
       const p = map.project([x.lat, x.lon], z)
