@@ -1376,12 +1376,7 @@ article p {
     font-size: 20px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
-    animation: none !important;
-  }
-}
+
 
 /* Keep scrolling hit tests independent of the map's transformed tiles. */
 #panel {
@@ -1391,7 +1386,7 @@ article p {
 #panel .content {
   animation: enter 0.35s var(--ease);
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+@media (hover: hover) {
   .login,
   .memberCard,
   article,
@@ -1514,32 +1509,30 @@ dialog.glass,
     transform: translateY(0) scale(1);
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  #panel .content,
-  dialog[open],
-  #auth,
-  #stream,
-  #adminBody,
-  .leaflet-popup-content-wrapper {
-    animation: glide 0.56s cubic-bezier(0.19, 0.9, 0.24, 1) both;
-  }
-  button,
-  nav button,
-  .glass,
-  .badge {
-    transition:
-      background-color 0.36s,
-      color 0.32s,
-      border-color 0.35s,
-      box-shadow 0.45s,
-      scale 0.38s cubic-bezier(0.2, 0.95, 0.3, 1.3);
-  }
-  button:active {
-    scale: 0.965;
-  }
-  #panel {
-    transition: max-height 0.55s cubic-bezier(0.2, 0.85, 0.23, 1);
-  }
+#panel .content,
+dialog[open],
+#auth,
+#stream,
+#adminBody,
+.leaflet-popup-content-wrapper {
+  animation: glide 0.56s cubic-bezier(0.19, 0.9, 0.24, 1) both;
+}
+button,
+nav button,
+.glass,
+.badge {
+  transition:
+    background-color 0.36s,
+    color 0.32s,
+    border-color 0.35s,
+    box-shadow 0.45s,
+    scale 0.38s cubic-bezier(0.2, 0.95, 0.3, 1.3);
+}
+button:active {
+  scale: 0.965;
+}
+#panel {
+  transition: max-height 0.55s cubic-bezier(0.2, 0.85, 0.23, 1);
 }
 @media (max-width: 820px) {
   header.glass {
@@ -1965,31 +1958,29 @@ summary {
     bottom: 14px;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .reveal:not(.shown) {
-    opacity: 0;
-    translate: 0 34px;
-  }
-  .reveal {
-    transition:
-      opacity 0.85s var(--ease),
-      translate 0.95s var(--ease);
-  }
-  .tilt {
-    transition: transform 0.5s var(--ease);
-  }
-  #gate button,
-  #gate .download,
-  #returnLogin,
-  #app header button {
-    transition:
-      translate 0.48s cubic-bezier(0.2, 0.9, 0.28, 1.25),
-      scale 0.3s,
-      background-color 0.35s;
-  }
-  #toTop.glass {
-    animation: glide 0.42s var(--ease);
-  }
+.motionOn .reveal:not(.shown) {
+  opacity: 0;
+  translate: 0 34px;
+}
+.reveal {
+  transition:
+    opacity 0.85s var(--ease),
+    translate 0.95s var(--ease);
+}
+.tilt {
+  transition: transform 0.5s var(--ease);
+}
+#gate button,
+#gate .download,
+#returnLogin,
+#app header button {
+  transition:
+    translate 0.48s cubic-bezier(0.2, 0.9, 0.28, 1.25),
+    scale 0.3s,
+    background-color 0.35s;
+}
+#toTop.glass {
+  animation: glide 0.42s var(--ease);
 }
 
 .cluster {
@@ -2237,10 +2228,8 @@ dialog.glass,
   #features h3 { margin-top: 0; font-size: 18px; }
   #features p { font-size: 14px; }
 }
-@media (prefers-reduced-motion:no-preference) {
-  #directoryMenu[open] { animation: glide .34s var(--ease); }
-  #features .feature { transition: opacity .55s, translate .65s var(--ease), transform .48s var(--ease); }
-}
+#directoryMenu[open] { animation: glide .34s var(--ease); }
+#features .feature { transition: opacity .55s, translate .65s var(--ease), transform .48s var(--ease); }
 
 /* Floating feature dock and refractive edges */
 :root { --dock-space: calc(91px + env(safe-area-inset-bottom, 0px)); }
@@ -2339,28 +2328,47 @@ body.signed > #toast, body.signed #toTop.glass { bottom: var(--dock-space); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes veil { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: no-preference) {
-  #gate .scene::before { animation: driftMill 17s ease-in-out infinite alternate; }
-  #gate .intro { animation: none; }
-  #gate .intro small, #gate h1 span, #gate h1 em, #gate .intro p, #gate footer {
-    animation: titleIn .8s cubic-bezier(.2,.8,.22,1) both;
-  }
-  #gate h1 span { animation-delay: .09s; }
-  #gate h1 em { animation-delay: .19s; }
-  #gate .intro p, #gate footer { animation-delay: .31s; }
-  #nav::before { transition: transform .43s cubic-bezier(.19,.91,.22,1), opacity .2s; }
-  @media (hover: hover) {
-    #app #nav button:hover { background-color: #ffffff12; }
-  }
-  #nav button.active svg { animation: none; }
-  #directoryMenu[open], dialog[open].glass, #viewer[open], #gate .login,
-  #app:not(.full) #panel:not([hidden]) {
-    transform-origin: center 80%;
-    animation: openSurface .42s cubic-bezier(.16,.88,.24,1) both;
-  }
-  dialog[open]::backdrop { animation: veil .28s ease-out; }
-  #auth > form, #app #panel .content { animation: glide .38s cubic-bezier(.16,.88,.24,1); }
+#gate .scene::before { animation: driftMill 17s ease-in-out infinite alternate; }
+#gate .intro { animation: none; }
+#gate .intro small, #gate h1 span, #gate h1 em, #gate .intro p, #gate footer {
+  animation: titleIn .8s cubic-bezier(.2,.8,.22,1) both;
 }
+#gate h1 span { animation-delay: .09s; }
+#gate h1 em { animation-delay: .19s; }
+#gate .intro p, #gate footer { animation-delay: .31s; }
+#nav::before { transition: transform .43s cubic-bezier(.19,.91,.22,1), opacity .2s; }
+@media (hover: hover) {
+  #app #nav button:hover { background-color: #ffffff12; }
+}
+#nav button.active svg { animation: none; }
+#directoryMenu[open], dialog[open].glass, #viewer[open], #gate .login,
+#app:not(.full) #panel:not([hidden]) {
+  transform-origin: center 80%;
+  animation: openSurface .42s cubic-bezier(.16,.88,.24,1) both;
+}
+dialog[open]::backdrop { animation: veil .28s ease-out; }
+#auth > form, #app #panel .content { animation: glide .38s cubic-bezier(.16,.88,.24,1); }
+
+
+/* Honour system motion until this browser explicitly opts in. */
 @media (prefers-reduced-motion: reduce) {
-  #gate .scene::before, #nav::before { animation: none; transition: none; }
+  html:not(.motionOverride) *, html:not(.motionOverride) *::before, html:not(.motionOverride) *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
+.motionOff *, .motionOff *::before, .motionOff *::after, .motionOff dialog::backdrop {
+  animation: none !important;
+  transition: none !important;
+}
+.motionSwitch {
+  display: block;
+  margin: 8px auto 12px;
+  border: 1px solid #d4ff953b;
+  border-radius: 24px;
+  background: #b5ff7c12;
+  color: var(--lime);
+  font-size: 13px;
+  padding: 10px 16px;
+}
+#directoryMenu .motionSwitch { margin-left: 0; }

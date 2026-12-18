@@ -11,13 +11,13 @@
     <link rel="icon" href="/mark.svg" />
     <link rel="preload" as="image" href="/mill.webp" />
     <link rel="stylesheet" href="/leaflet.css" />
-    <link rel="stylesheet" href="/hub.css?v=dock2" />
+    <link rel="stylesheet" href="/hub.css?v=motion3" />
     <!-- Remove this script to restore standard login and Maps immediately. -->
     <script defer src="/christmas.js"></script>
     <script defer src="/leaflet.js"></script>
     <script defer src="/import.js"></script>
 
-    <script defer src="/hub.js?v=dock2"></script>
+    <script defer src="/hub.js?v=motion3"></script>
   </head>
   <body>
     <main id="gate">
@@ -43,6 +43,7 @@
           <div id="auth"><div class="busy"></div></div>
         </section>
       </div>
+      <button type="button" class="motionSwitch" hidden></button>
       <button class="exploreBelow plain" id="exploreBelow">
         Explore features <span>↓</span>
       </button>
@@ -96,6 +97,7 @@
     </div>
     <dialog id="directoryMenu" class="glass" aria-labelledby="menuHeading">
       <div class="row"><h2 id="menuHeading">Features</h2><button id="dismissMenu" aria-label="Close menu">×</button></div>
+      <button type="button" class="motionSwitch" hidden></button>
       <div id="destinations"></div>
     </dialog>
     <dialog id="modal" class="glass"></dialog>

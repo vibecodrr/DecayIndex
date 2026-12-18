@@ -21,6 +21,29 @@ const ext = (url, label) =>
       esc(label) +
       ' ↗</a>'
     : ''
+const systemMotion = matchMedia('(prefers-reduced-motion: reduce)')
+const motionKey = 'decayindex-motion'
+const motionButtons = document.querySelectorAll('.motionSwitch')
+function syncMotion() {
+  const preference = localStorage.getItem(motionKey)
+  const off = preference ? preference === 'off' : systemMotion.matches
+  document.documentElement.classList.toggle('motionOff', preference === 'off')
+  document.documentElement.classList.toggle('motionOverride', preference === 'on')
+  document.documentElement.classList.toggle('motionOn', !off)
+  for (const button of motionButtons) {
+    button.hidden = button.closest('#gate') && !systemMotion.matches && !preference
+    button.textContent = off ? '▶  Enable animations' : 'Ⅱ  Disable animations'
+  }
+}
+for (const button of motionButtons) {
+  button.onclick = () => {
+    localStorage.setItem(motionKey, reduced() ? 'on' : 'off')
+    syncMotion()
+  }
+}
+systemMotion.addEventListener('change', syncMotion)
+syncMotion()
+
 const date = (t) =>
   new Date(t).toLocaleDateString('en-GB', {
     day: 'numeric',
@@ -2227,12 +2250,13 @@ async function admin(section = 'queue') {
 }
 
 if (
-  matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)').matches
+  matchMedia('(hover:hover)').matches
 ) {
   let frame, event
   document.addEventListener(
     'pointermove',
     (e) => {
+      if (reduced()) return
       event = e
       if (frame) return
       frame = requestAnimationFrame(() => {
@@ -2299,7 +2323,7 @@ const riskColors = [
   '#ff545d',
 ]
 function reduced() {
-  return matchMedia('(prefers-reduced-motion: reduce)').matches
+  return !document.documentElement.classList.contains('motionOn')
 }
 function go(path) {
   if (location.pathname !== path)
@@ -2799,7 +2823,7 @@ const reveal = new IntersectionObserver(
 document.querySelectorAll('.reveal').forEach((el) => reveal.observe(el))
 if (
   matchMedia(
-    '(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)',
+    '(hover:hover) and (pointer:fine)',
   ).matches
 ) {
   let last,
@@ -2816,6 +2840,7 @@ if (
   document.addEventListener(
     'pointermove',
     (e) => {
+      if (reduced()) return clear()
       ev = e
       if (frame) return
       frame = requestAnimationFrame(() => {

@@ -45,11 +45,9 @@
   opacity: .88;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  #gate::after,
-  #app:has(#maps.active)::after {
-    animation: winter-drift 20s linear infinite;
-  }
+#gate::after,
+#app:has(#maps.active)::after {
+  animation: winter-drift 20s linear infinite;
 }
 @keyframes winter-drift {
   0% { transform: translate(0, 0); }
@@ -101,11 +99,9 @@
   opacity: .58;
   mask-image: linear-gradient(to right, black, transparent 29% 71%, black);
 }
-@media (prefers-reduced-motion: no-preference) {
-  #gate .mast::before,
-  #app:has(#maps.active) header::after {
-    animation: christmas-glow 3.6s ease-in-out infinite alternate;
-  }
+#gate .mast::before,
+#app:has(#maps.active) header::after {
+  animation: christmas-glow 3.6s ease-in-out infinite alternate;
 }
 @keyframes christmas-glow {
   from { opacity: .75; }
