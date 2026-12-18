@@ -1344,7 +1344,7 @@ export default {
       !req.headers.get('User-Agent').includes('DecayIndexApp/')
     const memberRoute = /^\/(maps|finder|climb|high-points|forum|members|admin|profile|places|invites|wallet|badges)(\/[-\w]+)?\/?$/
     if(req.method==='GET'){
-      if(url.origin===root && !legacy && (memberRoute.test(url.pathname)||url.pathname==='/lab/'))
+      if(url.origin===root && !legacy && url.searchParams.get("standalone")!=="1" && (memberRoute.test(url.pathname)||url.pathname==='/lab/'))
         return Response.redirect(app+url.pathname+url.search,302)
       if(url.origin===app && /^\/login\/?$/.test(url.pathname)) return Response.redirect(root+'/login'+url.search,302)
     }

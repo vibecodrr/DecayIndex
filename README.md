@@ -39,6 +39,10 @@ Select your avatar and open **Account settings** for themes, animations, perform
 
 **Account recovery** works without support. Open **My account → Security & recovery key** and save the key in a password manager. Enter it with your username under **Forgot password**. Resetting signs out all sessions. Generate a fresh key after a reset or password change. A linked address remains optional for manual recovery.
 
+## iPhone and iPad
+
+Open [DecayIndex in Safari](https://decayindex.co.uk/login) and tap **Install app** for instructions. In Safari, choose **Share → Add to Home Screen**, enable **Open as Web App** if offered, then tap **Add**. Launch the new icon and sign in. This standalone web app needs an internet connection. The service worker does not cache private information.
+
 ## Badge guide
 
 Sign in at [DecayIndex](https://decayindex.co.uk/login) to open the [member app](https://app.decayindex.co.uk/). Choose **All features → Badge guide** or [open your badges](https://app.decayindex.co.uk/badges). The guide shows your progress, how forum rankings work and which roles the owner assigns. A profile badge shows its name when tapped or hovered.

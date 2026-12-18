@@ -1315,7 +1315,7 @@ function detail(x, book, auto = true) {
           .slice(0, 1200),
       }),
     )
-    location.assign('/maps')
+    location.assign('/maps'+(new URLSearchParams(location.search).get('standalone')==='1'?'?standalone=1':''))
   }
   $('star').onclick = () => {
     saved = has ? saved.filter((y) => y.id !== x.id) : [x, ...saved]

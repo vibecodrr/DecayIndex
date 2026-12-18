@@ -2,7 +2,7 @@ const appHost=location.hostname==='app.decayindex.co.uk'
 const loginBase=appHost?'https://decayindex.co.uk':location.origin
 const mediaBase=loginBase+'/media/'
 const oldAndroid=/; wv\)/.test(navigator.userAgent) && !navigator.userAgent.includes('DecayIndexApp/')
-const needsApp=location.hostname==='decayindex.co.uk' && !oldAndroid
+const needsApp=location.hostname==='decayindex.co.uk' && !oldAndroid && !installed
 function signInPage(){
   const next=location.pathname
   location.replace(loginBase+'/login'+(appHost?'?next='+encodeURIComponent(next):''))
@@ -49,7 +49,7 @@ if (sessionEvents)
   }
 // A switch in the login tab does not broadcast across origins.
 document.addEventListener('visibilitychange',async()=>{
-  if(!appHost||document.hidden||!user||exampleMode)return
+  if((!appHost&&!installed)||document.hidden||!user||exampleMode)return
   try {
     const result=await api('check')
     if(result.who!==user.who){sessionStorage.clear();signInPage()}
@@ -1356,7 +1356,7 @@ function research(high) {
       (high
         ? ''
         : '<p>' +
-          '<a class="lab" href="/lab/">Open research tools · Deep scan & Visual →</a></p>'),
+          '<a class="lab" href="/lab/' + (installed?'?standalone=1':'') + '">Open research tools · Deep scan & Visual →</a></p>'),
   )
   function view(x) {
     focus(x)
@@ -1642,6 +1642,7 @@ function account() {
       ext('https://github.com/vibecodrr/DecayIndex', 'GitHub') +
       '<a class="download androidDownload" href="/android.apk" download="DecayIndex-Android.apk" aria-label="Download for Android (APK)"><span>Download for </span>Android<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v10m-4-4 4 4 4-4M3 13v3h14v-3"/></svg></a></footer>',
   )
+  adaptDownload()
   on('accountMedia', () => mediaForm(false))
   bindPreferences()
   on('tourAgain', () => tour(false))
@@ -2255,7 +2256,7 @@ function go(path) {
       location.pathname === '/' || location.pathname === '/login'
         ? 'replaceState'
         : 'pushState'
-    ]({}, '', path)
+    ]({}, '', path+(installed&&!appHost?'?standalone=1':''))
 }
 async function badgeGuide(){
   const current=sequence

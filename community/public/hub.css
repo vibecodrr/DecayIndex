@@ -2549,3 +2549,12 @@ a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;borde
   .androidDownload svg{margin-left:6px}
 }
 @media(max-width:360px){#gate .mast .wordmark{font-size:20px}#gate .mast .wordmark img{width:29px;height:29px}}
+
+.iosInstall{display:inline-flex;align-items:center;gap:7px;min-height:44px;color:#d4ffac;background:#203426df;border:1px solid #c7fc7755;white-space:nowrap}
+.iosSteps img{border-radius:17px}
+.iosSteps ol{padding-left:22px;line-height:1.55}
+.iosSteps li{margin:12px 0;padding-left:6px}
+.iosSteps li::marker{color:#cdfb80}
+#iosHelp{display:block;margin:12px auto}
+#iosHelp[hidden],.androidDownload[hidden]{display:none}
+@media(display-mode:standalone){.mast{padding-top:env(safe-area-inset-top)}}

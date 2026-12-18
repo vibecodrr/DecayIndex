@@ -1,3 +1,5 @@
+if(new URLSearchParams(location.search).get('standalone')==='1')
+  document.querySelector('.return').href='/finder?standalone=1'
 let memberId, providerKeys, configured
 fetch(location.hostname==='app.decayindex.co.uk'?'https://decayindex.co.uk/api':'/api', {
     credentials:'include',
