@@ -68,7 +68,7 @@ function adminSummary(d) {
 function roleOptions(r) {
   const rights = JSON.parse(r.permissions || '[]')
   return '<fieldset class="preferences"><legend>Badge icon</legend><div class="symbols">' +
-    ['check','camera','admin','maps','forum','high','star','bolt','crown','compass','layers','people']
+    ['check','camera','admin','maps','forum','high','star','bolt','crown','compass','layers','people','film','heart','gem','flag','eye','moon','flame','globe','music','trophy','key','aperture']
       .map(key => '<label title="' + key + '"><input type="radio" aria-label="' + key +
         '" name="symbol" value="' + key + '" ' + ((r.symbol || 'check') === key ? 'checked' : '') +
         '>' + icon(key) + '</label>').join('') +
@@ -368,3 +368,64 @@ async function openTerrain() {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('terrain').hidden && !document.querySelector('dialog[open]')) closeTerrain()
 })
+
+function badgeControls(r) {
+  return '<div class="rolePaint"><label>Colour<input type="color" name="color" value="' +
+    (r.color || '#95d6ff') + '"></label><label id="endColour">Fade to<input type="color" name="gradient" value="' +
+    (r.gradient || '#e29aff') + '"></label><label><input type="checkbox" name="blend" ' +
+    (r.gradient ? 'checked' : '') + '> Gradient</label></div><div id="rankPreview"></div>'
+}
+function posterBadge(id) {
+  const pos = user.posters?.findIndex(p => p.author === id) ?? -1
+  if (pos < 0) return ''
+  return badge(pos === 0
+    ? {title:'Top Poster', symbol:'crown', color:'#fff19b', gradient:'#ffa15d'}
+    : pos < 5
+      ? {title:'Top 5 Poster', symbol:'trophy', color:'#e5f3ff', gradient:'#8dbaff'}
+      : {title:'Top 10 Poster', symbol:'star', color:'#f5bfff', gradient:'#b9a2ff'})
+}
+const mediaSites = {
+  Instagram:'https://www.instagram.com/', TikTok:'https://www.tiktok.com/@',
+  YouTube:'https://www.youtube.com/@', X:'https://x.com/', GitHub:'https://github.com/',
+}
+function mediaButton(id) {
+  if (exampleMode || user.mediaState === 'approved') return ''
+  if (user.mediaState === 'pending') return '<p class="accent">Media application pending</p>'
+  return (user.mediaState === 'declined' ? '<p>Media application declined. You can reapply.</p>' : '') +
+    btn(id,'Apply for Media role')
+}
+function mediaForm(fromProfile) {
+  popup('Apply for Media',
+    '<p>Share your public creator handle with the owner for review. This won’t add a social link to your profile.</p>' +
+    form('mediaForm','<label>Platform<select name="platform">' +
+      Object.keys(mediaSites).map(site => '<option>' + site + '</option>').join('') +
+      '</select></label><label>Social media username<input required name="username" maxlength="61" placeholder="@username" autocapitalize="none"></label>',
+      'Send application'))
+  submit('mediaForm', async data => {
+    await api('applyMedia', data)
+    user.mediaState = 'pending'
+    $('modal').close()
+    if (fromProfile || page === 'profile') await profile()
+    notify('Media application sent')
+  })
+}
+function mediaQueue(box,d,run) {
+  const role = d.ranks.find(r => r.title.toLowerCase() === 'media')
+  const rights = JSON.parse(role?.permissions || '[]').map(k => roleGrants[k])
+  box.innerHTML = (role ? '<p>Approvals grant ' + badge(role) + ' ' +
+    (rights.length ? rights.join(' · ') : 'Badge only') + '</p>' :
+    '<p>First approval creates a Media badge without permissions.</p>') +
+    (d.mediaRequests.map((x,i) => '<article><strong>@' + esc(x.who) + '</strong> · ' +
+      date(x.created) + '<p>' + ext(mediaSites[x.platform] + encodeURIComponent(x.username),
+      x.platform + ' · @' + x.username + ' ↗') + '</p><div class="row">' +
+      btn('grantMedia'+i,'Approve','primary') + btn('denyMedia'+i,'Decline','danger wide') +
+      '</div></article>').join('') || empty('All caught up','No pending Media applications.'))
+  d.mediaRequests.forEach((x,i) => {
+    const decide = decision => run('reviewMedia',{name:x.who,created:x.created,decision,
+      role:role?.id || '', permissions:role?.permissions || '[]'})
+    on('grantMedia'+i, () => {
+      if (!rights.length || confirm('Grant @'+x.who+' these permissions? '+rights.join(', '))) return decide('approve')
+    })
+    on('denyMedia'+i, () => decide('decline'))
+  })
+}

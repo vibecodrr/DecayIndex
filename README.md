@@ -61,7 +61,11 @@ Attach up to four photos to a spot, place comment, topic or reply. Tap a thumbna
 
 **Admin → Requests** lets the owner review, approve or decline applications. **Members** shows join dates, last activity, session and contribution counts, and invitation history. The owner can edit profiles, end sessions, cancel outstanding invitations, suspend or restore members and moderate discussions.
 
-Use **Admin → Roles** to create badges with a custom name, colour and one of 12 icons. Assign them in **Members → Manage**. Permissions add up across roles and cover access decisions, member activity, forum moderation and public spot moderation. Leave every permission off for a cosmetic badge. Removing a role revokes its grants. Only the owner can manage roles, account security and site admins. Permission to moderate public spots never opens private maps.
+Use **Admin → Roles** to create badges with a custom name, solid colour or two-colour gradient and one of 24 icons. Assign them in **Members → Manage**. Permissions add up across roles and cover access decisions, member activity, forum moderation and public spot moderation. Leave every permission off for a cosmetic badge. Removing a role revokes its grants. Only the owner can manage roles, account security and site admins. Permission to moderate public spots never opens private maps.
+
+**Media applications** are available on your own profile and in Account settings. Submit your platform and username for owner review in **Admin → Media**. Approval assigns the existing Media role or creates a badge without permissions if the role does not exist. The submitted handle stays out of your public profile.
+
+**Top Poster**, **Top 5 Poster** and **Top 10 Poster** are automatic, cosmetic badges. Each member displays only their highest tier. Rankings count original forum posts across all time, excluding replies, deleted posts and suspended accounts. Ties favour the member who reached the total earlier.
 
 **Example Account** opens a read-only preview with sample data and the welcome tour. Exit to return to Administration. The overview includes weekly activity and content totals.
 

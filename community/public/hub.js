@@ -183,6 +183,18 @@ const icons = {
   edit: 'M16 4l4 4M3 21l5-1L21 7l-4-4L4 16z',
   camera: 'M3 7h4l2-3h6l2 3h4v13H3zM12 10a3.5 3.5 0 1 0 .1 0',
   check: 'M4 12l5 5L20 6',
+  film: 'M3 4h18v16H3zM7 4v16M17 4v16M3 9h4m10 0h4M3 15h4m10 0h4M7 12h10',
+  heart: 'M12 21 4 13C-3 6 7-1 12 6c5-7 15 0 8 7z',
+  gem: 'M2 9l5-6h10l5 6-10 12zM2 9h20M8 9l4 12 4-12-4-6z',
+  flag: 'M5 22V4q4-3 8 0t7 0v10q-4 3-8 0t-7 0',
+  eye: 'M2 12q10-16 20 0-10 16-20 0M12 9a3 3 0 1 0 .1 0',
+  moon: 'M20 15A9 9 0 0 1 9 3a9.4 9.4 0 1 0 11 12z',
+  flame: 'M12 22c-9 0-10-10-4-15l2 5q4-4 2-10c12 9 10 20 0 20z',
+  globe: 'M12 2a10 10 0 1 0 .1 0M2 12h20M12 2q-9 10 0 20 9-10 0-20',
+  music: 'M9 18V5l12-2v13M9 9l12-2M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 16a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  trophy: 'M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 7 6 7M18 5h4q0 7-6 7M12 14v7M7 21h10',
+  key: 'M10 14a6 6 0 1 1 3 3l-5 5H2v-5l3-3zM16 7h.1',
+  aperture: 'M12 2a10 10 0 1 0 .1 0M12 2l6 11M22 12H10M17 21l-6-11M2 12h8M6 4l6 11M6 20l6-11',
   star: 'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
   bolt: 'M14 2 4 14h7l-1 8 10-12h-7z',
   crown: 'M3 6l5 5 4-8 4 8 5-5-2 12H5zM6 21h12',
@@ -203,9 +215,14 @@ const avatar = (u, size = 34) =>
     ? '<img src="/media/' + u.avatar + '" alt="">'
     : esc((u.display || u.id).slice(0, 1).toUpperCase())) +
   '</span>'
+function gradientInk(a,b) {
+  const brightness = colour => [1,3,5].reduce((sum,index,i) =>
+    sum + parseInt(colour.slice(index,index+2),16) * [.299,.587,.114][i], 0)
+  return brightness(a) + brightness(b) > 270 ? '#0b100f' : '#fff'
+}
 const badge = (r) =>
-  '<span class="badge" style="--tone:' +
-  r.color +
+  '<span class="badge' + (r.gradient ? ' blend' : '') + '" style="--tone:' +
+  r.color + (r.gradient ? ';--end:' + r.gradient + ';--ink:' + gradientInk(r.color,r.gradient) : '') +
   '">' +
   icon(r.symbol || 'check') +
   esc(r.title) +
@@ -213,7 +230,7 @@ const badge = (r) =>
 function badges(u, ranks = user.ranks) {
   const ids = JSON.parse(u.badges || '[]')
   return (
-    '<div class="badges">' +
+    '<div class="badges">' + posterBadge(u.id) +
     ranks
       .filter((r) => ids.includes(r.id))
       .map(badge)
@@ -1518,9 +1535,11 @@ async function profile(id = user.who) {
     own = u.id === user.who
   if (own) {
     user.me = u
+    user.mediaState = d.mediaState
     titlebar()
   }
   user.ranks = d.ranks
+  user.posters = d.posters
   const style = appearance(u)
   const images = [...d.posts, ...d.spots]
     .sort((a, b) => (b.created || b.updated) - (a.created || a.updated))
@@ -1565,6 +1584,7 @@ async function profile(id = user.who) {
         ? '<p class="tagline">' + esc(style.tagline) + '</p>'
         : '') +
       badges(u) +
+      (own ? mediaButton('applyMedia') : '') +
       socials(u) +
       '<div class="interests">' +
       style.interests
@@ -1627,6 +1647,7 @@ async function profile(id = user.who) {
     )
   })
   $(style.tab).click()
+  on('applyMedia', () => mediaForm(true))
   on('settings', account)
   on('follow', async (e) => {
     e.currentTarget.disabled = true
@@ -1641,6 +1662,7 @@ function account() {
     '<p>Signed in as @' +
       esc(user.who) +
       '</p>' +
+      mediaButton('accountMedia') +
       preferencesMarkup() +
       btn('tourAgain', 'Replay introduction') +
       btn('inviteMe', 'My invitation', 'primary') +
@@ -1656,6 +1678,7 @@ function account() {
       ext('https://github.com/vibecodrr/DecayIndex', 'GitHub') +
       '<a href="/android.apk">Android ↓</a></footer>',
   )
+  on('accountMedia', () => mediaForm(false))
   bindPreferences()
   on('tourAgain', () => tour(false))
   on('devices', () => location.assign('/login'))
@@ -1781,6 +1804,7 @@ async function people() {
     d = await api('directory')
   if (n !== sequence) return
   user.ranks = d.ranks
+  user.posters = d.posters
   panel(
     'people',
     '<small class="eyebrow">Community</small><h2>Explorers</h2><input id="memberSearch" type="search" placeholder="Search members"><div class="tabs">' +
@@ -1881,6 +1905,7 @@ async function forum() {
     [rows, d] = await Promise.all([api('forum'), api('directory')])
   if (n !== sequence) return
   user.ranks = d.ranks
+  user.posters = d.posters
   panel(
     'forum',
     '<div class="row"><div><small class="eyebrow">Community</small><h2>Field notes</h2></div>' +
@@ -1930,6 +1955,7 @@ async function thread(id) {
   if (n !== sequence) return
   if (!rows.length) return forum()
   user.ranks = d.ranks
+  user.posters = d.posters
   panel(
     'forum',
     '<div class="row">' +
@@ -1977,6 +2003,7 @@ async function admin(section = 'queue') {
     d = await api('admin')
   if (n !== sequence) return
   user.ranks = d.ranks
+  user.posters = d.posters
   if (section === 'queue' && !allowed('requests')) section = 'members'
   if (section === 'members' && !allowed('members')) section = 'queue'
   const pending = d.requests.filter((r) => r.state === 'pending')
@@ -1990,12 +2017,13 @@ async function admin(section = 'queue') {
       metric(allowed('members') ? d.users.filter((u) => u.blocked).length : '—', 'Suspended') +
       '</div>' +
       adminSummary(d) +
-      '<div class="tabs">' +
+      '<div class="tabs adminTabs">' +
       [
         ...(allowed('requests') ? [['queue', 'Requests']] : []),
         ...(allowed('members') ? [['members', 'Members']] : []),
         ...(user.owner
           ? [
+              ['media', 'Media' + (d.mediaRequests?.length ? ' · ' + d.mediaRequests.length : '')],
               ['ranks', 'Roles'],
               ['codes', 'Codes'],
             ]
@@ -2009,7 +2037,7 @@ async function admin(section = 'queue') {
   )
   on('example', openExample)
   on('refresh', () => admin(section))
-  for (const id of ['queue', 'members', 'ranks', 'codes'])
+  for (const id of ['queue', 'members', 'media', 'ranks', 'codes'])
     on(id, () => admin(id))
   const run = async (action, p) => {
     await api(action, p)
@@ -2018,7 +2046,9 @@ async function admin(section = 'queue') {
     notify('Changes saved')
   }
   const box = $('adminBody')
-  if (section === 'codes') {
+  if (section === 'media') {
+    mediaQueue(box, d, run)
+  } else if (section === 'codes') {
     box.innerHTML =
       btn('issue', 'Generate access code', 'primary') +
       '<p>Each code admits one person. No limit on total codes. Revoke unused codes below.</p>' +
@@ -2225,13 +2255,19 @@ async function admin(section = 'queue') {
         form(
           'rank',
           field('title', 'Name', 24, r.title || '') +
-            '<label>Badge colour</label><input type="color" name="color" value="' +
-            (r.color || '#95d6ff') + '">' + roleOptions(r),
+            badgeControls(r) + roleOptions(r),
           'Save role',
         ) + (r.id ? btn('removeRank', 'Delete role', 'danger wide') : ''),
       )
+      const preview = () => {
+        const data = Object.fromEntries(new FormData($('rank')))
+        $('rankPreview').innerHTML = badge({...data,title:data.title || 'Preview', gradient:data.blend ? data.gradient : ''})
+        $('endColour').hidden = !data.blend
+      }
+      $('rank').oninput = preview
+      preview()
       submit('rank', (p) => run('rank', {
-        id: r.id, ...p, permissions: new FormData($('rank')).getAll('permissions'),
+        id: r.id, ...p, gradient: p.blend ? p.gradient : '', permissions: new FormData($('rank')).getAll('permissions'),
       }))
       on('removeRank', () => {
         if (confirm('Remove this role from all members?'))
@@ -2338,7 +2374,7 @@ async function route(initialHome) {
   if (k === 'members') return people()
   if (k === 'admin' && user.admin)
     return admin(
-      (user.owner ? ['members', 'ranks', 'codes'] : ['members']).includes(id)
+      (user.owner ? ['members', 'media', 'ranks', 'codes'] : ['members']).includes(id)
         ? id
         : 'queue',
     )

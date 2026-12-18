@@ -195,7 +195,7 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
         "style TEXT DEFAULT '{}'",
         "recovery TEXT DEFAULT ''",
       ],
-      ranks: ["symbol TEXT DEFAULT 'check'", "permissions TEXT DEFAULT '[]'"],
+      ranks: ["gradient TEXT DEFAULT ''", "symbol TEXT DEFAULT 'check'", "permissions TEXT DEFAULT '[]'"],
       maps: ["color TEXT DEFAULT '#c3ef87'", "description TEXT DEFAULT ''"],
       members: ['manager INTEGER DEFAULT 0'],
       spots: ['risk INTEGER DEFAULT 0'],
@@ -210,6 +210,9 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
 CREATE TABLE IF NOT EXISTS ratings(spot TEXT,member TEXT,stars INTEGER,PRIMARY KEY(spot,member));
 CREATE TRIGGER IF NOT EXISTS clearvotes AFTER DELETE ON spots BEGIN DELETE FROM ratings WHERE spot=old.id; END;
 CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,blocked ON accounts BEGIN DELETE FROM recoveries WHERE who=old.id; END;`)
+    this.q(`CREATE TABLE IF NOT EXISTS media_requests(
+      who TEXT PRIMARY KEY, platform TEXT, username TEXT, created INTEGER, state TEXT);
+      CREATE INDEX IF NOT EXISTS bytopic_author ON posts(parent,author);`)
     // Retire only legacy built-ins. Unrelated custom badges remain assigned.
     if (this.one('SELECT id FROM ranks WHERE fixed=1')) {
       ctx.storage.transactionSync(() => {
@@ -578,6 +581,23 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       const profile = (id) =>
         one('SELECT ' + fields + ' FROM accounts WHERE id=? AND blocked=0', id)
       const ranks = () => q('SELECT * FROM ranks ORDER BY rowid')
+      const posters = () => q(`SELECT author, count(*) total FROM posts
+        JOIN accounts ON accounts.id=posts.author WHERE parent='' AND blocked=0
+        GROUP BY author ORDER BY total DESC, max(posts.created), author LIMIT 10`)
+      const mediaRole = () => one("SELECT * FROM ranks WHERE lower(title)='media'")
+      const hasMedia = account => JSON.parse(account.badges).includes(mediaRole()?.id)
+      const mediaState = () => hasMedia(user) ? 'approved' :
+        one('SELECT state FROM media_requests WHERE who=?', who)?.state || ''
+      if (a === 'applyMedia') {
+        this.rate('mediaRequest'+who, 5, 60000)
+        const username = str(p.username, 61).replace(/^@/, '')
+        ok(['Instagram','TikTok','YouTube','X','GitHub'].includes(p.platform) &&
+          /^[a-zA-Z0-9_.-]{1,60}$/.test(username) && !/^\.+$/.test(username),
+          'Enter your username, without a link.', 400)
+        ok(!['approved','pending'].includes(mediaState()), 'Already approved or awaiting review.', 409)
+        q("INSERT OR REPLACE INTO media_requests VALUES(?,?,?,?,'pending')", who, p.platform, username, now)
+        return reply({})
+      }
       const mediaFor = (id) =>
         q('SELECT id FROM images WHERE parent=? ORDER BY rowid', id).map(
           (x) => x.id,
@@ -697,6 +717,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               ' FROM accounts WHERE blocked=0 ORDER BY created DESC',
           ),
           ranks: ranks(),
+          posters: posters(),
         })
       if (a === 'profile') {
         const id = handle(p.name || who),
@@ -706,6 +727,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         ok(person, 'Member unavailable', 404)
         return reply({
           person,
+          mediaState: id === who ? mediaState() : undefined,
           following: !!one(
             'SELECT target FROM follows WHERE member=? AND target=?',
             who,
@@ -716,6 +738,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
             id,
           ).n,
           ranks: ranks(),
+          posters: posters(),
           posts: q(
             'SELECT id,title,body,created,parent FROM posts WHERE author=? ORDER BY created DESC LIMIT 30',
             id,
@@ -848,11 +871,13 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           admin,
           permissions,
           welcome: !user.introduced,
+          mediaState: mediaState(),
           owner,
           referrals: q('SELECT id FROM accounts WHERE sponsor=?', who),
           me: profile(who),
           recovery: user.recovery,
           ranks: ranks(),
+          posters: posters(),
           invite: one(
             'SELECT token,expires,used FROM invitations WHERE issuer=?',
             who,
@@ -1210,6 +1235,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       }
       if (a === 'admin')
         return reply({
+          mediaRequests: owner ? q("SELECT who,platform,username,media_requests.created FROM media_requests JOIN accounts ON accounts.id=who WHERE state='pending' AND blocked=0 ORDER BY media_requests.created") : [],
           codes: owner
             ? q(
                 'SELECT token,created FROM passes WHERE used IS NULL ORDER BY created DESC',
@@ -1224,6 +1250,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
             now,
           ),
           ranks: ranks(),
+          posters: posters(),
         })
       if (a === 'decision') {
         ok(can('requests'))
@@ -1255,6 +1282,30 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         })
       }
       ok(owner)
+      if (a === 'reviewMedia') {
+        const id = handle(p.name)
+        return tx(() => {
+          const request = one("SELECT created FROM media_requests WHERE who=? AND state='pending'", id)
+          ok(request && request.created === p.created, 'Already reviewed. Refresh the queue.', 409)
+          ok(['approve','decline'].includes(p.decision), 'Choose approve or decline.', 400)
+          if (p.decision === 'approve') {
+            const member = one('SELECT badges FROM accounts WHERE id=? AND blocked=0', id)
+            ok(member, 'Account unavailable', 404)
+            let role = mediaRole()
+            ok((role?.id || '') === p.role && (role?.permissions || '[]') === p.permissions,
+              'Media role changed. Refresh before approving.', 409)
+            if (!role) {
+              role = { id: random() }
+              q("INSERT INTO ranks(id,title,color,fixed,symbol,gradient) VALUES(?,'Media','#ffcc83',0,'camera','#ff86c7')",role.id)
+            }
+            const badges = [...new Set([...JSON.parse(member.badges),role.id])]
+            ok(badges.length <= 12, 'Remove a role first. Maximum 12.', 409)
+            q('UPDATE accounts SET badges=? WHERE id=?', JSON.stringify(badges), id)
+            q('DELETE FROM media_requests WHERE who=?',id)
+          } else q("UPDATE media_requests SET state='declined',username='',platform='' WHERE who=?",id)
+          return reply({})
+        })
+      }
       if (a === 'staff') {
         const id = handle(p.name)
         ok(id !== who && one('SELECT id FROM accounts WHERE id=?', id))
@@ -1263,13 +1314,15 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       }
       if (a === 'rank') {
         const name = str(p.title, 24)
+        const gradient = p.gradient ?? ''
+        ok(typeof gradient === 'string' && (!gradient || /^#[a-f0-9]{6}$/i.test(gradient)), 'Invalid gradient', 400)
         const symbol = p.symbol ?? 'check'
         const selected = p.permissions ?? []
-        ok(['check','camera','admin','maps','forum','high','star','bolt','crown','compass','layers','people'].includes(symbol) &&
+        ok(['check','camera','admin','maps','forum','high','star','bolt','crown','compass','layers','people','film','heart','gem','flag','eye','moon','flame','globe','music','trophy','key','aperture'].includes(symbol) &&
           Array.isArray(selected) && selected.every(key => grants.includes(key)), 'Invalid icon or permissions', 400)
         const rights = JSON.stringify([...new Set(selected)])
         ok(
-          /^#[a-f0-9]{6}$/i.test(p.color),
+          typeof p.color === 'string' && /^#[a-f0-9]{6}$/i.test(p.color),
           'Invalid rank',
           400,
         )
@@ -1281,8 +1334,8 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         if (p.id) {
           const rank = one('SELECT * FROM ranks WHERE id=?', str(p.id, 64))
           ok(rank && !rank.fixed, 'Built-in ranks cannot be modified.')
-          q('UPDATE ranks SET title=?,color=?,symbol=?,permissions=? WHERE id=?', name, p.color, symbol, rights, p.id)
-        } else q('INSERT INTO ranks(id,title,color,fixed,symbol,permissions) VALUES(?,?,?,0,?,?)', random(), name, p.color, symbol, rights)
+          q('UPDATE ranks SET title=?,color=?,symbol=?,permissions=?,gradient=? WHERE id=?', name, p.color, symbol, rights, gradient, p.id)
+        } else q('INSERT INTO ranks(id,title,color,fixed,symbol,permissions,gradient) VALUES(?,?,?,0,?,?,?)', random(), name, p.color, symbol, rights, gradient)
         return reply({})
       }
       if (a === 'removeRank') {
