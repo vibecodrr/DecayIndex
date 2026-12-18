@@ -55,7 +55,20 @@ const rank = (await owner('admin')).ranks.find(
   (r) => r.title === 'Test ' + name,
 )
 await owner('assign', { name, ranks: ['owner'] }, 400)
-await owner('assign', { name, ranks: ['verified', rank.id] })
+assert.equal((await a('home')).welcome, true)
+await a('introduced')
+assert.equal((await a('home')).welcome, false)
+await owner('assign', { name, ranks: [rank.id] })
+await owner('rank', { ...rank, symbol: 'star', permissions: ['members'] })
+assert.deepEqual((await a('admin')).requests, [])
+await a('decision', { name }, 403)
+await a('issue', {}, 403)
+await owner('rank', { ...rank, permissions: ['requests'] })
+assert.deepEqual((await a('admin')).users, [])
+await owner('rank', { ...rank, permissions: ['owner'] }, 400)
+await owner('removeRank', { id: rank.id })
+await a('admin', {}, 403)
+assert.equal((await a('home')).me.badges, '[]')
 await a('assign', { name, ranks: ['dev'] }, 403)
 const profile = {
   name,
@@ -110,14 +123,20 @@ const photo = Buffer.concat([
   Buffer.alloc(150),
   Buffer.from([255, 217]),
 ]).toString('base64')
+await a('updateProfile', { ...profile, avatar: photo })
+const avatar = (await a('devices')).find(x => x.id === name).avatar
+assert.ok(avatar)
+assert.equal(await a.media(avatar), 200)
 await b('spot', {
   map,
+  risk: 3,
   lat: 53.479,
   lon: -2.24,
   title: 'Test',
   photos: [photo],
 })
 const pin = (await a('map', { map })).spots[0]
+assert.equal(pin.risk, 3)
 assert.equal(await b.media(pin.photos[0]), 200)
 await a('spot', { ...pin, title: 'Updated' })
 assert.equal((await b('map', { map })).spots[0].title, 'Updated')
@@ -161,7 +180,18 @@ const messages = await b('thread', { id: topic })
 assert.equal(messages.length, 2)
 assert.equal(await a.media(messages[1].photos[0]), 200)
 await a('deletePost', { id: topic }, 403)
-await owner('deletePost', { id: topic })
+const modTitle = 'Mod ' + name
+await owner('rank', { title: modTitle, color: '#8877ff', permissions: ['forum'] })
+const mod = (await owner('admin')).ranks.find(r => r.title === modTitle)
+await owner('assign', { name, ranks: [mod.id] })
+await a('deletePost', { id: topic })
+await a('admin', {}, 403)
+await owner('rank', { ...mod, permissions: ['spots'] })
+await owner('assign', { name: second, ranks: [mod.id] })
+await b('map', { map }, 403)
+await b('spot', { ...pub, title:'Moderated', map:'public', lat:53.479, lon:-2.24 })
+await owner('removeRank', { id: mod.id })
+await b('deleteSpot', { ...pub, map:'public' }, 403)
 assert.equal(await a.media(messages[1].photos[0]), 404)
 
 await a('rateSpot', { ...pub, stars: 1 })

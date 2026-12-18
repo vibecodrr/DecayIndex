@@ -34,6 +34,8 @@ A boarded-up mill might have closed years ago, or it might be halfway through a 
 
 [Quick Log In](https://decayindex.co.uk/login) can remember up to three signed-in accounts in one browser profile or Android app. Select **Add account** on the login page, or tap your avatar and choose **Switch or add account**. Tap a name to switch. The × button signs that account out. Anyone with access to your device can use its saved sessions, so only save accounts on personal devices.
 
+Select your avatar and open **Account settings** for themes, animations, performance mode and the welcome tour. Appearance settings are saved on the device. The DecayIndex logo returns to Quick Log In without signing out.
+
 **Account recovery** is optional. In **Account settings**, link an email address using your current password. Clear the address to unlink it. If you forget your password, email [support@decayindex.co.uk](mailto:support@decayindex.co.uk) from that address and include your username. Support checks ownership manually. Only you and the owner can see the address. Never send your password.
 
 ## Your profile and photos
@@ -47,6 +49,7 @@ Attach up to four photos to a spot, place comment, topic or reply. Tap a thumbna
 - **Satellite view** opens by default. Switch to **Streets** for road labels, or tap ◎ to centre on your location after granting permission. On mobile, tap or swipe the panel handle for extra space.
 - **Place pages** open when you select a marker. Add comments and photographs, or copy the pin to another map. Review the destination, audience, coordinates, text and photos before publishing. From the preview, choose **Continue editing** to revise anything. Public spots can carry a member-reported risk level from 1 to 5. Unrated means no assessment. Members can also rate a public spot from one to five stars. Each account gets one vote per spot and can change or clear it. Stars and risk reports are independent. No rating guarantees safe access.
 - **Maps** has a community map for approved members, private maps for your own use and shared maps for invited editors. Select a map, then tap a location or use **Pin map centre**. Shared editors must accept before adding, changing or removing spots. Photos and comments follow the same map permissions. **Manage** lets you rename a map, set a description and pin colour, enable sharing and promote accepted editors to map admins. Map admins can edit settings and invite members. Only the owner can promote map admins or delete the map.
+- **Layers** switches between satellite, streets and optional 3D terrain. The terrain viewer uses [MapLibre GL JS 5.15.0](community/public/terrain/LICENSE.txt), Esri imagery and [Mapzen elevation on AWS](https://registry.opendata.aws/terrain-tiles/). It requires WebGL and shows terrain with 1.3× elevation, without building meshes. The normal map works independently. Pins reflect member-reported difficulty, with filters for photos, rating and author.
 - **Import markers from a file** previews UK points from KML, KMZ, GPX waypoints, GeoJSON and CSV. Export markers from Google My Maps, Google Earth or Map Marker. Choose a new private map or an existing destination. Files stay on your device. Confirmed points upload in batches. Identical titles and coordinates are skipped. Use up to 5,000 markers and 16 MB per file. Export coordinates if a Google list only contains links. Attached media, custom styles, tracks and folder hierarchy are omitted.
 - **Finder** compares UK map records, public photographs, local reporting and heritage sources. Open **Research tools** to inspect a smaller area, review imagery and save leads to your map.
 - **Deep scan** builds a list of buildings and groups unnamed properties by street where possible. Review the planned search count before starting. Searching for disuse, history and reuse through Serper can use a large number of credits.
@@ -58,7 +61,9 @@ Attach up to four photos to a spot, place comment, topic or reply. Tap a thumbna
 
 **Admin → Requests** lets the owner review, approve or decline applications. **Members** shows join dates, last activity, session and contribution counts, and invitation history. The owner can edit profiles, end sessions, cancel outstanding invitations, suspend or restore members and moderate discussions.
 
-Use **Ranks** to create, recolour or remove custom badges. Assign multiple ranks from the member’s **Manage** panel. Built-in badges include Owner, Verified, Media, Contributor, Dev and Photographer. Only the owner can appoint site admins, assign ranks or change other profiles. Site admins can process applications and moderate public content. Their role gives no access to other members’ private maps.
+Use **Admin → Roles** to create badges with a custom name, colour and one of 12 icons. Assign them in **Members → Manage**. Permissions add up across roles and cover access decisions, member activity, forum moderation and public spot moderation. Leave every permission off for a cosmetic badge. Removing a role revokes its grants. Only the owner can manage roles, account security and site admins. Permission to moderate public spots never opens private maps.
+
+**Example Account** opens a read-only preview with sample data and the welcome tour. Exit to return to Administration. The overview includes weekly activity and content totals.
 
 Under **Admin → Codes**, the owner can create as many single-use access codes as needed, copy a code or link, and revoke unused codes. These codes are independent of each member’s one referral invite.
 

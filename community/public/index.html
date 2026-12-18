@@ -11,13 +11,14 @@
     <link rel="icon" href="/mark.svg" />
     <link rel="preload" as="image" href="/mill.webp" />
     <link rel="stylesheet" href="/leaflet.css" />
-    <link rel="stylesheet" href="/hub.css?v=motion3" />
+    <link rel="stylesheet" href="/hub.css?v=atlas4" />
     <!-- Remove this script to restore standard login and Maps immediately. -->
     <script defer src="/christmas.js"></script>
     <script defer src="/leaflet.js"></script>
     <script defer src="/import.js"></script>
 
-    <script defer src="/hub.js?v=motion3"></script>
+    <script defer src="/experience.js?v=atlas4"></script>
+    <script defer src="/hub.js?v=atlas4"></script>
   </head>
   <body>
     <main id="gate">
@@ -43,7 +44,6 @@
           <div id="auth"><div class="busy"></div></div>
         </section>
       </div>
-      <button type="button" class="motionSwitch" hidden></button>
       <button class="exploreBelow plain" id="exploreBelow">
         Explore features <span>↓</span>
       </button>
@@ -65,8 +65,13 @@
     <button id="toTop" class="glass" hidden aria-label="Back to top">↑</button>
     <div id="app" hidden>
       <div id="map"></div>
+      <section id="terrain" hidden aria-label="3D terrain">
+        <div id="relief"></div>
+        <button id="flatMap" class="glass">← Back to 2D</button>
+        <p id="terrainStatus" role="status">Loading terrain…</p>
+      </section>
       <header class="glass">
-        <button id="brand" aria-label="Home" class="wordmark">
+        <button id="brand" aria-label="Back to login" class="wordmark">
           <img src="/mark.svg" alt="" />Decay<span>Index</span>
         </button>
         <div class="actions">
@@ -89,7 +94,7 @@
         <button id="locate" aria-label="My location" title="My location">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M21.5 2.5 14 22l-3.1-8.9L2 10z" stroke="currentColor" stroke-linejoin="round" /></svg>
           <span>My location</span></button
-        ><button id="basemap">Streets</button>
+        ><button id="basemap" title="Map layers" aria-label="Map layers"><span class="tileSample"></span>Layers</button>
       </div>
       <aside id="panel" class="glass"></aside>
       <button id="collapse" class="glass">Full map</button>
@@ -97,7 +102,6 @@
     </div>
     <dialog id="directoryMenu" class="glass" aria-labelledby="menuHeading">
       <div class="row"><h2 id="menuHeading">Features</h2><button id="dismissMenu" aria-label="Close menu">×</button></div>
-      <button type="button" class="motionSwitch" hidden></button>
       <div id="destinations"></div>
     </dialog>
     <dialog id="modal" class="glass"></dialog>

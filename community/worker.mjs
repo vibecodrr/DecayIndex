@@ -180,7 +180,7 @@ export class Hub extends DurableObject {
       "INSERT OR IGNORE INTO accounts(id,secret,created,badges) VALUES('vibecodrr',?,?,?)",
       env.BOOTSTRAP,
       Date.now(),
-      '["owner","verified"]',
+      '[]',
     )
     this
       .q(`CREATE TABLE IF NOT EXISTS passes(token TEXT PRIMARY KEY,issuer TEXT,used TEXT,created INTEGER);
@@ -190,10 +190,12 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
     for (const [table, columns] of Object.entries({
       accounts: [
         'staff INTEGER DEFAULT 0',
+        'introduced INTEGER DEFAULT 1',
         "links TEXT DEFAULT '{}'",
         "style TEXT DEFAULT '{}'",
         "recovery TEXT DEFAULT ''",
       ],
+      ranks: ["symbol TEXT DEFAULT 'check'", "permissions TEXT DEFAULT '[]'"],
       maps: ["color TEXT DEFAULT '#c3ef87'", "description TEXT DEFAULT ''"],
       members: ['manager INTEGER DEFAULT 0'],
       spots: ['risk INTEGER DEFAULT 0'],
@@ -208,20 +210,20 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
 CREATE TABLE IF NOT EXISTS ratings(spot TEXT,member TEXT,stars INTEGER,PRIMARY KEY(spot,member));
 CREATE TRIGGER IF NOT EXISTS clearvotes AFTER DELETE ON spots BEGIN DELETE FROM ratings WHERE spot=old.id; END;
 CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,blocked ON accounts BEGIN DELETE FROM recoveries WHERE who=old.id; END;`)
-    for (const [title, color] of [
-      ['Owner', '#d1ff79'],
-      ['Verified', '#69c4ff'],
-      ['Media', '#ffa889'],
-      ['Contributor', '#e8cb7e'],
-      ['Dev', '#b89cff'],
-      ['Photographer', '#6fe1ca'],
-    ])
-      this.q(
-        'INSERT OR IGNORE INTO ranks VALUES(?,?,?,1)',
-        title.toLowerCase(),
-        title,
-        color,
-      )
+    // Retire only legacy built-ins. Unrelated custom badges remain assigned.
+    if (this.one('SELECT id FROM ranks WHERE fixed=1')) {
+      ctx.storage.transactionSync(() => {
+        this.q(`UPDATE accounts SET badges=(
+          SELECT json_group_array(value) FROM json_each(accounts.badges)
+          WHERE value IN (SELECT id FROM ranks WHERE fixed=0)
+        ) WHERE badges!='[]'`)
+        this.q('DELETE FROM ranks WHERE fixed=1')
+      })
+    }
+    this.q(`CREATE INDEX IF NOT EXISTS bysponsor ON accounts(sponsor);
+      CREATE INDEX IF NOT EXISTS bycommenter ON comments(author);
+      CREATE INDEX IF NOT EXISTS byreviewer ON ratings(member);
+      CREATE INDEX IF NOT EXISTS byowner ON maps(owner);`)
   }
   rate(key, max, ms) {
     const q = this.q,
@@ -259,7 +261,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         const rows = []
         hashes.forEach((hash, i) => {
           const u = one(
-            'SELECT id,display,accent FROM sessions JOIN accounts ON who=id WHERE hash=? AND expires>? AND blocked=0',
+            'SELECT id,display,accent,avatar FROM sessions JOIN accounts ON who=id WHERE hash=? AND expires>? AND blocked=0',
             hash,
             Date.now(),
           )
@@ -271,7 +273,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       const jar = (list) => list.map((x) => x.token).join('.')
       if (a === 'devices')
         return reply(
-          saved().map(({ id, display, accent }) => ({ id, display, accent })),
+          saved().map(({ id, display, accent, avatar }) => ({ id, display, accent, avatar })),
         )
       if (a === 'switch' || a === 'forget') {
         const list = saved(),
@@ -404,7 +406,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               'This invitation is no longer available. Ask the owner for access.',
             )
             q(
-              'INSERT INTO accounts(id,secret,created,sponsor) VALUES(?,?,?,?)',
+              'INSERT INTO accounts(id,secret,created,sponsor,introduced) VALUES(?,?,?,?,0)',
               name,
               verified,
               now,
@@ -456,7 +458,13 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       ok(user, 'Sign in to continue', 401)
       const who = user.id,
         owner = who === 'vibecodrr',
-        admin = owner || !!user.staff
+        staff = owner || !!user.staff
+      const grants = ['requests', 'members', 'forum', 'spots']
+      const permissions = staff ? grants : user.badges === '[]' ? [] :
+        q('SELECT DISTINCT p.value AS grantName FROM ranks r JOIN json_each(r.permissions) p WHERE r.id IN (SELECT value FROM json_each(?))', user.badges)
+          .map(row => row.grantName)
+      const can = key => permissions.includes(key)
+      const admin = can('requests') || can('members')
       if (p.acting)
         ok(p.acting === who, 'Account switched. Reload the page.', 401)
       if (a === 'email' || a === 'resetLink') {
@@ -692,7 +700,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         })
       if (a === 'profile') {
         const id = handle(p.name || who),
-          person = admin
+          person = can('members')
             ? one('SELECT ' + fields + ',blocked FROM accounts WHERE id=?', id)
             : profile(id)
         ok(person, 'Member unavailable', 404)
@@ -830,10 +838,16 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         return reply(one('SELECT * FROM invitations WHERE issuer=?', who))
       }
 
+      if (a === 'introduced') {
+        q('UPDATE accounts SET introduced=1 WHERE id=?', who)
+        return reply({})
+      }
       if (a === 'home')
         return reply({
           who,
           admin,
+          permissions,
+          welcome: !user.introduced,
           owner,
           referrals: q('SELECT id FROM accounts WHERE sponsor=?', who),
           me: profile(who),
@@ -895,7 +909,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               'SELECT * FROM comments WHERE spot=? ORDER BY created DESC',
               x.id,
             ).map(gallery),
-            manage: manages(m) || (admin && m.kind === 'public'),
+            manage: manages(m) || (can('spots') && m.kind === 'public'),
           })
         this.rate('comment' + who, 15, 60000)
         return tx(() => {
@@ -920,7 +934,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               c &&
                 (c.author === who ||
                   manages(m) ||
-                  (admin && m.kind === 'public')),
+                  (can('spots') && m.kind === 'public')),
             )
             q('DELETE FROM images WHERE parent=?', c.id)
             q('DELETE FROM comments WHERE id=?', c.id)
@@ -1099,7 +1113,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
             str(p.id, 64),
             m.id,
           )
-          ok(x && (m.kind !== 'public' || x.author === who || admin))
+          ok(x && (m.kind !== 'public' || x.author === who || can('spots')))
           if (a === 'deleteSpot') {
             q('DELETE FROM images WHERE parent=?', p.id)
             q('DELETE FROM spots WHERE id=?', p.id)
@@ -1130,7 +1144,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               who,
               ...fields,
             )
-          if (m.kind === 'public' && p.risk !== undefined) {
+          if (p.risk !== undefined) {
             ok(
               Number.isInteger(p.risk) && p.risk >= 0 && p.risk <= 5,
               'Invalid risk level',
@@ -1166,7 +1180,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       }
       if (a === 'deletePost') {
         const post = one('SELECT author FROM posts WHERE id=?', str(p.id, 64))
-        ok(post && (admin || post.author === who))
+        ok(post && (can('forum') || post.author === who))
         q(
           'DELETE FROM likes WHERE post IN(SELECT id FROM posts WHERE id=? OR parent=?)',
           p.id,
@@ -1201,17 +1215,18 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
                 'SELECT token,created FROM passes WHERE used IS NULL ORDER BY created DESC',
               )
             : [],
-          requests: q(
+          requests: !can('requests') ? [] : q(
             "SELECT id,note,state,created FROM applications ORDER BY state='pending' DESC,created DESC",
           ),
-          users: q(
+          users: !can('members') ? [] : q(
             (owner ? 'SELECT u.recovery,' : 'SELECT ') +
-              'u.id,staff,display,avatar,badges,blocked,seen,created,sponsor,(SELECT COUNT(*) FROM posts WHERE author=u.id) posts,(SELECT COUNT(*) FROM spots WHERE author=u.id) spots,(SELECT COUNT(*) FROM maps WHERE owner=u.id) maps,(SELECT COUNT(*) FROM sessions WHERE who=u.id AND expires>?) sessions,(SELECT used FROM invitations WHERE issuer=u.id) invited,(SELECT expires FROM invitations WHERE issuer=u.id AND used IS NULL) expires FROM accounts u ORDER BY created DESC',
+              'u.id,staff,display,avatar,badges,blocked,seen,created,sponsor,region,accent,introduced,(SELECT COUNT(*) FROM comments WHERE author=u.id) comments,(SELECT COUNT(*) FROM ratings WHERE member=u.id) ratings,(SELECT COUNT(*) FROM follows WHERE target=u.id) followers,(SELECT COUNT(*) FROM accounts WHERE sponsor=u.id) referrals,(SELECT COUNT(*) FROM posts WHERE author=u.id) posts,(SELECT COUNT(*) FROM spots WHERE author=u.id) spots,(SELECT COUNT(*) FROM maps WHERE owner=u.id) maps,(SELECT COUNT(*) FROM sessions WHERE who=u.id AND expires>?) sessions,(SELECT used FROM invitations WHERE issuer=u.id) invited,(SELECT expires FROM invitations WHERE issuer=u.id AND used IS NULL) expires FROM accounts u ORDER BY created DESC',
             now,
           ),
           ranks: ranks(),
         })
       if (a === 'decision') {
+        ok(can('requests'))
         const id = handle(p.name)
         return tx(() => {
           const app = one('SELECT * FROM applications WHERE id=?', id)
@@ -1227,7 +1242,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               409,
             )
             q(
-              "INSERT INTO accounts(id,secret,created,sponsor) VALUES(?,?,?,'owner approval')",
+              "INSERT INTO accounts(id,secret,created,sponsor,introduced) VALUES(?,?,?,'owner approval',0)",
               id,
               app.secret,
               now,
@@ -1248,8 +1263,13 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       }
       if (a === 'rank') {
         const name = str(p.title, 24)
+        const symbol = p.symbol ?? 'check'
+        const selected = p.permissions ?? []
+        ok(['check','camera','admin','maps','forum','high','star','bolt','crown','compass','layers','people'].includes(symbol) &&
+          Array.isArray(selected) && selected.every(key => grants.includes(key)), 'Invalid icon or permissions', 400)
+        const rights = JSON.stringify([...new Set(selected)])
         ok(
-          /^#[a-f0-9]{6}$/i.test(p.color) && !/^owner$/i.test(name),
+          /^#[a-f0-9]{6}$/i.test(p.color),
           'Invalid rank',
           400,
         )
@@ -1261,14 +1281,17 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         if (p.id) {
           const rank = one('SELECT * FROM ranks WHERE id=?', str(p.id, 64))
           ok(rank && !rank.fixed, 'Built-in ranks cannot be modified.')
-          q('UPDATE ranks SET title=?,color=? WHERE id=?', name, p.color, p.id)
-        } else q('INSERT INTO ranks VALUES(?,?,?,0)', random(), name, p.color)
+          q('UPDATE ranks SET title=?,color=?,symbol=?,permissions=? WHERE id=?', name, p.color, symbol, rights, p.id)
+        } else q('INSERT INTO ranks(id,title,color,fixed,symbol,permissions) VALUES(?,?,?,0,?,?)', random(), name, p.color, symbol, rights)
         return reply({})
       }
       if (a === 'removeRank') {
         const rank = one('SELECT * FROM ranks WHERE id=?', str(p.id, 64))
         ok(rank && !rank.fixed)
-        q('DELETE FROM ranks WHERE id=?', rank.id)
+        tx(() => {
+          q('UPDATE accounts SET badges=(SELECT json_group_array(value) FROM json_each(accounts.badges) WHERE value<>?) WHERE badges LIKE ?', rank.id, '%' + rank.id + '%')
+          q('DELETE FROM ranks WHERE id=?', rank.id)
+        })
         return reply({})
       }
       const id = handle(p.name)
@@ -1285,9 +1308,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         )
         q(
           'UPDATE accounts SET badges=? WHERE id=?',
-          JSON.stringify([
-            ...new Set([...(id === 'vibecodrr' ? ['owner'] : []), ...p.ranks]),
-          ]),
+          JSON.stringify([...new Set(p.ranks)]),
           id,
         )
         return reply({})
@@ -1355,7 +1376,7 @@ export default {
       res.headers.set('Cache-Control', 'no-cache')
     res.headers.set(
       'Content-Security-Policy',
-      "default-src 'self'; connect-src 'self' https://tiles.openfreemap.org; frame-src https://www.google.com; img-src 'self' data: https://tile.openstreetmap.org https://server.arcgisonline.com; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "default-src 'self'; worker-src 'self' blob:; connect-src 'self' https://tiles.openfreemap.org https://server.arcgisonline.com https://s3.amazonaws.com/elevation-tiles-prod/; frame-src https://www.google.com; img-src 'self' data: https://tile.openstreetmap.org https://server.arcgisonline.com; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     )
     res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
     res.headers.set('X-Content-Type-Options', 'nosniff')

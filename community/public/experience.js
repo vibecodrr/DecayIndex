@@ -1,0 +1,272 @@
+// These preferences belong to this browser, including the signed-out screen.
+const palettes = {
+  'Radioactive Green': '#ccfc84', 'Solar Yellow': '#ffdf67',
+  'Signal Red': '#ff827c', 'Glacier Blue': '#83c6ff',
+  'Ultraviolet': '#c3a2ff', 'Tangerine': '#ffad6e',
+}
+const roleGrants = {
+  requests: 'Review and decide access requests',
+  members: 'View member statistics and activity',
+  forum: 'Remove forum posts and replies',
+  spots: 'Edit public spots and remove public comments',
+}
+let exampleMode = false
+function allowed(key) {
+  return user.owner || (user.permissions ? user.permissions.includes(key) : user.admin)
+}
+function liteMode() {
+  return localStorage.getItem('di-performance') === 'lite' ||
+    (!localStorage.getItem('di-performance') && (navigator.deviceMemory <= 4 || navigator.hardwareConcurrency <= 4))
+}
+function applyPreferences() {
+  const root = document.documentElement
+  const theme = palettes[localStorage.getItem('di-theme')] || palettes['Radioactive Green']
+  root.style.setProperty('--lime', theme)
+  root.classList.toggle('tinted', theme !== palettes['Radioactive Green'])
+  const enabled = localStorage.getItem('decayindex-motion') !== 'off'
+  root.classList.toggle('motionOn', enabled)
+  root.classList.toggle('motionOff', !enabled)
+  root.classList.toggle('lite', liteMode())
+}
+function preferencesMarkup() {
+  const choice = localStorage.getItem('di-theme') || 'Radioactive Green'
+  return '<fieldset class="preferences"><legend>Appearance · this device</legend><div class="palettes">' +
+    Object.entries(palettes).map(([name, color]) =>
+      '<button type="button" data-theme="' + name + '" style="--swatch:' + color +
+      '" aria-pressed="' + (choice === name) + '">' + name + '</button>').join('') +
+    '</div><label><input type="checkbox" id="motion" ' + (!reduced() ? 'checked' : '') +
+    '> Animations</label><label><input type="checkbox" id="lite" ' + (liteMode() ? 'checked' : '') +
+    '> Performance mode</label><p>Reduces glass blur and map buffering. Reload to apply map engine changes.</p></fieldset>'
+}
+function bindPreferences() {
+  const controls = document.querySelectorAll('[data-theme]')
+  for (const b of controls) b.onclick = () => {
+    localStorage.setItem('di-theme', b.dataset.theme)
+    controls.forEach(el => el.setAttribute('aria-pressed', el === b))
+    applyPreferences()
+  }
+  $('motion').onchange = e => {
+    localStorage.setItem('decayindex-motion', e.target.checked ? 'on' : 'off')
+    applyPreferences()
+  }
+  $('lite').onchange = e => {
+    localStorage.setItem('di-performance', e.target.checked ? 'lite' : 'full')
+    applyPreferences()
+  }
+}
+function adminSummary(d) {
+  const total = key => d.users.reduce((n,u) => n + (u[key] || 0), 0)
+  const week = Date.now() - 604800000
+  return (allowed('members') ? '<div class="stats">' +
+    metric(d.users.filter(u => u.seen >= week).length, 'Active · 7 days') +
+    metric(d.users.filter(u => u.created >= week).length, 'Joined · 7 days') +
+    metric(total('sessions'), 'Live sessions') +
+    '</div><div class="stats">' + metric(total('maps'), 'Maps') +
+    metric(total('spots'), 'Spots') + metric(total('posts'), 'Posts & replies') + '</div>' : '') +
+    btn('example', 'Example Account · preview new member')
+}
+function roleOptions(r) {
+  const rights = JSON.parse(r.permissions || '[]')
+  return '<fieldset class="preferences"><legend>Badge icon</legend><div class="symbols">' +
+    ['check','camera','admin','maps','forum','high','star','bolt','crown','compass','layers','people']
+      .map(key => '<label title="' + key + '"><input type="radio" aria-label="' + key +
+        '" name="symbol" value="' + key + '" ' + ((r.symbol || 'check') === key ? 'checked' : '') +
+        '>' + icon(key) + '</label>').join('') +
+    '</div></fieldset><fieldset class="preferences"><legend>Permissions</legend>' +
+    Object.entries(roleGrants).map(([key,title]) => '<label><input type="checkbox" name="permissions" value="' +
+      key + '" ' + (rights.includes(key) ? 'checked' : '') + '>' + title + '</label>').join('') +
+    '<p>Leave all unchecked for a badge only.</p></fieldset>'
+}
+
+// Preview uses local fixtures. No session changes or account writes.
+function exampleData(action, p) {
+  const me = { id:'example', display:'New explorer', badges:'[]', created:Date.now(), accent:'#ccfc84' }
+  const publicMap = { id:'public', title:'Community map', kind:'public', owner:'vibecodrr', count:0 }
+  switch (action) {
+    case 'home': return { who:me.id, me, maps:[publicMap], inbox:[], referrals:[], ranks:[], permissions:[] }
+    case 'map': return { spots:[], members:[] }
+    case 'profile': return { person:me, ranks:[], spots:[], posts:[], followers:0, counts:{spots:0,posts:0} }
+    case 'directory': return { users:[me], following:[], ranks:[] }
+    case 'forum': return []
+    default: throw Error('Example Account is read-only. Exit preview to use live data.')
+  }
+}
+async function openExample() {
+  exampleMode = true
+  const exit = document.createElement('button')
+  exit.id = 'exitExample'
+  exit.textContent = 'Exit Example Account'
+  exit.onclick = () => location.replace('/admin')
+  $('app').append(exit)
+  user = exampleData('home')
+  titlebar()
+  navigation()
+  await maps('public')
+  tour(false)
+}
+function tour(first) {
+  const slides = [
+    ['maps','Welcome to DecayIndex','Start with the community map. Use My location to centre it or search for a UK town. Open Layers for satellite, streets and 3D terrain.'],
+    ['layers','Choose who sees a pin','Tap the map to preview a pin. Use + Map for a private collection or invite editors to a shared map. Import your own marker files at any time.'],
+    ['finder','Read the evidence','Spot Finder compares local reports and records. Climb shows mapped structures. Check permissions and conditions. Risk colours are member reports, never clearance to enter.'],
+    ['forum','Meet the community','Open the four-square menu for all features. Share photos in the forum, follow members and set your colours and motion in Account settings.'],
+  ]
+  const dialog = $('modal')
+  if (first) dialog.addEventListener('close', () => {
+    if (!exampleMode) api('introduced').catch(() => notify('Could not save tour progress.'))
+  }, {once:true})
+  function show(i) {
+    const [symbol, title, body] = slides[i]
+    popup('Getting started · ' + (i+1) + ' / ' + slides.length,
+      '<div class="tour"><div class="tourTrack">' + slides.map(([key],index) =>
+        '<span class="' + (index === i ? 'current' : '') + '">' + icon(key) + '</span>').join('') +
+        '</div><h2>' + title + '</h2><p>' + body + '</p></div>' +
+      '<div class="row">' + btn('tourBack', i ? 'Back' : 'Skip', 'plain') +
+      btn('tourNext', i === slides.length-1 ? 'Finish' : 'Next →', 'primary fit') + '</div>')
+    on('tourBack', () => i ? show(i-1) : dialog.close())
+    on('tourNext', () => i === slides.length-1 ? dialog.close() : show(i+1))
+  }
+  show(0)
+}
+
+function pinColour(x,m) {
+  return x.risk ? riskColors[x.risk] : m.kind === 'public' ? riskColors[0] : m.color || riskColors[0]
+}
+function filtersMarkup() {
+  return '<input id="filter" type="search" placeholder="Search spots or @member">' +
+    '<div class="row"><select id="difficulty" aria-label="Difficulty"><option value="">All difficulties</option>' +
+    riskNames.map((name,i) => '<option value="' + i + '">' + name + '</option>').join('') +
+    '</select><select aria-label="Spot filters" id="spotType"><option value="">All pins</option>' +
+    '<option value="photo">With photos</option><option value="mine">My pins</option><option value="rated">4+ stars</option></select></div>' +
+    '<div class="row"><small id="visibleTotal" aria-live="polite"></small>' + btn('clearFilters','Clear','plain') + '</div>'
+}
+function bindFilters(spots, pins, m) {
+  const search = $('filter'), difficulty = $('difficulty'), type = $('spotType')
+  const rows = spots.map((x,i) => {
+    const row = $('spot'+i)
+    row.style.borderLeft = '4px solid ' + pinColour(x,m)
+    row.querySelector('span').prepend((riskNames[x.risk || 0]) + ' · ')
+    return { row, text: [x.title,x.note,'@'+x.author].join(' ').toLowerCase() }
+  })
+  function draw() {
+    const q = search.value.trim().toLowerCase()
+    let count = 0
+    spots.forEach((x,i) => {
+      const visible = rows[i].text.includes(q) &&
+        (!difficulty.value || (x.risk || 0) === Number(difficulty.value)) &&
+        (!type.value || (type.value === 'photo' ? x.photos?.length : type.value === 'mine' ? x.author === user.who : x.average >= 4))
+      rows[i].row.hidden = !visible
+      if (visible) count++
+      if (!!visible !== layer.hasLayer(pins[i])) {
+        if (visible) layer.addLayer(pins[i])
+        else layer.removeLayer(pins[i])
+      }
+    })
+    $('visibleTotal').textContent = count + ' of ' + spots.length + ' pins'
+  }
+  let pending
+  search.oninput = () => {
+    cancelAnimationFrame(pending)
+    pending = requestAnimationFrame(() => { if (search.isConnected) draw() })
+  }
+  difficulty.onchange = type.onchange = draw
+  on('clearFilters', () => { search.value = difficulty.value = type.value = ''; draw() })
+  draw()
+}
+
+let reliefMap, terrainLoad, terrainRequest = 0, reliefTimeout
+function chooseLayers(aerial, switchTiles) {
+  const choices = [['air','Satellite'],['road','Streets'],['earth','3D terrain']]
+  popup('Map layers', '<div class="layers">' + choices.map(([key,title]) =>
+    '<button id="view-' + key + '" aria-pressed="' + (key === (aerial ? 'air' : 'road')) +
+    '"><span class="tileSample ' + key + '"></span>' + title + '</button>'
+  ).join('') + '</div><p>3D uses satellite imagery and elevation data. Rotate with right-drag or two fingers. Terrain requires WebGL and more data.</p>')
+  for (const [key] of choices) on('view-'+key, () => {
+    $('modal').close()
+    if (key === 'earth') openTerrain()
+    else if (aerial !== (key === 'air')) switchTiles()
+  })
+}
+function terrainLibrary() {
+  if (!terrainLoad) terrainLoad = new Promise((resolve,reject) => {
+    const css = document.createElement('link')
+    css.rel = 'stylesheet'
+    css.href = '/terrain/maplibre-gl.css'
+    const script = document.createElement('script')
+    script.src = '/terrain/maplibre-gl-csp.js'
+    script.onload = () => {
+      window.maplibregl.setWorkerUrl('/terrain/maplibre-gl-csp-worker.js')
+      resolve(window.maplibregl)
+    }
+    script.onerror = () => { terrainLoad = null; reject(Error('3D unavailable')) }
+    document.head.append(css,script)
+  })
+  return terrainLoad
+}
+function closeTerrain() {
+  terrainRequest++
+  clearTimeout(reliefTimeout)
+  $('terrain').hidden = true
+  if (!reliefMap) return
+  const pos = reliefMap.getCenter(), zoom = reliefMap.getZoom()
+  reliefMap.remove()
+  reliefMap = null
+  map.setView([pos.lat,pos.lng], Math.round(zoom+1), {animate:false})
+}
+async function openTerrain() {
+  const id = ++terrainRequest
+  const status = $('terrainStatus')
+  $('terrain').hidden = false
+  status.hidden = false
+  status.textContent = 'Loading terrain…'
+  on('flatMap',closeTerrain)
+  $('flatMap').focus()
+  const fail = () => {
+    if (id !== terrainRequest) return
+    closeTerrain()
+    notify('3D could not load. Check your connection and WebGL support. The 2D map is still available.')
+  }
+  reliefTimeout = setTimeout(fail, 24000)
+  try {
+    const gl = await terrainLibrary()
+    if (id !== terrainRequest) return
+    const c = map.getCenter()
+    const m = user.maps.find(x => x.id === active)
+    const features = page === 'maps' ? mapEntries.flatMap((x,i) =>
+      $('spot'+i)?.hidden ? [] : [{type:'Feature',geometry:{type:'Point',coordinates:[x.lon,x.lat]},
+        properties:{spot:x.id, color:pinColour(x,m)}}]) : []
+    const view = reliefMap = new gl.Map({
+      container:'relief', center:[c.lng,c.lat], zoom:map.getZoom()-1, pitch:58, bearing:-20,
+      maxPitch:76, maxZoom:18, pixelRatio:liteMode()?1:Math.min(devicePixelRatio,1.6),
+      style:{version:8,sources:{
+        imagery:{type:'raster', tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],tileSize:256,maxzoom:18,attribution:'Esri · Maxar · Earthstar Geographics'},
+        elevation:{type:'raster-dem',tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],encoding:'terrarium',tileSize:256,maxzoom:13,attribution:'Elevation · Mapzen / AWS Terrain Tiles'},
+        pins:{type:'geojson',data:{type:'FeatureCollection',features}},
+      },terrain:{source:'elevation',exaggeration:1.3},layers:[
+        {id:'aerial',source:'imagery',type:'raster'},
+        {id:'markers',source:'pins',type:'circle',paint:{'circle-color':['get','color'],'circle-radius':8,'circle-stroke-width':2,'circle-stroke-color':'#142016'}}
+      ]},
+    })
+    view.addControl(new gl.NavigationControl({visualizePitch:true}))
+    view.on('click','markers',e => {
+      const target = e.features[0].properties.spot
+      closeTerrain()
+      placePage(target)
+    })
+    view.on('webglcontextlost',fail)
+    const ready = new Set()
+    view.on('sourcedata', e => {
+      if (e.tile && e.tile.state === 'loaded') ready.add(e.sourceId)
+      if (view === reliefMap && !status.hidden && ready.has('imagery') && ready.has('elevation')) {
+        clearTimeout(reliefTimeout)
+        status.hidden = true
+      }
+    })
+    view.on('error', () => {
+      if (!status.hidden) status.textContent = 'Waiting for map tiles…'
+    })
+  } catch { fail() }
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('terrain').hidden) closeTerrain()
+})

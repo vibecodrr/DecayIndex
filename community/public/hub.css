@@ -2350,25 +2350,81 @@ dialog[open]::backdrop { animation: veil .28s ease-out; }
 #auth > form, #app #panel .content { animation: glide .38s cubic-bezier(.16,.88,.24,1); }
 
 
-/* Honour system motion until this browser explicitly opts in. */
-@media (prefers-reduced-motion: reduce) {
-  html:not(.motionOverride) *, html:not(.motionOverride) *::before, html:not(.motionOverride) *::after {
-    animation: none !important;
-    transition: none !important;
-  }
-}
 .motionOff *, .motionOff *::before, .motionOff *::after, .motionOff dialog::backdrop {
   animation: none !important;
   transition: none !important;
 }
-.motionSwitch {
-  display: block;
-  margin: 8px auto 12px;
-  border: 1px solid #d4ff953b;
-  border-radius: 24px;
-  background: #b5ff7c12;
-  color: var(--lime);
-  font-size: 13px;
-  padding: 10px 16px;
+
+/* Appearance, role editor and map controls */
+.preferences {
+  min-width: 0; border: 1px solid var(--line); border-radius: 18px;
+  padding: 12px; margin: 14px 0;
 }
-#directoryMenu .motionSwitch { margin-left: 0; }
+.preferences legend { padding: 0 7px; color: var(--lime); font-weight: 750; }
+.preferences label { display: flex; align-items: center; gap: 10px; margin: 10px 0; cursor: pointer; }
+.preferences input { width: 19px; height: 19px; accent-color: var(--lime); }
+.preferences p { margin: 5px 0; font-size: 12px; }
+.palettes,.symbols,.layers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+.palettes button { text-align:left; padding:10px; font-size:12px; }
+.palettes button::before {
+  content:''; display:inline-block; width:11px; height:11px; border-radius:50%;
+  margin-right:7px; background:var(--swatch);
+}
+.symbols { grid-template-columns:repeat(6,1fr); }
+.symbols label { position:relative; margin:0; justify-content:center; }
+.symbols input {
+  appearance:none; width:100%; min-width:0; padding:0; height:40px; margin:0;
+  border:1px solid var(--line); border-radius:11px;
+}
+.symbols svg { position:absolute; pointer-events:none; }
+.symbols input:checked, .palettes [aria-pressed=true], .layers [aria-pressed=true] {
+  border-color:var(--lime); background:color-mix(in srgb,var(--lime) 13%,transparent);
+}
+.symbols input:checked + svg { color:var(--lime); }
+.tinted #app #nav::before,.tinted #app #locate,.tinted #destinations [aria-current] {
+  background:linear-gradient(145deg,color-mix(in srgb,var(--lime) 42%,transparent),transparent);
+  box-shadow:inset 0 1px 2px #fffa, inset 0 0 0 1px var(--lime);
+}
+.tinted .wordmark img { filter:grayscale(1) brightness(1.45); }
+.tinted input:focus { border-color:var(--lime); }
+.tinted #app.full { background:radial-gradient(ellipse at top,color-mix(in srgb,var(--lime) 12%,#101211),#0d1110 65%) !important; }
+.tour { padding: 20px 0; }
+.tour svg { width:60px; height:60px; padding:14px; color:var(--lime); border-radius:20px; background:#ffffff12; }
+.tour h2 { font-size:26px; margin:18px 0 10px; }
+#exitExample { position:fixed; z-index:10; top:45%; right:0; background:var(--lime); color:#101611; border-radius:16px 0 0 16px; }
+#app #basemap { display:flex; align-items:center; gap:6px; }
+.tileSample {
+  display:block; border-radius:11px; box-shadow:inset 0 0 0 1px #fff4;
+  background:center/cover url('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/13/2650/4045');
+}
+#basemap .tileSample { width:33px; height:33px; }
+.road .tileSample,.tileSample.road { background-image:url('/streets.svg'); }
+.layers { grid-template-columns:repeat(3,1fr); margin-top:14px; }
+.layers button { padding:6px; font-size:13px; }
+.layers .tileSample { height:78px; margin-bottom:8px; }
+.tileSample.earth { background-image:url('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/12/1339/2001');transform:perspective(120px) rotateX(26deg); }
+#terrain { position:fixed; inset:0; z-index:14; background:#111914; }
+#relief { position:absolute; inset:0; }
+#flatMap,#terrainStatus { position:absolute; left:16px; top:16px; }
+#terrainStatus { top:76px; background:#111c; padding:8px 13px; border-radius:16px; }
+#relief .maplibregl-ctrl button { padding:0; margin:0; }
+#adminBody article, #panel .item { content-visibility:auto; contain-intrinsic-size:auto 84px; }
+#difficulty,#spotType { min-width:0; }
+#mapTools { padding:2px 4px; }
+#mapTools #basemap { padding:4px 8px; }
+#example { width:100%; }
+.lite #app .glass,.lite #gate .glass,.lite dialog.glass {
+  backdrop-filter:none !important; -webkit-backdrop-filter:none !important;
+  background-color:#101813f5 !important;
+}
+.lite #app::after { animation:none !important; }
+.lite #panel .content { animation-duration:.22s; }
+
+.tourTrack { display:flex; gap:10px; align-items:center; }
+.tourTrack span { opacity:.5; }
+.tourTrack .current { opacity:1; }
+.tourTrack span:not(.current) svg { width:40px; height:40px; padding:10px; }
+.tourTrack .current svg { background:var(--lime); color:#101612; animation:glide .4s var(--ease); }
+.tileSample { background-color:#394b35; }
+#visibleTotal { color:var(--lime); }
+#directoryMenu button { touch-action:manipulation; }
