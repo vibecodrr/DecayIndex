@@ -44,7 +44,8 @@ async function api(path, params = {}) {
     )
     return Object.keys(providerKeys)
   }
-  const r = await fetch('/api', {
+  const r = await fetch(location.hostname==='app.decayindex.co.uk'?'https://decayindex.co.uk/api':'/api', {
+    credentials:'include',
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

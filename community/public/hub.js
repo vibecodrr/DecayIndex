@@ -1,3 +1,12 @@
+const appHost=location.hostname==='app.decayindex.co.uk'
+const loginBase=appHost?'https://decayindex.co.uk':location.origin
+const mediaBase=loginBase+'/media/'
+const oldAndroid=/; wv\)/.test(navigator.userAgent) && !navigator.userAgent.includes('DecayIndexApp/')
+const needsApp=location.hostname==='decayindex.co.uk' && !oldAndroid
+function signInPage(){
+  const next=location.pathname
+  location.replace(loginBase+'/login'+(appHost?'?next='+encodeURIComponent(next):''))
+}
 // A cached page can briefly outlive its matching assets during a rollout.
 if (!document.getElementById('features')) {
   const fresh = new URL(location.href)
@@ -36,8 +45,18 @@ const sessionEvents =
 if (sessionEvents)
   sessionEvents.onmessage = () => {
     sessionStorage.clear()
-    location.replace('/login')
+    location.replace(loginBase+'/login')
   }
+// A switch in the login tab does not broadcast across origins.
+document.addEventListener('visibilitychange',async()=>{
+  if(!appHost||document.hidden||!user||exampleMode)return
+  try {
+    const result=await api('check')
+    if(result.who!==user.who){sessionStorage.clear();signInPage()}
+  } catch {
+    if(navigator.onLine && !document.hidden) notify('Could not verify this session. Refresh to retry.')
+  }
+})
 window.addEventListener('pageshow', (e) => {
   if (e.persisted) location.reload()
 })
@@ -66,13 +85,15 @@ function notify(s) {
 }
 async function api(action, p = {}) {
   if (exampleMode) return exampleData(action, p)
-  const res = await fetch('/api', {
+  const res = await fetch(location.hostname==='app.decayindex.co.uk'?'https://decayindex.co.uk/api':'/api', {
+    credentials:'include',
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...p, action, acting: user?.who }),
   })
   if (res.status === 401 && user) {
-    location.reload()
+    sessionStorage.clear()
+    signInPage()
     throw Error('Please sign in')
   }
   const data = await res
@@ -213,7 +234,7 @@ const avatar = (u, size = 34) =>
   (u.accent || '#c7fc77') +
   '">' +
   (u.avatar
-    ? '<img src="/media/' + u.avatar + '" alt="">'
+    ? '<img src="' + mediaBase + u.avatar + '" alt="">'
     : esc((u.display || u.id).slice(0, 1).toUpperCase())) +
   '</span>'
 function gradientInk(a,b) {
@@ -227,7 +248,7 @@ const badge = (r) =>
   '" data-badge="'+esc(r.title)+'" tabindex="0" role="button" aria-label="'+esc(r.title)+'">' +
   icon(r.symbol || 'check') + '<span class="rankTitle">'+esc(r.title)+'</span>' +
   '</span>'
-function achievements(u){
+function achievementList(u){
   return [[u.publicPins>=1,'Cartographer · First public spot','maps','#86edcd'],
     [u.publicPins>=10,'Explorer · 10 public spots','compass','#93baff'],
     [u.acclaimed>=1,'Community pick · Highly rated spot','gem','#ffc77d'],
@@ -235,7 +256,9 @@ function achievements(u){
     [u.recruits>=1,'Connector · First referral','people','#bbadff'],
     [u.avatar && u.cover,'Curator · Avatar and cover','camera','#f5aedd'],
     [Date.now()-u.created>=90*86400000,'Veteran · 90 days','flag','#bbed98']]
-    .filter(([active])=>active).map(([,title,symbol,color])=>badge({title,symbol,color})).join('')
+ }
+function achievements(u){
+  return achievementList(u).filter(([active])=>active).map(([,title,symbol,color])=>badge({title,symbol,color})).join('')
 }
 function badgeHint(e){
   const b=e.target.closest?.('.badges [data-badge]')
@@ -369,7 +392,7 @@ function photoGrid(ids = []) {
             (id) =>
               '<button type="button" class="zoom" data-img="' +
               id +
-              '"><img loading="lazy" alt="Member photograph" src="/media/' +
+              '"><img loading="lazy" alt="Member photograph" src="' + mediaBase +
               id +
               '"></button>',
           )
@@ -382,7 +405,7 @@ document.addEventListener('click', (e) => {
   if (image) {
     const viewer = $('viewer')
     viewer.innerHTML =
-      '<img alt="Full photograph" src="/media/' +
+      '<img alt="Full photograph" src="' + mediaBase +
       image.dataset.img +
       '">' +
       btn('dismiss', '×', 'plain')
@@ -438,7 +461,7 @@ function picker(
             '<button type="button" aria-label="Remove photo" data-remove="' +
             i +
             '"><img alt="" src="' +
-            (v.length === 48 ? '/media/' + v : 'data:image/jpeg;base64,' + v) +
+            (v.length === 48 ? mediaBase + v : 'data:image/jpeg;base64,' + v) +
             '"><span>×</span></button>',
         )
         .join('') +
@@ -495,6 +518,7 @@ const sections = [
   ['people', 'Members', 'Follow explorers and browse their portfolios.'],
 ]
 const personal = [
+  ['badges','Badge guide','Track your achievements and see how to earn each badge.','trophy'],
   ['profile', 'Profile', 'Customise your gallery, social links and badges.', 'user'],
   ['wallet', 'Earn coins', 'Earn coins for visits, spots, ratings and referrals. Preview profile styles.', 'coins'],
 ]
@@ -543,13 +567,18 @@ function navigation() {
     if (target) {
       menu.close()
       const key = target.dataset.go
-      if (key === 'profile') profile()
+      if (key === 'badges') badgeGuide().catch(e=>notify(e.message))
+      else if (key === 'profile') profile()
       else $(key).click()
     } else if (e.target === menu) menu.close()
   })
 }
 
 async function start() {
+  if(needsApp){
+    const next=new URLSearchParams(location.search).get('next')
+    return location.replace('https://app.decayindex.co.uk'+(/^\/[a-z-]+(\/[-\w]+)?\/?$/.test(next||'') && next!='/login'?next:'/'))
+  }
   user = await api('home')
   $('gate').hidden = true
   $('learn').hidden = true
@@ -693,7 +722,7 @@ async function start() {
   titlebar()
   on('wallet', () => openWallet())
   navigation()
-  on('brand', () => location.assign('/login'))
+  on('brand', () => location.assign(loginBase+'/login'))
   on('profile', previewAccount)
   on('collapse', () => {
     const sheet = $('panel')
@@ -763,7 +792,7 @@ function panel(k, html, clear = true, path) {
   page = k
   $('app').classList.toggle(
     'full',
-    ['forum', 'profile', 'people', 'admin', 'places'].includes(k),
+    ['forum', 'profile', 'people', 'admin', 'places','badges'].includes(k),
   )
   if (!document.querySelector('#app.full'))
     requestAnimationFrame(() => map.invalidateSize({ pan: false, debounceMoveend: true }))
@@ -1098,7 +1127,7 @@ async function maps(id = active, fit = true, initialHome) {
   const pins = d.spots.map((x, i) => {
     if (x.photos?.length) {
       const image = new Image()
-      image.src = '/media/' + x.photos[0]
+      image.src = mediaBase + x.photos[0]
       image.className = 'spotThumb'
       image.loading = 'lazy'
       $('spot' + i).prepend(image)
@@ -1205,7 +1234,7 @@ function editSpot(x) {
         .map(
           (v) =>
             '<img alt="Pin photo" src="' +
-            (v.length === 48 ? '/media/' + v : 'data:image/jpeg;base64,' + v) +
+            (v.length === 48 ? mediaBase + v : 'data:image/jpeg;base64,' + v) +
             '">',
         )
         .join('') +
@@ -1487,7 +1516,7 @@ async function profile(id = user.who) {
       u.accent +
       '"><div class="cover" ' +
       (u.cover
-        ? 'style="background-image:url(/media/' +
+        ? 'style="background-image:url(' + mediaBase +
           u.cover +
           ');background-position:center ' +
           style.position +
@@ -1517,7 +1546,7 @@ async function profile(id = user.who) {
         ? '<p class="tagline">' + esc(style.tagline) + '</p>'
         : '') +
       badges(u) +
-      (own ? mediaButton('applyMedia') : '') +
+      (own ? btn('guide','View all badges','plain') + mediaButton('applyMedia') : '') +
       socials(u) +
       '<div class="interests">' +
       style.interests
@@ -1580,6 +1609,7 @@ async function profile(id = user.who) {
     )
   })
   $(style.tab).click()
+  on('guide',badgeGuide)
   on('applyMedia', () => mediaForm(true))
   on('settings', account)
   on('follow', async (e) => {
@@ -1616,7 +1646,7 @@ function account() {
   bindPreferences()
   on('tourAgain', () => tour(false))
   on('security',securitySettings)
-  on('devices', () => location.assign('/login'))
+  on('devices', () => location.assign(loginBase+'/login'))
   on('recoveryEmail', editEmail)
   on('openShop', () => openWallet())
   on('change', () => {
@@ -1648,7 +1678,7 @@ function account() {
   on('logout', async () => {
     await api('logout')
     sessionStorage.clear()
-    location.replace('/login')
+    location.replace(loginBase+'/login')
   })
 }
 function editProfile(u, back) {
@@ -1765,7 +1795,7 @@ async function people() {
             u.accent +
             '"><div class="miniCover" ' +
             (u.cover
-              ? 'style="background-image:url(/media/' + u.cover + ')"'
+              ? 'style="background-image:url(' + mediaBase + u.cover + ')"'
               : '') +
             '></div>' +
             avatar(u, 66) +
@@ -2227,11 +2257,42 @@ function go(path) {
         : 'pushState'
     ]({}, '', path)
 }
+async function badgeGuide(){
+  const current=sequence
+  const {person:u,ranks,posters=[]}=await api('profile',{name:user.who})
+  if(current!==sequence)return
+  const active=JSON.parse(u.badges||'[]')
+  const days=Math.max(0,Math.floor((Date.now()-u.created)/86400000))
+  const progress=[u.publicPins,u.publicPins,u.acclaimed,u.visits,u.recruits,Number(!!u.avatar)+Number(!!u.cover),days]
+  const goals=[1,10,1,7,1,2,90]
+  const instructions=['Publish a spot on the community map.','Keep ten spots on the community map.',
+    'Earn a highly rated spot reward. Two other members must rate your spot with an average of four stars or more.',
+    'Visit on seven different UTC days. They do not need to be consecutive.',
+    'Bring in a new member with your affiliate code and earn a referral reward.',
+    'Add both a profile photo and a cover image.','Keep your account for 90 days.']
+  const earned=achievementList(u)
+  const count=earned.filter(([yes])=>yes).length
+  const pos=posters.findIndex(x=>x.author===u.id)+1
+  const row=(r,text,status,done)=>'<article class="medal'+(done?' unlocked':'')+'">'+badge(r)+
+    '<div><b>'+esc(r.title)+'</b><p>'+esc(text)+'</p></div><small>'+esc(status)+'</small></article>'
+  const posterRows=posterRanks.map((r,i)=>{
+    const has=pos>0 && posterTier(pos)===i
+    return row(r,['Rank first.','Rank second through fifth.','Rank sixth through tenth.'][i],has?'#'+pos:'Ranked',has)
+  }).join('')
+  const roles=ranks.map(r=>row(r,r.title.toLowerCase()==='media'?'Apply with your social username from your profile. The owner reviews applications.':'Assigned by the owner. This role has no automatic unlock.',
+    active.includes(r.id)?'Assigned':'By owner',active.includes(r.id))).join('')
+  panel('badges','<section class="badgeBook"><div class="bookHead"><small>YOUR COLLECTION</small><h1>Badges</h1><b>'+count+' of 7 achievements</b><progress value="'+count+'" max="7"></progress></div>'+
+    '<h2>Achievements</h2>'+earned.map(([yes,title,symbol,color],i)=>row({title:title.split(' · ')[0],symbol,color},instructions[i],yes?'Earned':(progress[i]||0)+' / '+goals[i],yes)).join('')+
+    '<h2>Forum rankings</h2><p>Ranked by current forum topics, excluding replies. Only your highest tier appears. Ties go to the earlier last topic, then username.</p>'+posterRows+
+    '<h2>Community roles</h2>'+(roles||'<p>No custom roles yet.</p>')+btn('myBadges','Back to my profile')+'</section>')
+  on('myBadges',()=>profile())
+}
 async function route(initialHome) {
   $('directoryMenu').close()
   $('modal').close()
   $('viewer').close()
   const [, k, id] = location.pathname.split('/')
+  if (k === 'badges') return badgeGuide()
   if (k === 'profile') return profile(id || user.who)
   if (k === 'places' && id) return placePage(id)
   if (k === 'forum') return id ? thread(id) : forum()
@@ -2251,8 +2312,9 @@ window.addEventListener('popstate', () => {
   if (user) route().catch(() => maps('public'))
 })
 async function boot() {
-  if (location.pathname === '/')
-    history.replaceState({}, '', '/login' + location.hash)
+  if(!appHost && location.pathname==='/login/') history.replaceState({},'', '/login'+location.search+location.hash)
+  if (!appHost && location.pathname === '/')
+    history.replaceState({}, '', '/login' + location.search + location.hash)
   const reset = new URLSearchParams(location.hash.slice(1)).get('reset')
   if (reset) {
     history.replaceState({}, '', '/login')
@@ -2262,10 +2324,12 @@ async function boot() {
   try {
     devices = await api('devices')
   } catch {
+    if(appHost) return signInPage()
     return auth()
   }
   if (!devices.length) {
-    history.replaceState({}, '', '/login')
+    if(appHost) return signInPage()
+    if(location.pathname!=='/login') history.replaceState({}, '', '/login')
     return auth()
   }
   if (incoming && devices.length < 3) return auth('join')
@@ -2279,7 +2343,7 @@ async function boot() {
       }
     }
   }
-  history.replaceState({}, '', '/login')
+  if(appHost) return signInPage()
   $('auth').innerHTML =
     '<small>ON THIS DEVICE · ' +
     devices.length +
@@ -2334,7 +2398,7 @@ function previewAccount() {
   popup(
     '@' + u.id,
     '<div class="miniCover" ' +
-      (u.cover ? 'style="background-image:url(/media/' + u.cover + ')"' : '') +
+      (u.cover ? 'style="background-image:url(' + mediaBase + u.cover + ')"' : '') +
       '></div><div class="row">' +
       avatar(u, 58) +
       '<h3>' +
@@ -2353,7 +2417,7 @@ function previewAccount() {
     $('modal').close()
     profile()
   })
-  on('fastSwitch', () => location.assign('/login'))
+  on('fastSwitch', () => location.assign(loginBase+'/login'))
   on('accountSettings', account)
 }
 function previewPin(p) {
@@ -2652,7 +2716,7 @@ function issueReset(u) {
       name: u.id,
       current: await proof(user.who, p.current),
     })
-    const url = location.origin + '/login#reset=' + d.token
+    const url = loginBase + '/login#reset=' + d.token
     popup(
       'Private reset link',
       '<p>Send only to ' +

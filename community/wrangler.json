@@ -29,6 +29,10 @@
     {
       "pattern": "decayindex.co.uk/*",
       "zone_name": "decayindex.co.uk"
+    },
+    {
+      "pattern": "app.decayindex.co.uk",
+      "custom_domain": true
     }
   ],
   "compatibility_flags": [

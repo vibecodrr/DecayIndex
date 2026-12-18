@@ -39,6 +39,12 @@ Select your avatar and open **Account settings** for themes, animations, perform
 
 **Account recovery** works without support. Open **My account → Security & recovery key** and save the key in a password manager. Enter it with your username under **Forgot password**. Resetting signs out all sessions. Generate a fresh key after a reset or password change. A linked address remains optional for manual recovery.
 
+## Badge guide
+
+Sign in at [DecayIndex](https://decayindex.co.uk/login) to open the [member app](https://app.decayindex.co.uk/). Choose **All features → Badge guide** or [open your badges](https://app.decayindex.co.uk/badges). The guide shows your progress, how forum rankings work and which roles the owner assigns. A profile badge shows its name when tapped or hovered.
+
+The login domain keeps the session cookie. The app requests account data from that domain. Browser preferences and research keys stored on the previous origin may need setting again. Install the latest Android APK to open the new domain inside the app.
+
 ## Your profile and photos
 
 Tap your avatar for a preview and choose **View full profile**. Add links to Instagram, TikTok, YouTube, X and GitHub using your usernames. Your cover starts blank. Choose a cover, avatar, accent colour, display name, region and bio. Choose a headline, interests, colour palette, avatar shape and cover focus. Preview the changes as you edit and pick which tab opens first. Your gallery shows recent contributions from the community map and forum. Find people under **Members**, follow their profiles and like forum posts or replies. Use **Account** to change your password and sign out other devices.

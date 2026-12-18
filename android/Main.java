@@ -37,7 +37,7 @@ public class Main extends Activity {
         file = null;
     }
     private static boolean internal(Uri u) {
-        return "https".equals(u.getScheme()) && "decayindex.co.uk".equals(u.getHost()) && u.getPort() == -1;
+        return "https".equals(u.getScheme()) && ("decayindex.co.uk".equals(u.getHost()) || "app.decayindex.co.uk".equals(u.getHost())) && u.getPort() == -1;
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -49,6 +49,7 @@ public class Main extends Activity {
         });
         setContentView(web);
         WebSettings s = web.getSettings();
+        s.setUserAgentString(s.getUserAgentString() + " DecayIndexApp/5");
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);

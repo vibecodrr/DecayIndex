@@ -46,7 +46,7 @@ function previewControls(){
     const card=$('sampleProfile')
     card.className='profilePage '+Object.values(choices).map(x=>'look-'+x).join(' ')
     card.style.setProperty('--tint',u.accent)
-    card.innerHTML='<div class="cover" '+(u.cover?'style="background-image:url(/media/'+u.cover+')"':'')+'></div>'+
+    card.innerHTML='<div class="cover" '+(u.cover?'style="background-image:url(' + mediaBase + u.cover+')"':'')+'></div>'+
       '<div class="identity">'+avatar(u,68)+'</div><div class="bio"><h2>'+handleName(u)+'</h2>@'+esc(u.id)+
       badges(u)+'<p>'+esc(u.bio||'Your profile bio')+'</p></div>'
     for(const [kind,id] of samples) $('try-'+id).setAttribute('aria-pressed',choices[kind]===id)
@@ -86,7 +86,7 @@ async function openWallet(tab='Earn') {
   popup('Wallet · '+d.coins+' coins',nav+content)
   for (const name of tabs) on('tab'+name,()=>openWallet(name))
   on('copyAffiliate',()=>copyText(user.who))
-  on('copyAffiliateLink',()=>copyText(location.origin+'/login?ref='+encodeURIComponent(user.who)))
+  on('copyAffiliateLink',()=>copyText(loginBase+'/login?ref='+encodeURIComponent(user.who)))
   if(tab==='Preview') previewControls()
   $('modal').scrollTop=0
 }

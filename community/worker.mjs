@@ -252,8 +252,9 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
   }
   async fetch(req) {
     try {
-      const p = await req.json(),
-        a = p.action,
+      const p = await req.json().catch(()=>null)
+      ok(p && typeof p.action==='string' && p.action.length<=48,'Invalid request',400)
+      const a = p.action,
         now = Date.now(),
         q = this.q,
         one = this.one
@@ -672,7 +673,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               'Content-Type': 'image/jpeg',
               'Cache-Control': 'private,no-store',
               'X-Content-Type-Options': 'nosniff',
-              'Cross-Origin-Resource-Policy': 'same-origin',
+              'Cross-Origin-Resource-Policy': 'same-site',
             },
           },
         )
@@ -1332,6 +1333,21 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
 export default {
   async fetch(req, env) {
     const url = new URL(req.url)
+    const root = 'https://decayindex.co.uk', app = 'https://app.decayindex.co.uk'
+    const local = ['localhost','127.0.0.1'].includes(url.hostname)
+    if(!local && url.protocol==='http:'){
+      url.protocol='https:'
+      return Response.redirect(url,308)
+    }
+    if(!local && ![root,app].includes(url.origin)) return new Response('Unknown host',{status:404})
+    const legacy = /; wv\)/.test(req.headers.get('User-Agent')||'') &&
+      !req.headers.get('User-Agent').includes('DecayIndexApp/')
+    const memberRoute = /^\/(maps|finder|climb|high-points|forum|members|admin|profile|places|invites|wallet|badges)(\/[-\w]+)?\/?$/
+    if(req.method==='GET'){
+      if(url.origin===root && !legacy && (memberRoute.test(url.pathname)||url.pathname==='/lab/'))
+        return Response.redirect(app+url.pathname+url.search,302)
+      if(url.origin===app && /^\/login\/?$/.test(url.pathname)) return Response.redirect(root+'/login'+url.search,302)
+    }
     if (/^\/media\/[a-f0-9]{48}$/.test(url.pathname) && req.method === 'GET') {
       return env.HUB.getByName('community-v6').fetch(
         new Request(req.url, {
@@ -1342,21 +1358,33 @@ export default {
       )
     }
     if (url.pathname === '/api') {
-      if (
-        req.method !== 'POST' ||
-        req.headers.get('Origin') !== url.origin ||
-        req.headers.get('content-type') !== 'application/json'
-      )
-        return reply({ error: 'Invalid request' }, 403)
-      if (Number(req.headers.get('content-length')) > 3500000)
-        return reply({ error: 'Request too large' }, 413)
-      return env.HUB.getByName('community-v6').fetch(req)
+      const origin=req.headers.get('Origin')
+      const cross=url.origin===root && origin===app
+      if(!cross && (origin!==url.origin || url.origin===app)) return reply({error:'Invalid origin'},403)
+      const cors={
+        'Access-Control-Allow-Origin': app,
+        'Access-Control-Allow-Credentials':'true',
+        'Access-Control-Allow-Methods':'POST',
+        'Access-Control-Allow-Headers':'Content-Type',
+        'Access-Control-Max-Age':'600',
+        'Vary':'Origin',
+      }
+      if(cross && req.method==='OPTIONS' && req.headers.get('Access-Control-Request-Method')==='POST')
+        return new Response(null,{status:204,headers:cors})
+      if(req.method!=='POST'||req.headers.get('content-type')!=='application/json')
+        return reply({error:'Invalid request'},403)
+      const size=Number(req.headers.get('content-length'))
+      if(!Number.isSafeInteger(size)||size<=0||size>3500000||req.headers.has('content-encoding'))
+        return reply({error:'Invalid request size'},413)
+      const result=await env.HUB.getByName('community-v6').fetch(req)
+      if(!cross) return result
+      const response=new Response(result.body,result)
+      for(const [key,value] of Object.entries(cors)) response.headers.set(key,value)
+      return response
     }
     if (
       req.method === 'GET' &&
-      /^\/(login|maps|finder|climb|high-points|forum|members|admin|profile|places|invites|wallet)(\/[-\w]+)?\/?$/.test(
-        url.pathname,
-      )
+      (memberRoute.test(url.pathname) || /^\/login\/?$/.test(url.pathname))
     )
       url.pathname = '/'
     const asset = await env.ASSETS.fetch(new Request(url, req))
@@ -1368,10 +1396,13 @@ export default {
       res.headers.set('Cache-Control', 'no-cache')
     res.headers.set(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; worker-src 'self' blob:; connect-src 'self' https://challenges.cloudflare.com https://tiles.openfreemap.org https://server.arcgisonline.com https://s3.amazonaws.com/elevation-tiles-prod/; frame-src https://www.google.com https://challenges.cloudflare.com; img-src 'self' data: https://tile.openstreetmap.org https://server.arcgisonline.com; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; worker-src 'self' blob:; connect-src 'self' https://decayindex.co.uk https://challenges.cloudflare.com https://tiles.openfreemap.org https://server.arcgisonline.com https://s3.amazonaws.com/elevation-tiles-prod/; frame-src https://www.google.com https://challenges.cloudflare.com; img-src 'self' https://decayindex.co.uk data: https://tile.openstreetmap.org https://server.arcgisonline.com; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     )
     res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
     res.headers.set('X-Content-Type-Options', 'nosniff')
+    res.headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=(self)')
+    res.headers.set('X-Frame-Options','DENY')
+    res.headers.set('Strict-Transport-Security','max-age=31536000')
     return res
   },
 }

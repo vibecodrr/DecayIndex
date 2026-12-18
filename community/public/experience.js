@@ -374,14 +374,15 @@ function badgeControls(r) {
     (r.gradient || '#e29aff') + '"></label><label><input type="checkbox" name="blend" ' +
     (r.gradient ? 'checked' : '') + '> Gradient</label></div><div id="rankPreview"></div>'
 }
-function posterBadge(id) {
-  const pos = user.posters?.findIndex(p => p.author === id) ?? -1
-  if (pos < 0) return ''
-  return badge(pos === 0
-    ? {title:'Top Poster', symbol:'crown', color:'#fff19b', gradient:'#ffa15d'}
-    : pos < 5
-      ? {title:'Top 5 Poster', symbol:'trophy', color:'#e5f3ff', gradient:'#8dbaff'}
-      : {title:'Top 10 Poster', symbol:'star', color:'#f5bfff', gradient:'#b9a2ff'})
+const posterRanks=[
+  {title:'Top Poster', symbol:'crown', color:'#fff19b', gradient:'#ffa15d'},
+  {title:'Top 5 Poster', symbol:'trophy', color:'#e5f3ff', gradient:'#8dbaff'},
+  {title:'Top 10 Poster', symbol:'star', color:'#f5bfff', gradient:'#b9a2ff'}
+]
+const posterTier=pos=>pos===1?0:pos<=5?1:2
+function posterBadge(id){
+  const pos=user.posters?.findIndex(p=>p.author===id)??-1
+  return pos<0?'':badge(posterRanks[posterTier(pos+1)])
 }
 const mediaSites = {
   Instagram:'https://www.instagram.com/', TikTok:'https://www.tiktok.com/@',

@@ -1,5 +1,6 @@
 let memberId, providerKeys, configured
-fetch('/api', {
+fetch(location.hostname==='app.decayindex.co.uk'?'https://decayindex.co.uk/api':'/api', {
+    credentials:'include',
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ action: 'check' }),
