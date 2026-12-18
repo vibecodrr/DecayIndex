@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID, pbkdf2Sync } from 'node:crypto'
-const origin = 'http://127.0.0.1:8767'
+const origin = 'http://127.0.0.1:8768'
 const proof = (id, password = 'test member password') =>
   pbkdf2Sync(password, 'DecayIndex/v6/' + id, 600000, 32, 'sha256').toString(
     'hex',
@@ -32,7 +32,7 @@ const owner = client(),
   second = 'b' + name
 await a('home', {}, 401)
 await owner('login', {
-  name: 'vibecodrr',
+  name: 'yuyh',
   proof: proof('vibecodrr', 'local-test-owner-only'),
 })
 const aa = { name, proof: proof(name) }
@@ -46,30 +46,10 @@ await b('join',bb,409)
 await a('invite',{},403)
 await a('admin',{},403)
 assert.equal((await a('wallet')).coins,10)
-await a('buy',{item:'tide',price:0})
-await a('buy',{item:'tide'},409)
-await a('equip',{item:'ember'},403)
-assert.equal((await a('wallet')).coins,0)
-const adjustment={name,expected:0,amount:30,key:randomUUID()}
-await a('adjustCoins',adjustment,403)
-await owner('adjustCoins',adjustment)
-await owner('adjustCoins',adjustment,409)
-const gift=amount=>({amount,key:randomUUID()})
-await a('donate',gift(-1),400)
-await a('donate',gift(31),409)
-await a('donate',gift(20))
-await a('startDraw',{prize:20},403)
-await owner('startDraw',{prize:20})
-await a('donate',gift(1))
-const {pool,draw:{id:draw}}=await a('wallet')
-assert.equal(pool,1)
-await b('enterDraw',{draw})
-await b('enterDraw',{draw})
-assert.equal((await b('wallet')).draw.total,1)
-await a('endDraw',{draw},403)
-await owner('endDraw',{draw})
-await owner('endDraw',{draw},409)
-assert.equal((await b('wallet')).coins,20)
+for (const action of ['buy','equip','adjustCoins','donate','startDraw','enterDraw','endDraw'])
+  await owner(action,{},403)
+assert.equal((await a('home')).coins,12)
+assert.equal((await a('home')).coins,12)
 await a('applyMedia', { platform:'TikTok', username:'https://invalid' }, 400)
 await a('applyMedia', { platform:'TikTok', username:'@studio' })
 assert.equal((await a('home')).mediaState, 'pending')
@@ -127,7 +107,7 @@ await a('follow', { name: second, on: false })
 assert.equal((await a('profile', { name: second })).followers, 0)
 await owner('issue',{},403)
 const extra=client()
-await extra('join',{name:'c'+name,proof:proof('c'+name),challenge,affiliate:'vibecodrr'})
+await extra('join',{name:'c'+name,proof:proof('c'+name),challenge,affiliate:'yuyh'})
 assert.equal((await owner('wallet')).referrals,1)
 await owner('staff', { name, enabled: true })
 await a('admin')
@@ -230,7 +210,14 @@ assert.equal(await a.media(messages[1].photos[0]), 404)
 
 await a('rateSpot', { ...pub, stars: 1 })
 await a('rateSpot', { ...pub, stars: 4 })
+const balance=(await a('wallet')).coins
+assert.equal(balance,15)
 await b('rateSpot', { ...pub, stars: 5 })
+assert.equal((await a('wallet')).coins,balance)
+await owner('rateSpot',{...pub,stars:4})
+await owner('rateSpot',{...pub,stars:5})
+assert.equal((await a('wallet')).coins,balance+5)
+await owner('rateSpot',{...pub,stars:0})
 assert.deepEqual((await a('placePage', pub)).rating, {
   mine: 4,
   average: 4.5,
@@ -249,7 +236,7 @@ for (const credentials of [
   await device('login', credentials)
 assert.equal((await device('devices')).length, 3)
 const ownerProof = proof('vibecodrr', 'local-test-owner-only')
-await device('login', { name: 'vibecodrr', proof: ownerProof }, 409)
+await device('login', { name: 'yuyh', proof: ownerProof }, 409)
 await device('switch', { name })
 assert.equal((await device('home')).who, name)
 await device('newMap', { acting: second, title: 'Stale', kind: 'private' }, 401)
@@ -275,8 +262,18 @@ await a('home', {}, 401)
 await device('home', {}, 401)
 await a('login', aa, 403)
 await a('login', { name, proof: recovery.proof })
+await a('backupKey',{current:aa.proof},403)
+const key=await a('backupKey',{current:recovery.proof})
+assert.equal((await a('security')).hasKey,true)
+await a('revokeOthers',{current:recovery.proof})
+const reset={name,token:key.token,proof:aa.proof}
+await b('recover',reset)
+await b('recover',reset,403)
+await a('home',{},401)
+await a('login',aa)
+assert.equal((await a('security')).hasKey,false)
 await owner('block', { name: second, blocked: true })
 await b('home', {}, 401)
 console.log(
-  'Registration, affiliates, shop, giveaways, ranks, member permissions, profiles, map sharing, photos, imports, replies and suspension passed',
+  'Registration, affiliates, earn-only rewards, recovery keys, ranks, member permissions, profiles, map sharing, photos, imports, replies and suspension passed',
 )

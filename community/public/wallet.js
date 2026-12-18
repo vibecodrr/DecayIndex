@@ -34,73 +34,52 @@ async function mountChallenge() {
     target.textContent = 'Security check unavailable. Allow Cloudflare and reload to try again.'
   }
 }
-function cosmeticClasses(u) {
-  return Object.values(JSON.parse(u.cosmetics || '{}')).map(id=>'look-'+esc(id)).join(' ')
-}
-function prizePanel(d) {
-  return '<section class="prize"><small>NEXT PRIZE POOL</small><strong>' + d.pool +
-    ' coins</strong></section>' + (d.draw ?
-    '<h3>Live giveaway · ' + d.draw.prize + ' coins</h3><p>' + d.draw.total +
-    ' entered · One free entry per account. The owner draws one random winner.</p>' :
-    '<p>The owner starts a giveaway from the pool. Entry is free. Donations never improve your odds.</p>') +
-    (d.previous ? '<p>Last winner · @' + esc(d.previous.winner) + ' won ' + d.previous.prize + ' coins</p>' : '')
-}
-async function drawControls(box) {
-  const d = await api('wallet')
-  if (!box.isConnected) return
-  box.innerHTML = prizePanel(d) + (d.draw ?
-    btn('endDraw','Draw winner and award coins','primary') :
-    btn('startDraw','Start giveaway · '+d.pool+' coins','primary')) +
-    '<p>Starting locks in the prize. Further donations go to the next pool. Suspended accounts cannot win.</p>'
-  const button = $(d.draw ? 'endDraw' : 'startDraw')
-  button.disabled = d.draw ? !d.draw.total : !d.pool
-  button.onclick = async () => {
-    if (!confirm(button.textContent+'?')) return
-    button.disabled = true
-    try {
-      await api(d.draw?'endDraw':'startDraw',{draw:d.draw?.id,prize:d.pool})
-    } finally { await drawControls(box) }
+const samples = [
+  ['theme','tide','Tide'],['theme','ember','Ember'],['theme','aurora','Aurora'],
+  ['font','mono','Terminal'],['font','editorial','Editorial'],['font','poster','Poster'],
+  ['layout','center','Spotlight'],['layout','folio','Journal'],['layout','panorama','Panorama']
+]
+function previewControls(){
+  const u=user.me
+  const choices={}
+  const render=()=>{
+    const card=$('sampleProfile')
+    card.className='profilePage '+Object.values(choices).map(x=>'look-'+x).join(' ')
+    card.style.setProperty('--tint',u.accent)
+    card.innerHTML='<div class="cover" '+(u.cover?'style="background-image:url(/media/'+u.cover+')"':'')+'></div>'+
+      '<div class="identity">'+avatar(u,68)+'</div><div class="bio"><h2>'+handleName(u)+'</h2>@'+esc(u.id)+
+      badges(u)+'<p>'+esc(u.bio||'Your profile bio')+'</p></div>'
+    for(const [kind,id] of samples) $('try-'+id).setAttribute('aria-pressed',choices[kind]===id)
   }
-}
-function adjustCoins(u) {
-  const key = crypto.randomUUID()
-  popup('Adjust @'+u.id, '<p>Current balance · '+u.coins+' coins. Enter a positive amount to add or a negative amount to subtract.</p>' +
-    form('adjustForm','<label>Coin change<input type="number" required name="amount" min="-1000000" max="1000000" step="1"></label>','Apply change'))
-  submit('adjustForm',async p=>{
-    await api('adjustCoins',{name:u.id,expected:u.coins,amount:Number(p.amount),key})
-    $('modal').close()
-    if (u.id === user.who) {user.coins+=Number(p.amount);titlebar()}
-    await admin('members')
+  for(const [kind,id] of samples) on('try-'+id,()=>{
+    if(choices[kind]===id) delete choices[kind]
+    else choices[kind]=id
+    render()
   })
+  render()
 }
 let walletVersion=0
-async function openWallet(tab='Shop') {
+async function openWallet(tab='Earn') {
   const version=++walletVersion
   const d=await api('wallet')
-  if (version!==walletVersion) return
+  if(version!==walletVersion) return
   user.coins=d.coins
   titlebar()
-  const equipped=JSON.parse(d.cosmetics)
-  const tabs=['Shop','Affiliate','Giveaway','History']
+  const tabs=['Earn','Affiliate','Preview','History']
   const nav='<div class="tabs walletTabs">'+tabs.map(t=>btn('tab'+t,t,t===tab?'active':'')).join('')+'</div>'
   let content=''
-  if (tab==='Shop') {
-    content = '<p>Buy once and equip instantly. Coins are virtual and have no cash value.</p>' +
-      ['theme','font','layout'].map(kind=>'<h3>Profile '+kind+'s</h3><div class="stock">'+
-        d.catalogue.filter(item=>item.kind===kind).map(item=>{
-          const label=equipped[kind]===item.id?'Remove':d.owned.includes(item.id)?'Equip':item.price+' coins'
-          return '<button type="button" id="shop-'+item.id+'" class="product look-'+item.id+'">'+
-            '<small>'+item.rarity+'</small><b>'+item.name+'</b><span>'+label+'</span></button>'
-        }).join('')+'</div>').join('')
+  if(tab==='Earn'){
+    content='<section class="prize"><small>AVAILABLE BALANCE</small><strong>'+d.coins+' coins</strong>Earn only · Spending is paused</section>'+
+      [['Daily visit','Once per UTC day',2],['Publish a public spot','Three distinct areas per UTC day',3],['Highly rated spot','Average 4+ from two or more other members. Once per spot, up to five per day.',5],['Affiliate signup','Share your code in Affiliate',10]].map(([title,note,n])=>
+      '<div class="row card"><div><b>'+title+'</b><br><small>'+note+'</small></div><strong class="accent">+'+n+'</strong></div>').join('')
+  } else if(tab==='Preview'){
+    content='<div id="sampleProfile"></div><p>Shop preview only. Mix styles or tap again to remove. Nothing is saved.</p>'+
+      ['theme','font','layout'].map(k=>'<small>'+k.toUpperCase()+'</small><div class="stock">'+samples.filter(([kind])=>kind===k).map(([,id,title])=>btn('try-'+id,title,'look-'+id)).join('')+'</div>').join('')
   } else if (tab==='Affiliate') {
     content='<section class="prize"><small>YOUR AFFILIATE CODE</small><strong>'+esc(user.who)+'</strong></section>' +
       '<p>Earn 10 coins when a new member joins with your code. No self-referrals. One reward per referring code per network every 24 hours.</p>' +
       btn('copyAffiliate','Copy code') + btn('copyAffiliateLink','Copy signup link','primary') +
       '<p>'+d.referrals+' rewarded referrals · '+(d.referrals*10)+' coins earned</p>'
-  } else if (tab==='Giveaway') {
-    content=prizePanel(d)+(d.draw ? d.draw.joined ? '<b class="accent">You’re entered</b>' : btn('enter','Enter free','primary') : '') +
-      '<p>Donate to the next pool. Donations are final and never affect your odds.</p>' +
-      (d.coins ? form('donate','<label>Coins<input name="amount" type="number" min="1" max="'+Math.min(1000000,d.coins)+'" step="1" required></label>','Donate coins') : '<p>Earn coins by sharing your affiliate code.</p>')
   } else {
     content=d.history.map(x=>'<div class="row card"><span>'+esc(x.reason)+'<br><small>'+date(x.created)+'</small></span><b>'+(x.delta>0?'+':'')+x.delta+'</b></div>').join('') || '<p>Your recent coin activity will appear here.</p>'
   }
@@ -108,25 +87,25 @@ async function openWallet(tab='Shop') {
   for (const name of tabs) on('tab'+name,()=>openWallet(name))
   on('copyAffiliate',()=>copyText(user.who))
   on('copyAffiliateLink',()=>copyText(location.origin+'/login?ref='+encodeURIComponent(user.who)))
-  const act=async(action,props)=>{
-    await api(action,props)
-    if (page==='profile' && ['buy','equip'].includes(action)) await profile()
-    await openWallet(tab)
-  }
-  for(const item of d.catalogue) on('shop-'+item.id,async e=>{
-    const owned=d.owned.includes(item.id)
-    if(!owned && d.coins<item.price) return notify('You need '+(item.price-d.coins)+' more coins')
-    if(!owned && !confirm('Spend '+item.price+' coins on '+item.name+'?')) return
-    const button=e.currentTarget
-    button.disabled=true
-    try { await act(owned?'equip':'buy',{item:item.id,remove:equipped[item.kind]===item.id}) }
-    finally { button.disabled=false }
-  })
-  on('enter',()=>act('enterDraw',{draw:d.draw.id}))
-  if ($('donate')) {
-    const key=crypto.randomUUID()
-    submit('donate',p=>{
-      if(confirm('Donate '+p.amount+' coins to the next pool?')) return act('donate',{amount:Number(p.amount),key})
+  if(tab==='Preview') previewControls()
+  $('modal').scrollTop=0
+}
+async function securitySettings(){
+  const d=await api('security')
+  popup('Account security','<p>'+d.devices+' active sign-ins · '+(d.hasKey?'Recovery key active':'No recovery key')+'</p>'+
+    '<p>Save a one-time key in a password manager. Use it under Forgot password to reset your account without support. Changing your password or generating another key invalidates it.</p>'+
+    btn('makeKey',d.hasKey?'Replace recovery key':'Generate recovery key','primary wide')+
+    btn('signOutOthers','Sign out other devices','wide'))
+  for(const [id,action,title] of [['makeKey','backupKey','Generate a new key'],['signOutOthers','revokeOthers','Sign out other devices']]){
+    on(id,()=>{
+      popup(title,form('verifySecurity',field('password','Current password',128,'','password'),title))
+      submit('verifySecurity',async p=>{
+        const result=await api(action,{current:await proof(user.who,p.password)})
+        if(!result.token) return securitySettings()
+        popup('Save your recovery key','<p>Shown once for @'+esc(user.who)+'. Keep this private. Anyone with this key can change your password.</p><code style="display:block;overflow-wrap:anywhere;user-select:all">'+result.token+'</code>'+btn('copyKey','Copy key','primary'))
+        on('copyKey',()=>copyText(result.token))
+        $('modal').addEventListener('close',()=>{$('modal').replaceChildren()},{once:true})
+      })
     })
   }
 }

@@ -1,4 +1,4 @@
-import { initialiseCoins, change, wallet, walletActions } from './economy.mjs'
+import { initialiseCoins, change, wallet, migrate, earn } from './economy.mjs'
 import { lookup, liveRows } from './heights.mjs'
 import { lab, places } from './research.mjs'
 import { DurableObject } from 'cloudflare:workers'
@@ -177,7 +177,7 @@ export class Hub extends DurableObject {
     this.q(
       "INSERT OR IGNORE INTO maps(id,title,owner,kind) VALUES('public','Community map','vibecodrr','public')",
     )
-    this.q(
+    if(this.one("SELECT owner FROM maps WHERE id='public'").owner==='vibecodrr') this.q(
       "INSERT OR IGNORE INTO accounts(id,secret,created,badges) VALUES('vibecodrr',?,?,?)",
       env.BOOTSTRAP,
       Date.now(),
@@ -217,6 +217,9 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       who TEXT PRIMARY KEY, platform TEXT, username TEXT, created INTEGER, state TEXT);
       CREATE INDEX IF NOT EXISTS bytopic_author ON posts(parent,author);`)
     initialiseCoins(this.q)
+    migrate(ctx,this.q,this.one)
+    this.ownerId=this.one("SELECT owner FROM maps WHERE id='public'").owner
+    this.q("CREATE TABLE IF NOT EXISTS backup_keys(who TEXT PRIMARY KEY,hash TEXT UNIQUE); CREATE TRIGGER IF NOT EXISTS invalidate_key AFTER UPDATE OF secret,blocked ON accounts BEGIN DELETE FROM backup_keys WHERE who=old.id; END;")
     // Retire only legacy built-ins. Unrelated custom badges remain assigned.
     if (this.one('SELECT id FROM ranks WHERE fixed=1')) {
       ctx.storage.transactionSync(() => {
@@ -309,7 +312,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         const bytes = await crypto.subtle.sign(
           'HMAC',
           key,
-          enc.encode(name + ':' + proof),
+          enc.encode((name === this.ownerId ? 'vibecodrr' : name) + ':' + proof),
         )
         return Array.from(new Uint8Array(bytes), (x) =>
           x.toString(16).padStart(2, '0'),
@@ -319,7 +322,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         this.rate('recover' + ip, 10, 60000)
         const hash = await digest(str(p.token, 48))
         const record = one(
-          'SELECT who FROM recoveries WHERE hash=? AND expires>?',
+          'SELECT who FROM recoveries WHERE hash=?1 AND expires>?2 UNION ALL SELECT who FROM backup_keys WHERE hash=?1',
           hash,
           Date.now(),
         )
@@ -331,7 +334,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         return tx(() => {
           ok(
             one(
-              'SELECT who FROM recoveries WHERE hash=? AND expires>?',
+              'SELECT who FROM recoveries WHERE hash=?1 AND expires>?2 UNION ALL SELECT who FROM backup_keys WHERE hash=?1',
               hash,
               Date.now(),
             ),
@@ -342,7 +345,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           return reply({})
         })
       }
-      if (a === 'signupConfig') return reply({siteKey:this.env.TURNSTILE_SITE_KEY || ''})
+      if (a === 'signupConfig') return reply({siteKey:this.env.TURNSTILE_SITE_KEY || '',ownerHandle:this.ownerId})
       if (['apply','issue','cancelCode','invite','cancelInvite','decision','revokeInvite'].includes(a))
         return reply({error:'Access codes have retired. Refresh and create an account.'},403)
       if (['login', 'join'].includes(a)) {
@@ -379,7 +382,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               !account &&
                 ![
                   'admin',
-                  'administrator',
+                  'administrator','vibecodrr','yuyh',
                   'owner',
                   'decayindex',
                   'support',
@@ -435,7 +438,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       )
       ok(user, 'Sign in to continue', 401)
       const who = user.id,
-        owner = who === 'vibecodrr',
+        owner = who === this.ownerId,
         staff = owner || !!user.staff
       const grants = ['members', 'forum', 'spots']
       const permissions = staff ? grants : user.badges === '[]' ? [] :
@@ -445,7 +448,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       const admin = can('members')
       if (p.acting)
         ok(p.acting === who, 'Account switched. Reload the page.', 401)
-      if (a === 'email' || a === 'resetLink') {
+      if (['email','resetLink','backupKey','revokeOthers'].includes(a)) {
         this.rate('email' + who, 6, 60000)
         const current = await password(who, p.current)
         ok(
@@ -457,6 +460,16 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           ),
           'Check your password',
         )
+        if(a==='backupKey'){
+          const token=random(), hash=await digest(token)
+          ok(one('SELECT id FROM accounts WHERE id=? AND secret=? AND blocked=0',who,current))
+          q('INSERT OR REPLACE INTO backup_keys VALUES(?,?)',who,hash)
+          return reply({token})
+        }
+        if(a==='revokeOthers'){
+          q('DELETE FROM sessions WHERE who=? AND hash<>?',who,session)
+          return reply({})
+        }
         if (a === 'email') {
           const email = str(p.email || '', 254, 0)
           ok(
@@ -495,10 +508,13 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       }
       if (now - user.seen > 300000)
         q('UPDATE accounts SET seen=? WHERE id=?', now, who)
-      if (walletActions.has(a)) {
-        this.rate('wallet:'+who,60,60000)
-        return reply(wallet({q,one,ok,who,p,owner,staff,now,handle,tx}))
-      }
+      if(['buy','equip','adjustCoins','startDraw','endDraw','enterDraw','donate'].includes(a))
+        return reply({error:'Coins are earn-only.'},403)
+      if(a==='wallet') return reply(wallet(q,one,who))
+      if(a==='security') return reply({
+        hasKey:!!one('SELECT who FROM backup_keys WHERE who=?',who),
+        devices:one('SELECT count(*) n FROM sessions WHERE who=? AND expires>?',who,now).n
+      })
       if (['spot','post','import','newMap','share','updateProfile','rateSpot','follow'].includes(a))
         this.rate('write:'+who,45,60000)
       if (a === 'check') return reply({ who })
@@ -558,7 +574,11 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       }
 
       const fields =
-        'id,display,bio,region,accent,avatar,cover,created,badges,links,style,cosmetics'
+        'id,display,bio,region,accent,avatar,cover,created,badges,links,style,cosmetics,' +
+        "(SELECT count(*) FROM spots WHERE author=accounts.id AND map='public') publicPins," +
+        "(SELECT count(*) FROM coin_log WHERE who=accounts.id AND reason='Highly rated') acclaimed," +
+        "(SELECT min(count(*),7) FROM coin_log WHERE who=accounts.id AND reason='Daily login') visits," +
+        "(SELECT min(count(*),1) FROM coin_log WHERE who=accounts.id AND reason='Referral') recruits"
       const profile = (id) =>
         one('SELECT ' + fields + ' FROM accounts WHERE id=? AND blocked=0', id)
       const ranks = () => q('SELECT * FROM ranks ORDER BY rowid')
@@ -828,6 +848,10 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         q('UPDATE accounts SET introduced=1 WHERE id=?', who)
         return reply({})
       }
+      if (a === 'home') tx(()=>{
+        earn(q,one,ok,who,2,'Daily login','daily:'+who+':'+Math.floor(now/86400000))
+        user.coins=one('SELECT coins FROM accounts WHERE id=?',who).coins
+      })
       if (a === 'home')
         return reply({
           who,
@@ -872,6 +896,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
             'Choose 1 to 5 stars',
             400,
           )
+          return tx(()=>{
           if (p.stars)
             q(
               'INSERT OR REPLACE INTO ratings VALUES(?,?,?)',
@@ -880,7 +905,11 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               p.stars,
             )
           else q('DELETE FROM ratings WHERE spot=? AND member=?', x.id, who)
+          if(who!==x.author && p.stars>=4 && one(`SELECT count(*) n FROM ratings JOIN accounts ON member=id
+            WHERE spot=? AND member<>? AND blocked=0 HAVING count(*)>=2 AND avg(stars)>=4`,x.id,x.author))
+            earn(q,one,ok,x.author,5,'Highly rated','rated:'+x.id,5)
           return reply({})
+          })
         }
         if (a === 'placePage')
           return reply({
@@ -1138,7 +1167,9 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
             q('UPDATE spots SET risk=? WHERE id=?', p.risk, sid)
           }
           if (p.photos) attach(sid, 'spot', p.photos)
-          return reply({ id: sid })
+          if(!p.id && m.kind==='public')
+            earn(q,one,ok,who,3,'Public spot','spot:'+who+':'+Math.round(p.lat*1000)+':'+Math.round(p.lon*1000),3)
+          return reply({ id: sid, coins:one('SELECT coins FROM accounts WHERE id=?',who).coins })
         })
       }
       if (a === 'post') {

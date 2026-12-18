@@ -80,7 +80,7 @@ function roleOptions(r) {
 // Preview uses local fixtures. No session changes or account writes.
 function exampleData(action, p) {
   const me = { id:'example', display:'New explorer', badges:'[]', created:Date.now(), accent:'#ccfc84' }
-  const publicMap = { id:'public', title:'Community map', kind:'public', owner:'vibecodrr', count:0 }
+  const publicMap = { id:'public', title:'Community map', kind:'public', owner:'yuyh', count:0 }
   switch (action) {
     case 'home': return { who:me.id, me, maps:[publicMap], inbox:[], referrals:[], ranks:[], permissions:[] }
     case 'map': return { spots:[], members:[] }

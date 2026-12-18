@@ -224,14 +224,44 @@ function gradientInk(a,b) {
 const badge = (r) =>
   '<span class="badge' + (r.gradient ? ' blend' : '') + '" style="--tone:' +
   r.color + (r.gradient ? ';--end:' + r.gradient + ';--ink:' + gradientInk(r.color,r.gradient) : '') +
-  '">' +
-  icon(r.symbol || 'check') +
-  esc(r.title) +
+  '" data-badge="'+esc(r.title)+'" tabindex="0" role="button" aria-label="'+esc(r.title)+'">' +
+  icon(r.symbol || 'check') + '<span class="rankTitle">'+esc(r.title)+'</span>' +
   '</span>'
+function achievements(u){
+  return [[u.publicPins>=1,'Cartographer · First public spot','maps','#86edcd'],
+    [u.publicPins>=10,'Explorer · 10 public spots','compass','#93baff'],
+    [u.acclaimed>=1,'Community pick · Highly rated spot','gem','#ffc77d'],
+    [u.visits>=7,'Regular · 7 active days','flame','#ff9672'],
+    [u.recruits>=1,'Connector · First referral','people','#bbadff'],
+    [u.avatar && u.cover,'Curator · Avatar and cover','camera','#f5aedd'],
+    [Date.now()-u.created>=90*86400000,'Veteran · 90 days','flag','#bbed98']]
+    .filter(([active])=>active).map(([,title,symbol,color])=>badge({title,symbol,color})).join('')
+}
+function badgeHint(e){
+  const b=e.target.closest?.('.badges [data-badge]')
+  if(!b)return
+  if(e.type==='keydown' && !['Enter',' '].includes(e.key)) return
+  if(e.type==='click'||e.type==='keydown'){e.preventDefault();e.stopPropagation()}
+  $('badgeHint')?.remove()
+  const hint=document.createElement('div')
+  hint.id='badgeHint'
+  hint.textContent=b.dataset.badge
+  if(b.closest('dialog')) {
+    b.parentNode.querySelector('.inlineHint')?.remove()
+    hint.className='inlineHint';hint.style.position='static';b.parentNode.append(hint)
+    setTimeout(()=>hint.remove(),2600);return
+  }
+  document.body.append(hint)
+  const rect=b.getBoundingClientRect()
+  hint.style.left=Math.max(6,Math.min(innerWidth-hint.offsetWidth-6,rect.left+rect.width/2-hint.offsetWidth/2))+'px'
+  hint.style.top=(rect.top<50?rect.bottom+6:rect.top-hint.offsetHeight-6)+'px'
+  setTimeout(()=>hint.remove(),2600)
+}
+for(const event of ['mouseover','click','keydown','focusin']) document.addEventListener(event,badgeHint,true)
 function badges(u, ranks = user.ranks) {
   const ids = JSON.parse(u.badges || '[]')
   return (
-    '<div class="badges">' + posterBadge(u.id) +
+    '<div class="badges">' + posterBadge(u.id) + achievements(u) +
     ranks
       .filter((r) => ids.includes(r.id))
       .map(badge)
@@ -257,7 +287,7 @@ async function proof(name, password) {
   const bytes = await crypto.subtle.deriveBits(
     {
       name: 'PBKDF2',
-      salt: e.encode('DecayIndex/v6/' + name.trim().toLowerCase()),
+      salt: e.encode('DecayIndex/v6/' + (name.trim().toLowerCase()==='yuyh' && (await api('signupConfig')).ownerHandle==='yuyh'?'vibecodrr':name.trim().toLowerCase())),
       iterations: 600000,
       hash: 'SHA-256',
     },
@@ -302,12 +332,7 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
         btn('join', 'Create account', 'plain') +
         btn('helpLogin', 'Forgot password?', 'plain') + '</div>'
       : btn('back', '← Back to sign in', 'plain wide'))
-  on('helpLogin', () =>
-    popup(
-      'Recover your account',
-      '<p>Contact support from the email linked to your account. Include your username. Once support verifies the address, they can send a private reset link valid for 15 minutes.</p><a href="mailto:support@decayindex.co.uk?subject=Account%20recovery">support@decayindex.co.uk</a><p>Never share your password.</p>',
-    ),
-  )
+  on('helpLogin',()=>recoveryForm(''))
   on('show', () => {
     const p = $('password')
     p.type = p.type === 'password' ? 'text' : 'password'
@@ -471,7 +496,7 @@ const sections = [
 ]
 const personal = [
   ['profile', 'Profile', 'Customise your gallery, social links and badges.', 'user'],
-  ['wallet', 'Coins & giveaways', 'Share your affiliate code, shop for profile upgrades or enter a giveaway.', 'coins'],
+  ['wallet', 'Earn coins', 'Earn coins for visits, spots, ratings and referrals. Preview profile styles.', 'coins'],
 ]
 const featureList = [
   sections[0],
@@ -480,7 +505,7 @@ const featureList = [
   sections[1], sections[2],
   ['camera', 'Place pages', 'Preview pins, add photos and comments, and compare ratings with reported risk.'],
   sections[3], sections[4], ...personal,
-  ['check', 'Quick login', 'Switch between up to three accounts and link an email for support-assisted recovery.'],
+  ['check', 'Quick login', 'Switch between up to three accounts and generate a private recovery key.'],
   ['grid', 'Web & Android', 'Use the same maps and account on your phone and computer.'],
 ]
 $('features').innerHTML = featureList.map(([key, name, text, symbol]) =>
@@ -1253,6 +1278,8 @@ function editSpot(x) {
           lon: Number(p.lon),
         })
         $('modal').close()
+        user.coins=saved.coins
+        titlebar()
         active = target
         await placePage(saved.id)
       } catch (e) {
@@ -1452,7 +1479,7 @@ async function profile(id = user.who) {
     .flatMap((x) => x.photos)
   panel(
     'profile',
-    '<div class="profilePage ' + cosmeticClasses(u) + ' theme-' +
+    '<div class="profilePage theme-' +
       style.theme +
       ' shape-' +
       style.shape +
@@ -1571,7 +1598,8 @@ function account() {
       mediaButton('accountMedia') +
       preferencesMarkup() +
       btn('tourAgain', 'Replay introduction') +
-      btn('openShop', 'Coins, shop & giveaways', 'primary') +
+      btn('openShop', 'Coins & style previews', 'primary') +
+      btn('security','Security & recovery key') +
       btn('devices', 'Switch or add account') +
       btn(
         'recoveryEmail',
@@ -1587,6 +1615,7 @@ function account() {
   on('accountMedia', () => mediaForm(false))
   bindPreferences()
   on('tourAgain', () => tour(false))
+  on('security',securitySettings)
   on('devices', () => location.assign('/login'))
   on('recoveryEmail', editEmail)
   on('openShop', () => openWallet())
@@ -1929,7 +1958,7 @@ async function admin(section = 'members') {
           ? [
               ['media', 'Media' + (d.mediaRequests?.length ? ' · ' + d.mediaRequests.length : '')],
               ['ranks', 'Roles'],
-              ['draws', 'Giveaways'],
+
             ]
           : []),
       ]
@@ -1941,7 +1970,7 @@ async function admin(section = 'members') {
   )
   on('example', openExample)
   on('refresh', () => admin(section))
-  for (const id of ['members', 'media', 'ranks', 'draws'])
+  for (const id of ['members', 'media', 'ranks'])
     on(id, () => admin(id))
   const run = async (action, p) => {
     await api(action, p)
@@ -1952,8 +1981,6 @@ async function admin(section = 'members') {
   const box = $('adminBody')
   if (section === 'media') {
     mediaQueue(box, d, run)
-  } else if (section === 'draws') {
-    await drawControls(box)
   } else if (section === 'members') {
     box.innerHTML =
       '<input id="lookup" placeholder="Search names, regions or roles"><select aria-label="Member status" id="statusFilter"><option value="">All members</option><option value="active">Active this week</option><option value="suspended">Suspended</option><option value="new">Joined this week</option></select><div id="accounts"></div>'
@@ -1993,7 +2020,7 @@ async function admin(section = 'members') {
           '</div><div class="stats">' +
           metric(u.comments, 'Comments') + metric(u.ratings, 'Ratings') + metric(u.followers, 'Followers') +
           '</div><p>' + esc(u.region || 'Region not set') + ' · ' + u.referrals + ' referrals · ' +
-          (u.staff ? 'Site admin' : u.id === 'vibecodrr' ? 'Owner' : 'Member') +
+          (u.staff ? 'Site admin' : u.id === 'yuyh' ? 'Owner' : 'Member') +
           ' · ' + (u.introduced ? 'Tour completed' : 'Tour pending') + '</p><div>' + badges(u) +
           '</div><p>Joined ' +
           date(u.created) +
@@ -2001,7 +2028,7 @@ async function admin(section = 'members') {
           (u.seen ? new Date(u.seen).toLocaleString('en-GB') : 'Never') +
           '<br>Joined via ' +
           esc(u.sponsor || 'Direct') + '</p>' +
-          (user.staff ? '<div class="card"><b>' + u.coins + ' coins</b>' + btn('adjust','Adjust balance') + '</div>' : '') +
+          (user.staff ? '<div class="card"><b>' + u.coins + ' coins</b>' + '</div>' : '') +
           (user.owner && !own && u.recovery
             ? '<div class="card">Recovery address · ' +
               esc(u.recovery) +
@@ -2046,7 +2073,7 @@ async function admin(section = 'members') {
                   )
                 : '')),
       )
-      if (user.staff) on('adjust', () => adjustCoins(u))
+
       if (!user.owner) return
       on('resetLink', () => issueReset(u))
       on('staff', () => {
@@ -2211,7 +2238,7 @@ async function route(initialHome) {
   if (k === 'members') return people()
   if (k === 'admin' && user.admin)
     return admin(
-      (user.owner ? ['members', 'media', 'ranks', 'draws'] : ['members']).includes(id)
+      (user.owner ? ['members', 'media', 'ranks'] : ['members']).includes(id)
         ? id
         : 'members',
     )
@@ -2644,6 +2671,7 @@ function recoveryForm(token) {
     form(
       'reset',
       field('name', 'Username', 24) +
+        (token?'':field('backup','One-time recovery key',48,'','password')) +
         field(
           'password',
           'New password · 12+ characters',
@@ -2653,12 +2681,13 @@ function recoveryForm(token) {
         ).replace('current-password', 'new-password'),
       'Save new password',
     ) +
+    '<p>No key? Contact support@decayindex.co.uk from your linked email.</p>' +
     btn('cancelReset', 'Back to login', 'plain wide')
   on('cancelReset', () => location.reload())
   submit('reset', async (p) => {
     if (p.password.length < 12) throw Error('Choose a longer password')
     await api('recover', {
-      token,
+      token:token || p.backup.trim(),
       name: p.name,
       proof: await proof(p.name, p.password),
     })

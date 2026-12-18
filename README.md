@@ -30,14 +30,14 @@ A boarded-up mill might have closed years ago, or it might be halfway through a 
 
 1. [Create an account](https://decayindex.co.uk/login) with a username and a unique password of at least 12 characters. Complete Cloudflare Turnstile to join immediately.
 2. Enter an optional affiliate code when joining. Your username is your own code. Open the coin balance to copy your link. Each eligible signup earns the referrer **10 coins**. Same-device referrals and repeated rewards for one referrer from one network within a day are restricted.
-3. Unlock profile themes, fonts and layouts. Common items cost 10 coins, Rare 25, Epic 60 and Legendary 100. Purchases equip immediately.
-4. Donate coins or enter a live giveaway for free. Each account gets one entry. Donations never improve the odds. When the owner starts a draw, new donations go towards the next prize. Closing the draw automatically credits one random winner.
+3. Earn 2 coins on your first visit each UTC day. New public spots earn 3 coins each in up to three distinct grid cells a day. A spot averaging at least four stars from two or more other members earns 5 coins once, up to five qualifying spots each day.
+4. Open **Coins → Preview** to mix profile themes, fonts and layouts on your own profile. These previews are temporary. Spending and giveaways are disabled.
 
 [Quick Log In](https://decayindex.co.uk/login) can remember up to three signed-in accounts in one browser profile or Android app. Select **Add account** on the login page, or tap your avatar and choose **Switch or add account**. Tap a name to switch. The × button signs that account out. Anyone with access to your device can use its saved sessions, so only save accounts on personal devices.
 
 Select your avatar and open **Account settings** for themes, animations, performance mode and the welcome tour. Appearance settings are saved on the device. The DecayIndex logo returns to Quick Log In without signing out.
 
-**Account recovery** is optional. In **Account settings**, link an email address using your current password. Clear the address to unlink it. If you forget your password, email [support@decayindex.co.uk](mailto:support@decayindex.co.uk) from that address and include your username. Support checks ownership manually. Only you and the owner can see the address. Never send your password.
+**Account recovery** works without support. Open **My account → Security & recovery key** and save the key in a password manager. Enter it with your username under **Forgot password**. Resetting signs out all sessions. Generate a fresh key after a reset or password change. A linked address remains optional for manual recovery.
 
 ## Your profile and photos
 
@@ -70,7 +70,7 @@ Use **Admin → Roles** to create badges with a custom name, solid colour or two
 
 **Example Account** opens a read-only preview with sample data and the welcome tour. Exit to return to Administration. The overview includes weekly activity and content totals.
 
-Admins can add or subtract coins in member management. Only the owner can change the owner balance or start and close giveaways.
+Balances restarted at zero in v1.0.1. Admin balances follow the same earning rules as member balances. Hover over or tap a badge for the title and achievement.
 
 ### Handling recovery requests
 
@@ -84,7 +84,7 @@ Personal provider keys are saved for the browser tab session and sent over HTTPS
 
 The Cloudflare service stores profiles, optional recovery addresses, spot ratings, password verifiers, sessions, referral and coin records, purchases, giveaway entries, historic invitations and requests, permissions, coordinates, photos and community activity. Private maps use server-side access controls and have no end-to-end encryption. Map and search providers receive location queries. Email [support@decayindex.co.uk](mailto:support@decayindex.co.uk) or contact the owner on [Discord](https://dcd.gg/decayindex) for account help or data removal.
 
-Registration requires a managed Cloudflare Turnstile widget for decayindex.co.uk. Configure TURNSTILE_SITE_KEY and TURNSTILE_SECRET alongside PEPPER and BOOTSTRAP outside Git. Local tests use Cloudflare test keys on loopback with production routes disabled on port 8767.
+Registration requires a managed Cloudflare Turnstile widget for decayindex.co.uk. Configure TURNSTILE_SITE_KEY and TURNSTILE_SECRET alongside PEPPER and BOOTSTRAP outside Git. Local tests use Cloudflare test keys on loopback with production routes disabled on port 8768.
 
 ## Project layout
 
