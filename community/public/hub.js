@@ -179,6 +179,7 @@ const icons = {
   people:
     'M9 4a4 4 0 1 0 .1 0M2 21v-2c0-6 14-6 14 0v2M16 4a4 4 0 0 1 0 8m2 3q4 1 4 6',
   admin: 'M12 2 3 6v5q1 8 9 11 8-3 9-11V6zM8 11l3 3 5-5',
+  coins: 'M3 6a9 4 0 1 0 18 0 9 4 0 1 0-18 0M3 6v12a9 4 0 0 0 18 0V6M3 12a9 4 0 0 0 18 0',
   invite: 'M4 5h16v14H4zM4 6l8 6 8-6',
   edit: 'M16 4l4 4M3 21l5-1L21 7l-4-4L4 16z',
   camera: 'M3 7h4l2-3h6l2 3h4v13H3zM12 10a3.5 3.5 0 1 0 .1 0',
@@ -242,7 +243,7 @@ const handleName = (u) => esc(u.display || u.id)
 function titlebar() {
   $('profile').innerHTML =
     avatar(user.me) + '<span>' + handleName(user.me) + '</span>'
-  $('invites').innerHTML = icon('invite') + '<span>Invites</span>'
+  $('wallet').innerHTML = icon('coins') + '<b>' + (user.coins || 0) + '</b>'
 }
 async function proof(name, password) {
   const e = new TextEncoder(),
@@ -267,29 +268,22 @@ async function proof(name, password) {
     .map((v) => v.toString(16).padStart(2, '0'))
     .join('')
 }
-let incoming = new URLSearchParams(location.hash.slice(1)).get('invite') || ''
-if (incoming) {
-  sessionStorage.incoming = incoming
-  history.replaceState(null, '', location.pathname)
-}
-incoming = incoming || sessionStorage.incoming || ''
+let incoming = new URLSearchParams(location.search).get('ref') || ''
 function auth(tab = incoming ? 'join' : 'login', message = '') {
-  const login = tab === 'login',
-    apply = tab === 'apply'
+  const login = tab === 'login'
+  removeChallenge()
   $('auth').innerHTML =
     '<small class="eyebrow">' +
     icon('user') +
     ' ' +
-    (login ? 'Member access' : apply ? 'Membership' : 'Invitation') +
+    (login ? 'Member access' : 'Public registration') +
     '</small><h2>' +
-    (login ? 'Welcome back' : apply ? 'Request access' : 'Join DecayIndex') +
+    (login ? 'Welcome back' : 'Join DecayIndex') +
     '</h2><p>' +
     (message ||
       (login
         ? 'Sign in to your exploration community.'
-        : apply
-          ? 'Choose your login now. Once the owner approves you, sign in with these details.'
-          : 'Your invitation gives you one place in the community.')) +
+        : 'Choose a username and a password with at least 12 characters.')) +
     '</p>' +
     form(
       'access',
@@ -298,30 +292,15 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
         '-password" minlength="12" maxlength="128" name="password" placeholder="' +
         (login ? 'Your password' : 'At least 12 characters') +
         '"><button type="button" class="plain" id="show">Show</button></div>' +
-        (apply
-          ? field(
-              'note',
-              'Why would you like to join? · Optional',
-              600,
-              '',
-              'note',
-              false,
-            )
-          : '') +
-        (tab === 'join' && !incoming ? field('code', 'Access code', 64) : '') +
+        (login ? '' : field('affiliate','Affiliate code · optional',24,incoming,'text',false) +
+          '<div id="challenge" aria-live="polite">Loading security check…</div>') +
         '<p role="alert" id="error" hidden></p>',
-      login ? 'Sign in   →' : apply ? 'Send request   →' : 'Accept invite   →',
+      login ? 'Sign in   →' : 'Create account   →',
     ) +
     (login
       ? '<div class="switch">New here? ' +
-        btn('apply', 'Request access', 'plain') +
-        btn('helpLogin', 'Forgot password?', 'plain') +
-        '</div>' +
-        btn(
-          'join',
-          incoming ? 'Accept invitation' : 'Use access code',
-          'plain wide',
-        )
+        btn('join', 'Create account', 'plain') +
+        btn('helpLogin', 'Forgot password?', 'plain') + '</div>'
       : btn('back', '← Back to sign in', 'plain wide'))
   on('helpLogin', () =>
     popup(
@@ -334,7 +313,7 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
     p.type = p.type === 'password' ? 'text' : 'password'
     $('show').textContent = p.type === 'password' ? 'Show' : 'Hide'
   })
-  on('apply', () => auth('apply'))
+  if (!login) mountChallenge()
   on('back', () => auth('login'))
   on('join', () => auth('join'))
   submit('access', async (p) => {
@@ -342,89 +321,16 @@ function auth(tab = incoming ? 'join' : 'login', message = '') {
       await api(tab, {
         name: p.name,
         proof: await proof(p.name, p.password),
-        note: p.note,
-        invite: p.code?.trim() || incoming,
+        affiliate: p.affiliate?.trim(),
+        challenge: p['cf-turnstile-response'],
       })
-      if (apply) {
-        auth('login', 'Request received. You can sign in here after approval.')
-        $('username').value = p.name
-        return
-      }
-      sessionStorage.removeItem('incoming')
+      removeChallenge()
+      incoming = ''
       await start()
     } catch (e) {
+      if (!login) resetChallenge()
       $('error').hidden = false
       $('error').textContent = e.message
-    }
-  })
-}
-async function invites() {
-  const d = await api('home')
-  user = d
-  if (location.pathname !== '/invites') {
-    const last = location.pathname
-    go('/invites')
-    $('modal').addEventListener(
-      'close',
-      () => {
-        if (location.pathname === '/invites') history.replaceState({}, '', last)
-      },
-      { once: true },
-    )
-  }
-  const info = d.invite,
-    valid = info?.token && info.expires > Date.now()
-  popup(
-    'Invites & referrals',
-    '<p>Joined through you · ' +
-      d.referrals.length +
-      '</p>' +
-      d.referrals
-        .map(
-          (x) => '<button data-profile="' + x.id + '">@' + x.id + '</button>',
-        )
-        .join('') +
-      '<div class="inviteArt">' +
-      icon('invite') +
-      '<b>' +
-      (info?.used ? '0' : '1') +
-      ' / 1</b></div><p>' +
-      (info?.used
-        ? 'Your invitation was accepted by @' +
-          esc(info.used) +
-          '. They now have one invitation to pass on.'
-        : 'Invite one person you trust. When they join, they get one invitation of their own.') +
-      '</p>' +
-      (info?.used
-        ? ''
-        : valid
-          ? '<input readonly aria-label="Invite link" id="link" value="' +
-            location.origin +
-            '/#invite=' +
-            info.token +
-            '"><p>Expires ' +
-            date(info.expires) +
-            '</p>' +
-            btn('copy', 'Copy invite link', 'primary') +
-            btn('cancelInvite', 'Cancel unused link', 'plain wide')
-          : btn('generate', 'Create my invite link', 'primary')),
-  )
-  on('generate', async () => {
-    await api('invite')
-    invites()
-  })
-  on('cancelInvite', async () => {
-    await api('cancelInvite')
-    invites()
-  })
-  on('copy', async () => {
-    const input = $('link')
-    input.select()
-    try {
-      await navigator.clipboard.writeText(input.value)
-      $('copy').textContent = 'Copied ✓'
-    } catch {
-      notify('Select and copy the link above')
     }
   })
 }
@@ -565,7 +471,7 @@ const sections = [
 ]
 const personal = [
   ['profile', 'Profile', 'Customise your gallery, social links and badges.', 'user'],
-  ['invites', 'Invites', 'Pass on your invite and see referrals.', 'invite'],
+  ['wallet', 'Coins & giveaways', 'Share your affiliate code, shop for profile upgrades or enter a giveaway.', 'coins'],
 ]
 const featureList = [
   sections[0],
@@ -760,7 +666,7 @@ async function start() {
     })
   }
   titlebar()
-  on('invites', invites)
+  on('wallet', () => openWallet())
   navigation()
   on('brand', () => location.assign('/login'))
   on('profile', previewAccount)
@@ -985,7 +891,7 @@ async function maps(id = active, fit = true, initialHome) {
     '<div class="row"><small class="accent">' +
       esc(
         m.kind === 'public'
-          ? 'All approved members'
+          ? 'All members'
           : m.kind + ' · @' + m.owner,
       ) +
       '</small>' +
@@ -1546,7 +1452,7 @@ async function profile(id = user.who) {
     .flatMap((x) => x.photos)
   panel(
     'profile',
-    '<div class="profilePage theme-' +
+    '<div class="profilePage ' + cosmeticClasses(u) + ' theme-' +
       style.theme +
       ' shape-' +
       style.shape +
@@ -1665,7 +1571,7 @@ function account() {
       mediaButton('accountMedia') +
       preferencesMarkup() +
       btn('tourAgain', 'Replay introduction') +
-      btn('inviteMe', 'My invitation', 'primary') +
+      btn('openShop', 'Coins, shop & giveaways', 'primary') +
       btn('devices', 'Switch or add account') +
       btn(
         'recoveryEmail',
@@ -1683,7 +1589,7 @@ function account() {
   on('tourAgain', () => tour(false))
   on('devices', () => location.assign('/login'))
   on('recoveryEmail', editEmail)
-  on('inviteMe', invites)
+  on('openShop', () => openWallet())
   on('change', () => {
     popup(
       'Change password',
@@ -1998,34 +1904,32 @@ async function thread(id) {
     }),
   )
 }
-async function admin(section = 'queue') {
+async function admin(section = 'members') {
   const n = ++sequence,
     d = await api('admin')
   if (n !== sequence) return
   user.ranks = d.ranks
   user.posters = d.posters
-  if (section === 'queue' && !allowed('requests')) section = 'members'
-  if (section === 'members' && !allowed('members')) section = 'queue'
-  const pending = d.requests.filter((r) => r.state === 'pending')
+
   panel(
     'admin',
     '<div class="row"><div><small class="eyebrow">Community workspace</small><h2>Administration</h2></div>' +
       btn('refresh', 'Refresh', '') +
       '</div><div class="stats">' +
       metric(allowed('members') ? d.users.length : '—', 'Accounts') +
-      metric(allowed('requests') ? pending.length : '—', 'Pending') +
+      metric(d.users.filter(u => !u.blocked).length, 'Enabled') +
       metric(allowed('members') ? d.users.filter((u) => u.blocked).length : '—', 'Suspended') +
       '</div>' +
       adminSummary(d) +
       '<div class="tabs adminTabs">' +
       [
-        ...(allowed('requests') ? [['queue', 'Requests']] : []),
+
         ...(allowed('members') ? [['members', 'Members']] : []),
         ...(user.owner
           ? [
               ['media', 'Media' + (d.mediaRequests?.length ? ' · ' + d.mediaRequests.length : '')],
               ['ranks', 'Roles'],
-              ['codes', 'Codes'],
+              ['draws', 'Giveaways'],
             ]
           : []),
       ]
@@ -2037,7 +1941,7 @@ async function admin(section = 'queue') {
   )
   on('example', openExample)
   on('refresh', () => admin(section))
-  for (const id of ['queue', 'members', 'media', 'ranks', 'codes'])
+  for (const id of ['members', 'media', 'ranks', 'draws'])
     on(id, () => admin(id))
   const run = async (action, p) => {
     await api(action, p)
@@ -2048,66 +1952,8 @@ async function admin(section = 'queue') {
   const box = $('adminBody')
   if (section === 'media') {
     mediaQueue(box, d, run)
-  } else if (section === 'codes') {
-    box.innerHTML =
-      btn('issue', 'Generate access code', 'primary') +
-      '<p>Each code admits one person. No limit on total codes. Revoke unused codes below.</p>' +
-      d.codes
-        .map(
-          (x, i) =>
-            '<article><input readonly value="' +
-            x.token +
-            '"><div class="row">' +
-            btn('copy' + i, 'Copy code') +
-            btn('url' + i, 'Copy link') +
-            btn('cancel' + i, 'Revoke', 'danger') +
-            '</div></article>',
-        )
-        .join('')
-    on('issue', () => run('issue', {}))
-    d.codes.forEach((x, i) => {
-      on('copy' + i, () => copyText(x.token))
-      on('url' + i, () => copyText(location.origin + '/#invite=' + x.token))
-      on('cancel' + i, () => run('cancelCode', { token: x.token }))
-    })
-  } else if (section === 'queue') {
-    box.innerHTML =
-      d.requests
-        .map(
-          (x, i) =>
-            '<article><div class="row"><strong>@' +
-            esc(x.id) +
-            '</strong><small>' +
-            esc(x.state) +
-            ' · ' +
-            date(x.created) +
-            '</small></div><p>' +
-            esc(x.note) +
-            '</p><div class="row">' +
-            btn('approve' + i, 'Approve', 'primary') +
-            (x.state === 'pending'
-              ? btn('reject' + i, 'Decline', 'wide danger')
-              : '') +
-            '</div></article>',
-        )
-        .join('') ||
-      empty('All caught up', 'New access requests will appear here.')
-    d.requests.forEach((x, i) => {
-      for (const k of ['approve', 'reject'])
-        on(k + i, async (e) => {
-          const button = e.currentTarget
-          button.disabled = true
-          try {
-            await run('decision', {
-              name: x.id,
-              created: x.created,
-              state: k === 'approve' ? 'approved' : 'declined',
-            })
-          } finally {
-            button.disabled = false
-          }
-        })
-    })
+  } else if (section === 'draws') {
+    await drawControls(box)
   } else if (section === 'members') {
     box.innerHTML =
       '<input id="lookup" placeholder="Search names, regions or roles"><select aria-label="Member status" id="statusFilter"><option value="">All members</option><option value="active">Active this week</option><option value="suspended">Suspended</option><option value="new">Joined this week</option></select><div id="accounts"></div>'
@@ -2154,16 +2000,8 @@ async function admin(section = 'queue') {
           '<br>Last active ' +
           (u.seen ? new Date(u.seen).toLocaleString('en-GB') : 'Never') +
           '<br>Joined via ' +
-          esc(u.sponsor || 'Owner') +
-          '<br>Invitation ' +
-          esc(
-            u.invited
-              ? 'accepted by @' + u.invited
-              : u.expires > Date.now()
-                ? 'active'
-                : 'available',
-          ) +
-          '</p>' +
+          esc(u.sponsor || 'Direct') + '</p>' +
+          (user.staff ? '<div class="card"><b>' + u.coins + ' coins</b>' + btn('adjust','Adjust balance') + '</div>' : '') +
           (user.owner && !own && u.recovery
             ? '<div class="card">Recovery address · ' +
               esc(u.recovery) +
@@ -2198,9 +2036,7 @@ async function admin(section = 'queue') {
                   '</div>',
                 'Save roles',
               ) +
-              (u.expires > Date.now()
-                ? btn('revoke', 'Cancel active invitation')
-                : '') +
+
               (!own
                 ? btn('expire', 'Sign out all devices') +
                   btn(
@@ -2210,6 +2046,7 @@ async function admin(section = 'queue') {
                   )
                 : '')),
       )
+      if (user.staff) on('adjust', () => adjustCoins(u))
       if (!user.owner) return
       on('resetLink', () => issueReset(u))
       on('staff', () => {
@@ -2228,7 +2065,7 @@ async function admin(section = 'queue') {
         }),
       )
       on('expire', () => run('expire', { name: u.id }))
-      on('revoke', () => run('revokeInvite', { name: u.id }))
+
       on('suspend', () => {
         if (confirm('Change access for @' + u.id + '?'))
           run('block', { name: u.id, blocked: !u.blocked })
@@ -2374,14 +2211,14 @@ async function route(initialHome) {
   if (k === 'members') return people()
   if (k === 'admin' && user.admin)
     return admin(
-      (user.owner ? ['members', 'media', 'ranks', 'codes'] : ['members']).includes(id)
+      (user.owner ? ['members', 'media', 'ranks', 'draws'] : ['members']).includes(id)
         ? id
-        : 'queue',
+        : 'members',
     )
   if (['finder', 'climb', 'high-points'].includes(k))
     return research(k !== 'finder')
   await maps(k === 'maps' && id ? id : active, true, initialHome)
-  if (k === 'invites') invites()
+  if (k === 'invites' || k === 'wallet') openWallet()
 }
 window.addEventListener('popstate', () => {
   if (user) route().catch(() => maps('public'))

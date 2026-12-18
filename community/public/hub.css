@@ -2468,3 +2468,33 @@ dialog[open]::backdrop { animation: veil .28s ease-out; }
 #rankPreview { padding:12px; text-align:center; background:#0002; border-radius:16px; }
 .tabs.adminTabs { flex-wrap:wrap; }
 #applyMedia { width:auto; margin:6px 0 12px; }
+
+#challenge { margin:14px 0; max-width:100%; min-height:65px; }
+#app #wallet { color:var(--lime); border-radius:22px; background:#d2f9bf12; gap:5px; padding:9px 12px; }
+#wallet b { font-variant-numeric:tabular-nums; }
+.walletTabs { justify-content:space-between; gap:2px; flex-wrap:wrap; margin-bottom:14px; }
+.walletTabs button { padding:11px 7px; font-size:13px; }
+.prize { margin:15px 0; padding:20px; border-radius:20px; background:linear-gradient(125deg,#ffffff10,transparent),color-mix(in srgb,var(--lime) 10%,#101612); }
+.prize strong { display:block; color:var(--lime); font:700 30px Space; overflow-wrap:anywhere; }
+.stock { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:10px 0 22px; }
+.stock .product { padding:12px 7px; min-height:126px; display:flex; align-items:center; justify-content:space-between; flex-direction:column; gap:6px; }
+.product small { font:700 10px Manrope; letter-spacing:.02em; }
+.product span { font:700 12px Manrope; color:var(--lime); }
+.look-tide { background:linear-gradient(150deg,#144668,#091523 70%); }
+.look-ember { background:radial-gradient(ellipse at top right,#98361f,transparent 65%),#2c1116; }
+.look-aurora { background:radial-gradient(ellipse at top left,#365976,transparent 60%),radial-gradient(ellipse at bottom right,#21614c,transparent 65%),#391f55; }
+.look-mono b,.look-mono .bio,.look-mono .bio h2 { font-family:Consolas,monospace; }
+.look-editorial b,.look-editorial .bio,.look-editorial .bio h2 { font-family:Georgia,serif; }
+.look-poster b,.look-poster .bio h2 { font-family:Impact,'Arial Black',sans-serif; text-transform:uppercase; letter-spacing:.04em; }
+.look-center .bio { text-align:center; }
+.look-center .bio :is(.badges,.networks,.interests) { justify-content:center; }
+.look-center .identity { flex-direction:column; justify-content:center; gap:12px; }
+.look-folio .bio { border-left:3px solid var(--tint); margin:20px; background:#ffffff08; }
+.look-folio .gallery { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.look-panorama .cover { height:clamp(240px,42vh,420px); }
+.look-panorama .bio { margin:12px 16px; border-radius:24px; background:#ffffff0f; }
+.look-panorama .stats { border-block:1px solid var(--line); }
+@media(max-width:420px) {
+  .walletTabs button { padding:9px 4px; font-size:12px; }
+  .stock .product { font-size:12px; padding:10px 4px; overflow-wrap:anywhere; }
+}

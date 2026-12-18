@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID, pbkdf2Sync } from 'node:crypto'
-const origin = 'http://127.0.0.1:8766'
+const origin = 'http://127.0.0.1:8767'
 const proof = (id, password = 'test member password') =>
   pbkdf2Sync(password, 'DecayIndex/v6/' + id, 600000, 32, 'sha256').toString(
     'hex',
@@ -36,20 +36,40 @@ await owner('login', {
   proof: proof('vibecodrr', 'local-test-owner-only'),
 })
 const aa = { name, proof: proof(name) }
-await a('apply', aa)
-await a('login', aa, 403)
-const { created } = (await owner('admin')).requests.find((x) => x.id === name)
-await owner('decision', { name, created: created - 1, state: 'approved' }, 409)
-await owner('decision', { name, created, state: 'approved' })
-await a('login', aa)
-await owner('decision', { name, state: 'approved' }, 409)
-const { token } = await a('invite')
-assert.equal((await a('invite')).token, token)
-const bb = { name: second, proof: proof(second), invite: token }
-await b('join', bb)
-await b('join', { ...bb, name: 'x' + second }, 403)
-await a('invite', {}, 403)
-await a('admin', {}, 403)
+const challenge='XXXX.DUMMY.TOKEN.XXXX'
+await a('apply',aa,403)
+await a('join',aa,403)
+await a('join',{...aa,challenge})
+const bb={name:second,proof:proof(second),challenge,affiliate:name}
+await b('join',bb)
+await b('join',bb,409)
+await a('invite',{},403)
+await a('admin',{},403)
+assert.equal((await a('wallet')).coins,10)
+await a('buy',{item:'tide',price:0})
+await a('buy',{item:'tide'},409)
+await a('equip',{item:'ember'},403)
+assert.equal((await a('wallet')).coins,0)
+const adjustment={name,expected:0,amount:30,key:randomUUID()}
+await a('adjustCoins',adjustment,403)
+await owner('adjustCoins',adjustment)
+await owner('adjustCoins',adjustment,409)
+const gift=amount=>({amount,key:randomUUID()})
+await a('donate',gift(-1),400)
+await a('donate',gift(31),409)
+await a('donate',gift(20))
+await a('startDraw',{prize:20},403)
+await owner('startDraw',{prize:20})
+await a('donate',gift(1))
+const {pool,draw:{id:draw}}=await a('wallet')
+assert.equal(pool,1)
+await b('enterDraw',{draw})
+await b('enterDraw',{draw})
+assert.equal((await b('wallet')).draw.total,1)
+await a('endDraw',{draw},403)
+await owner('endDraw',{draw})
+await owner('endDraw',{draw},409)
+assert.equal((await b('wallet')).coins,20)
 await a('applyMedia', { platform:'TikTok', username:'https://invalid' }, 400)
 await a('applyMedia', { platform:'TikTok', username:'@studio' })
 assert.equal((await a('home')).mediaState, 'pending')
@@ -80,11 +100,11 @@ await a('introduced')
 assert.equal((await a('home')).welcome, false)
 await owner('assign', { name, ranks: [rank.id] })
 await owner('rank', { ...rank, symbol: 'star', permissions: ['members'] })
-assert.deepEqual((await a('admin')).requests, [])
+assert.ok((await a('admin')).users.every(u=>!('coins' in u)))
 await a('decision', { name }, 403)
 await a('issue', {}, 403)
-await owner('rank', { ...rank, permissions: ['requests'] })
-assert.deepEqual((await a('admin')).users, [])
+await owner('rank', { ...rank, permissions: ['forum'] })
+await a('admin',{},403)
 await owner('rank', { ...rank, permissions: ['owner'] }, 400)
 await owner('removeRank', { id: rank.id })
 await a('admin', {}, 403)
@@ -105,19 +125,10 @@ assert.equal((await a('profile', { name: second })).followers, 1)
 assert.ok((await a('directory')).following.includes(second))
 await a('follow', { name: second, on: false })
 assert.equal((await a('profile', { name: second })).followers, 0)
-const code = (await owner('issue')).token
-const extra = client()
-await extra('join', {
-  name: 'c' + name,
-  proof: proof('c' + name),
-  invite: code,
-})
-await extra(
-  'join',
-  { name: 'd' + name, proof: proof('d' + name), invite: code },
-  403,
-)
-assert.ok((await owner('home')).referrals.some((x) => x.id === 'c' + name))
+await owner('issue',{},403)
+const extra=client()
+await extra('join',{name:'c'+name,proof:proof('c'+name),challenge,affiliate:'vibecodrr'})
+assert.equal((await owner('wallet')).referrals,1)
 await owner('staff', { name, enabled: true })
 await a('admin')
 assert.ok((await a('admin')).users.every((u) => !('recovery' in u)))
@@ -267,5 +278,5 @@ await a('login', { name, proof: recovery.proof })
 await owner('block', { name: second, blocked: true })
 await b('home', {}, 401)
 console.log(
-  'Approvals, invitations, ranks, member permissions, profiles, map sharing, photos, imports, replies and suspension passed',
+  'Registration, affiliates, shop, giveaways, ranks, member permissions, profiles, map sharing, photos, imports, replies and suspension passed',
 )

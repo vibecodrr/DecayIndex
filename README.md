@@ -26,11 +26,12 @@ A boarded-up mill might have closed years ago, or it might be halfway through a 
 
 [![DecayIndex sign-in screen overlooking an old mill](assets/DecayIndex-v6.webp)](https://decayindex.co.uk)
 
-**Membership restarted with v0.6.0.** Previous accounts, invite codes and desktop keys have expired. The previous community data is offline. The website works on desktop and mobile. Android 8 and newer can also use the signed [Android app](https://decayindex.co.uk/android.apk), which opens the same live platform. Both need an internet connection. The Windows service has retired.
+**Public registration is open in v1.0.0.** The website and signed [Android app](https://decayindex.co.uk/android.apk) use the same live service.
 
-1. Open a member’s invite link, select **Use access code** with an owner-issued code, or choose **Request access** on the website. Choose a username and a unique password of at least 12 characters.
-2. An invitation signs you in when accepted. An access request can include an optional note. Once the owner approves it, sign in with the same details. Trying to sign in shows your request status.
-3. Select **Invites** to see your referrals and give one person a link. It expires after seven days. You can cancel or replace an unused link. Once someone joins, they receive their own invitation and yours is spent.
+1. [Create an account](https://decayindex.co.uk/login) with a username and a unique password of at least 12 characters. Complete Cloudflare Turnstile to join immediately.
+2. Enter an optional affiliate code when joining. Your username is your own code. Open the coin balance to copy your link. Each eligible signup earns the referrer **10 coins**. Same-device referrals and repeated rewards for one referrer from one network within a day are restricted.
+3. Unlock profile themes, fonts and layouts. Common items cost 10 coins, Rare 25, Epic 60 and Legendary 100. Purchases equip immediately.
+4. Donate coins or enter a live giveaway for free. Each account gets one entry. Donations never improve the odds. When the owner starts a draw, new donations go towards the next prize. Closing the draw automatically credits one random winner.
 
 [Quick Log In](https://decayindex.co.uk/login) can remember up to three signed-in accounts in one browser profile or Android app. Select **Add account** on the login page, or tap your avatar and choose **Switch or add account**. Tap a name to switch. The × button signs that account out. Anyone with access to your device can use its saved sessions, so only save accounts on personal devices.
 
@@ -48,7 +49,7 @@ Attach up to four photos to a spot, place comment, topic or reply. Tap a thumbna
 
 - **Satellite view** opens by default. Switch to **Streets** for road labels, or tap ◎ to centre on your location after granting permission. On mobile, tap or swipe the panel handle for extra space.
 - **Place pages** open when you select a marker. Add comments and photographs, or copy the pin to another map. Review the destination, audience, coordinates, text and photos before publishing. From the preview, choose **Continue editing** to revise anything. Public spots can carry a member-reported risk level from 1 to 5. Unrated means no assessment. Members can also rate a public spot from one to five stars. Each account gets one vote per spot and can change or clear it. Stars and risk reports are independent. No rating guarantees safe access.
-- **Maps** has a community map for approved members, private maps for your own use and shared maps for invited editors. Select a map, then tap a location or use **Pin map centre**. Shared editors must accept before adding, changing or removing spots. Photos and comments follow the same map permissions. **Manage** lets you rename a map, set a description and pin colour, enable sharing and promote accepted editors to map admins. Map admins can edit settings and invite members. Only the owner can promote map admins or delete the map.
+- **Maps** has a community map for registered members, private maps for your own use and shared maps for invited editors. Select a map, then tap a location or use **Pin map centre**. Shared editors must accept before adding, changing or removing spots. Photos and comments follow the same map permissions. **Manage** lets you rename a map, set a description and pin colour, enable sharing and promote accepted editors to map admins. Map admins can edit settings and invite members. Only the owner can promote map admins or delete the map.
 - **Layers** switches between satellite, streets and optional 3D terrain. The terrain viewer uses [MapLibre GL JS 5.15.0](community/public/terrain/LICENSE.txt), Esri imagery and [Mapzen elevation on AWS](https://registry.opendata.aws/terrain-tiles/). It requires WebGL and shows terrain with 1.3× elevation. Zoom in for buildings from [OpenFreeMap](https://openfreemap.org/) and [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Outlines and heights vary in coverage and can be approximate. These are geometric models without photographic façades. Search, location, filters, map selection, Finder and Climb work in 3D. Tap a building or open ground to preview a pin, or select a marker to open its place page. Choose **Back to 2D** to keep your current position. The normal map works independently. Pins reflect member-reported difficulty, with filters for photos, rating and author.
 - **Import markers from a file** previews UK points from KML, KMZ, GPX waypoints, GeoJSON and CSV. Export markers from Google My Maps, Google Earth or Map Marker. Choose a new private map or an existing destination. Files stay on your device. Confirmed points upload in batches. Identical titles and coordinates are skipped. Use up to 5,000 markers and 16 MB per file. Export coordinates if a Google list only contains links. Attached media, custom styles, tracks and folder hierarchy are omitted.
 - **Finder** compares UK map records, public photographs, local reporting and heritage sources. Open **Research tools** to inspect a smaller area, review imagery and save leads to your map.
@@ -59,7 +60,7 @@ Attach up to four photos to a spot, place comment, topic or reply. Tap a thumbna
 
 ## Owner tools
 
-**Admin → Requests** lets the owner review, approve or decline applications. **Members** shows join dates, last activity, session and contribution counts, and invitation history. The owner can edit profiles, end sessions, cancel outstanding invitations, suspend or restore members and moderate discussions.
+**Admin → Members** shows join dates, last activity, sessions and contributions.
 
 Use **Admin → Roles** to create badges with a custom name, solid colour or two-colour gradient and one of 24 icons. Assign them in **Members → Manage**. Permissions add up across roles and cover access decisions, member activity, forum moderation and public spot moderation. Leave every permission off for a cosmetic badge. Removing a role revokes its grants. Only the owner can manage roles, account security and site admins. Permission to moderate public spots never opens private maps.
 
@@ -69,7 +70,7 @@ Use **Admin → Roles** to create badges with a custom name, solid colour or two
 
 **Example Account** opens a read-only preview with sample data and the welcome tour. Exit to return to Administration. The overview includes weekly activity and content totals.
 
-Under **Admin → Codes**, the owner can create as many single-use access codes as needed, copy a code or link, and revoke unused codes. These codes are independent of each member’s one referral invite.
+Admins can add or subtract coins in member management. Only the owner can change the owner balance or start and close giveaways.
 
 ### Handling recovery requests
 
@@ -81,7 +82,9 @@ Basic maps and discovery work without a personal API key. Under **Finder → Res
 
 Personal provider keys are saved for the browser tab session and sent over HTTPS to the hosted research service. Enabled providers can receive searches, coordinates, building information and selected photos. Check their terms and quotas first. Scan progress can remain in local browser storage. Avoid shared devices.
 
-The Cloudflare service stores profiles, optional recovery addresses, spot ratings, password verifiers, sessions, requests, invitations, permissions, coordinates, photos and community activity. Private maps use server-side access controls and have no end-to-end encryption. Map and search providers receive location queries. Email [support@decayindex.co.uk](mailto:support@decayindex.co.uk) or contact the owner on [Discord](https://dcd.gg/decayindex) for account help or data removal.
+The Cloudflare service stores profiles, optional recovery addresses, spot ratings, password verifiers, sessions, referral and coin records, purchases, giveaway entries, historic invitations and requests, permissions, coordinates, photos and community activity. Private maps use server-side access controls and have no end-to-end encryption. Map and search providers receive location queries. Email [support@decayindex.co.uk](mailto:support@decayindex.co.uk) or contact the owner on [Discord](https://dcd.gg/decayindex) for account help or data removal.
+
+Registration requires a managed Cloudflare Turnstile widget for decayindex.co.uk. Configure TURNSTILE_SITE_KEY and TURNSTILE_SECRET alongside PEPPER and BOOTSTRAP outside Git. Local tests use Cloudflare test keys on loopback with production routes disabled on port 8767.
 
 ## Project layout
 

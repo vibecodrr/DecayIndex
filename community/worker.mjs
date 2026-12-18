@@ -1,3 +1,4 @@
+import { initialiseCoins, change, wallet, walletActions } from './economy.mjs'
 import { lookup, liveRows } from './heights.mjs'
 import { lab, places } from './research.mjs'
 import { DurableObject } from 'cloudflare:workers'
@@ -191,6 +192,8 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
       accounts: [
         'staff INTEGER DEFAULT 0',
         'introduced INTEGER DEFAULT 1',
+        'coins INTEGER DEFAULT 0',
+        "cosmetics TEXT DEFAULT '{}'",
         "links TEXT DEFAULT '{}'",
         "style TEXT DEFAULT '{}'",
         "recovery TEXT DEFAULT ''",
@@ -213,6 +216,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
     this.q(`CREATE TABLE IF NOT EXISTS media_requests(
       who TEXT PRIMARY KEY, platform TEXT, username TEXT, created INTEGER, state TEXT);
       CREATE INDEX IF NOT EXISTS bytopic_author ON posts(parent,author);`)
+    initialiseCoins(this.q)
     // Retire only legacy built-ins. Unrelated custom badges remain assigned.
     if (this.one('SELECT id FROM ranks WHERE fixed=1')) {
       ctx.storage.transactionSync(() => {
@@ -338,7 +342,26 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           return reply({})
         })
       }
-      if (['login', 'apply', 'join'].includes(a)) {
+      if (a === 'signupConfig') return reply({siteKey:this.env.TURNSTILE_SITE_KEY || ''})
+      if (['apply','issue','cancelCode','invite','cancelInvite','decision','revokeInvite'].includes(a))
+        return reply({error:'Access codes have retired. Refresh and create an account.'},403)
+      if (['login', 'join'].includes(a)) {
+        if (a === 'join') {
+          this.rate('signup:'+ip, 12, 3600000)
+          const host = new URL(req.headers.get("Origin")).hostname
+          const secret = this.env.TURNSTILE_SECRET
+          const local = (host === 'localhost' || host === '127.0.0.1') && this.env.TURNSTILE_SITE_KEY === '1x00000000000000000000AA'
+          ok(secret && this.env.TURNSTILE_SITE_KEY &&
+            (local || (host === 'decayindex.co.uk' && !secret.includes('000000000000000000'))),
+            'Registration temporarily unavailable.',503)
+          ok(typeof p.challenge === 'string' && p.challenge.length > 0 && p.challenge.length <= 2048, 'Complete the security check.')
+          const body = new URLSearchParams({secret, response:p.challenge})
+          if (req.headers.has('cf-connecting-ip')) body.set('remoteip',req.headers.get('cf-connecting-ip'))
+          const result = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',
+            {method:'POST',body,signal:AbortSignal.timeout(10000)}).then(r=>r.json()).catch(()=>null)
+          ok(result?.success === true && ((local && result.metadata?.result_with_testing_key) ||
+            (result.hostname === host && result.action === 'signup')), 'Security check failed. Please try again.')
+        }
         this.rate('signin' + ip, 25, 60000)
         const name = handle(p.name)
         const verified = await password(name, p.proof)
@@ -348,17 +371,6 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           const account = one('SELECT * FROM accounts WHERE id=?', name)
           if (a === 'login') {
             if (!account || account.secret !== verified) {
-              const pending = one(
-                'SELECT state FROM applications WHERE id=? AND secret=?',
-                name,
-                verified,
-              )
-              ok(
-                !pending,
-                pending?.state === 'pending'
-                  ? 'Your application is awaiting owner approval.'
-                  : 'This application was declined.',
-              )
               ok(false, 'Check your username and password.')
             }
             ok(!account.blocked, 'This account has been suspended.')
@@ -375,54 +387,17 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               'Choose another username.',
               409,
             )
-            const pending = one('SELECT * FROM applications WHERE id=?', name)
-            ok(
-              !pending ||
-                pending.secret === verified ||
-                pending.state === 'declined',
-              'Username already requested.',
-              409,
-            )
-            if (a === 'apply') {
-              this.rate('apply' + ip, 5, 3600000)
-              q(
-                "INSERT OR REPLACE INTO applications VALUES(?,?,?,'pending',?)",
-                name,
-                verified,
-                str(p.note || '', 600, 0),
-                now,
-              )
-              return reply({ pending: true })
+            const code = p.affiliate ? handle(p.affiliate) : null
+            if (code) {
+              ok(code !== name && one('SELECT id FROM accounts WHERE id=? AND blocked=0',code),'Invalid affiliate code',400)
+              ok(!saved().some(x=>x.id===code),'Choose a code from another member or leave blank.',400)
             }
-            const invite =
-              one(
-                'SELECT i.* FROM invitations i JOIN accounts u ON u.id=i.issuer WHERE i.token=? AND i.used IS NULL AND i.expires>? AND u.blocked=0',
-                str(p.invite, 64),
-                now,
-              ) ||
-              one(
-                'SELECT issuer,token FROM passes WHERE token=? AND used IS NULL',
-                str(p.invite, 64),
-              )
-            ok(
-              invite,
-              'This invitation is no longer available. Ask the owner for access.',
-            )
-            q(
-              'INSERT INTO accounts(id,secret,created,sponsor,introduced) VALUES(?,?,?,?,0)',
-              name,
-              verified,
-              now,
-              invite.issuer,
-            )
-            if (invite.expires === undefined)
-              q('UPDATE passes SET used=? WHERE token=?', name, invite.token)
-            else
-              q(
-                'UPDATE invitations SET used=?,token=NULL WHERE issuer=?',
-                name,
-                invite.issuer,
-              )
+            this.rate('created:'+ip, 5, day)
+            q('INSERT INTO accounts(id,secret,created,sponsor,introduced) VALUES(?,?,?,?,0)',name,verified,now,code)
+            if (code) {
+              this.rate('affiliate:'+ip+':'+code, 1,day)
+              change(q,one,ok,code,10,'Referral',name,'ref:'+name)
+            }
             q('DELETE FROM applications WHERE id=?', name)
           }
           const others = saved().filter((x) => x.id !== name)
@@ -462,12 +437,12 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       const who = user.id,
         owner = who === 'vibecodrr',
         staff = owner || !!user.staff
-      const grants = ['requests', 'members', 'forum', 'spots']
+      const grants = ['members', 'forum', 'spots']
       const permissions = staff ? grants : user.badges === '[]' ? [] :
         q('SELECT DISTINCT p.value AS grantName FROM ranks r JOIN json_each(r.permissions) p WHERE r.id IN (SELECT value FROM json_each(?))', user.badges)
           .map(row => row.grantName)
       const can = key => permissions.includes(key)
-      const admin = can('requests') || can('members')
+      const admin = can('members')
       if (p.acting)
         ok(p.acting === who, 'Account switched. Reload the page.', 401)
       if (a === 'email' || a === 'resetLink') {
@@ -520,6 +495,12 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       }
       if (now - user.seen > 300000)
         q('UPDATE accounts SET seen=? WHERE id=?', now, who)
+      if (walletActions.has(a)) {
+        this.rate('wallet:'+who,60,60000)
+        return reply(wallet({q,one,ok,who,p,owner,staff,now,handle,tx}))
+      }
+      if (['spot','post','import','newMap','share','updateProfile','rateSpot','follow'].includes(a))
+        this.rate('write:'+who,45,60000)
       if (a === 'check') return reply({ who })
       if (a === 'lab') {
         ok(p.memberId === who, 'Sign in again', 401)
@@ -577,7 +558,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       }
 
       const fields =
-        'id,display,bio,region,accent,avatar,cover,created,badges,links,style'
+        'id,display,bio,region,accent,avatar,cover,created,badges,links,style,cosmetics'
       const profile = (id) =>
         one('SELECT ' + fields + ' FROM accounts WHERE id=? AND blocked=0', id)
       const ranks = () => q('SELECT * FROM ranks ORDER BY rowid')
@@ -843,24 +824,6 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           return reply({})
         })
       }
-      if (a === 'invite' || a === 'cancelInvite') {
-        this.rate('link' + who, 10, 60000)
-        const row = one('SELECT * FROM invitations WHERE issuer=?', who)
-        ok(!row?.used, 'Your invitation has already been used.')
-        if (a === 'cancelInvite') {
-          q('DELETE FROM invitations WHERE issuer=?', who)
-          return reply({})
-        }
-        if (row && row.expires > now) return reply(row)
-        q(
-          'INSERT OR REPLACE INTO invitations VALUES(?,?,?,NULL)',
-          who,
-          random(),
-          now + 7 * day,
-        )
-        return reply(one('SELECT * FROM invitations WHERE issuer=?', who))
-      }
-
       if (a === 'introduced') {
         q('UPDATE accounts SET introduced=1 WHERE id=?', who)
         return reply({})
@@ -873,15 +836,12 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           welcome: !user.introduced,
           mediaState: mediaState(),
           owner,
-          referrals: q('SELECT id FROM accounts WHERE sponsor=?', who),
+          coins:user.coins,
+          staff,
           me: profile(who),
           recovery: user.recovery,
           ranks: ranks(),
           posters: posters(),
-          invite: one(
-            'SELECT token,expires,used FROM invitations WHERE issuer=?',
-            who,
-          ),
           maps: q(
             "SELECT m.*, (SELECT COUNT(*) FROM spots WHERE map=m.id) AS count FROM maps m WHERE kind='public' OR owner=? OR id IN(SELECT map FROM members WHERE who=? AND accepted=1) ORDER BY kind='public' DESC,title",
             who,
@@ -1220,67 +1180,17 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         return reply({})
       }
       ok(admin)
-      if (a === 'issue' || a === 'cancelCode') {
-        ok(owner)
-        if (a === 'cancelCode') {
-          q(
-            'DELETE FROM passes WHERE token=? AND used IS NULL',
-            str(p.token, 64),
-          )
-          return reply({})
-        }
-        const token = random()
-        q('INSERT INTO passes VALUES(?,?,NULL,?)', token, who, now)
-        return reply({ token })
-      }
       if (a === 'admin')
         return reply({
           mediaRequests: owner ? q("SELECT who,platform,username,media_requests.created FROM media_requests JOIN accounts ON accounts.id=who WHERE state='pending' AND blocked=0 ORDER BY media_requests.created") : [],
-          codes: owner
-            ? q(
-                'SELECT token,created FROM passes WHERE used IS NULL ORDER BY created DESC',
-              )
-            : [],
-          requests: !can('requests') ? [] : q(
-            "SELECT id,note,state,created FROM applications ORDER BY state='pending' DESC,created DESC",
-          ),
           users: !can('members') ? [] : q(
             (owner ? 'SELECT u.recovery,' : 'SELECT ') +
-              'u.id,staff,display,avatar,badges,blocked,seen,created,sponsor,region,accent,introduced,(SELECT COUNT(*) FROM comments WHERE author=u.id) comments,(SELECT COUNT(*) FROM ratings WHERE member=u.id) ratings,(SELECT COUNT(*) FROM follows WHERE target=u.id) followers,(SELECT COUNT(*) FROM accounts WHERE sponsor=u.id) referrals,(SELECT COUNT(*) FROM posts WHERE author=u.id) posts,(SELECT COUNT(*) FROM spots WHERE author=u.id) spots,(SELECT COUNT(*) FROM maps WHERE owner=u.id) maps,(SELECT COUNT(*) FROM sessions WHERE who=u.id AND expires>?) sessions,(SELECT used FROM invitations WHERE issuer=u.id) invited,(SELECT expires FROM invitations WHERE issuer=u.id AND used IS NULL) expires FROM accounts u ORDER BY created DESC',
+              'u.id,staff,display,avatar,badges,blocked,seen,created,sponsor,' + (staff ? 'coins,' : '') + 'region,accent,introduced,(SELECT COUNT(*) FROM comments WHERE author=u.id) comments,(SELECT COUNT(*) FROM ratings WHERE member=u.id) ratings,(SELECT COUNT(*) FROM follows WHERE target=u.id) followers,(SELECT COUNT(*) FROM accounts WHERE sponsor=u.id) referrals,(SELECT COUNT(*) FROM posts WHERE author=u.id) posts,(SELECT COUNT(*) FROM spots WHERE author=u.id) spots,(SELECT COUNT(*) FROM maps WHERE owner=u.id) maps,(SELECT COUNT(*) FROM sessions WHERE who=u.id AND expires>?) sessions FROM accounts u ORDER BY created DESC',
             now,
           ),
           ranks: ranks(),
           posters: posters(),
         })
-      if (a === 'decision') {
-        ok(can('requests'))
-        const id = handle(p.name)
-        return tx(() => {
-          const app = one('SELECT * FROM applications WHERE id=?', id)
-          ok(
-            app && app.created === p.created,
-            'This request has already been processed. Refresh the queue.',
-            409,
-          )
-          if (p.state === 'approved') {
-            ok(
-              !one('SELECT id FROM accounts WHERE id=?', id),
-              'Account already exists.',
-              409,
-            )
-            q(
-              "INSERT INTO accounts(id,secret,created,sponsor,introduced) VALUES(?,?,?,'owner approval',0)",
-              id,
-              app.secret,
-              now,
-            )
-            q('DELETE FROM applications WHERE id=?', id)
-          } else if (p.state === 'declined')
-            q("UPDATE applications SET state='declined' WHERE id=?", id)
-          else ok(false)
-          return reply({})
-        })
-      }
       ok(owner)
       if (a === 'reviewMedia') {
         const id = handle(p.name)
@@ -1367,9 +1277,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         return reply({})
       }
       ok(id !== who, 'You cannot disable the owner.')
-      if (a === 'revokeInvite')
-        q('DELETE FROM invitations WHERE issuer=? AND used IS NULL', id)
-      else if (a === 'block' || a === 'expire') {
+      if (a === 'block' || a === 'expire') {
         if (a === 'block') {
           q('UPDATE accounts SET blocked=? WHERE id=?', p.blocked ? 1 : 0, id)
           if (p.blocked)
@@ -1415,7 +1323,7 @@ export default {
     }
     if (
       req.method === 'GET' &&
-      /^\/(login|maps|finder|climb|high-points|forum|members|admin|profile|places|invites)(\/[-\w]+)?\/?$/.test(
+      /^\/(login|maps|finder|climb|high-points|forum|members|admin|profile|places|invites|wallet)(\/[-\w]+)?\/?$/.test(
         url.pathname,
       )
     )
@@ -1429,7 +1337,7 @@ export default {
       res.headers.set('Cache-Control', 'no-cache')
     res.headers.set(
       'Content-Security-Policy',
-      "default-src 'self'; worker-src 'self' blob:; connect-src 'self' https://tiles.openfreemap.org https://server.arcgisonline.com https://s3.amazonaws.com/elevation-tiles-prod/; frame-src https://www.google.com; img-src 'self' data: https://tile.openstreetmap.org https://server.arcgisonline.com; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; worker-src 'self' blob:; connect-src 'self' https://challenges.cloudflare.com https://tiles.openfreemap.org https://server.arcgisonline.com https://s3.amazonaws.com/elevation-tiles-prod/; frame-src https://www.google.com https://challenges.cloudflare.com; img-src 'self' data: https://tile.openstreetmap.org https://server.arcgisonline.com; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     )
     res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
     res.headers.set('X-Content-Type-Options', 'nosniff')

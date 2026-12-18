@@ -5,7 +5,6 @@ const palettes = {
   'Ultraviolet': '#c3a2ff', 'Tangerine': '#ffad6e',
 }
 const roleGrants = {
-  requests: 'Review and decide access requests',
   members: 'View member statistics and activity',
   forum: 'Remove forum posts and replies',
   spots: 'Edit public spots and remove public comments',
@@ -66,7 +65,7 @@ function adminSummary(d) {
     btn('example', 'Example Account · preview new member')
 }
 function roleOptions(r) {
-  const rights = JSON.parse(r.permissions || '[]')
+  const rights = JSON.parse(r.permissions || '[]').filter(key => key in roleGrants)
   return '<fieldset class="preferences"><legend>Badge icon</legend><div class="symbols">' +
     ['check','camera','admin','maps','forum','high','star','bolt','crown','compass','layers','people','film','heart','gem','flag','eye','moon','flame','globe','music','trophy','key','aperture']
       .map(key => '<label title="' + key + '"><input type="radio" aria-label="' + key +
@@ -411,7 +410,7 @@ function mediaForm(fromProfile) {
 }
 function mediaQueue(box,d,run) {
   const role = d.ranks.find(r => r.title.toLowerCase() === 'media')
-  const rights = JSON.parse(role?.permissions || '[]').map(k => roleGrants[k])
+  const rights = JSON.parse(role?.permissions || '[]').map(k => roleGrants[k]).filter(Boolean)
   box.innerHTML = (role ? '<p>Approvals grant ' + badge(role) + ' ' +
     (rights.length ? rights.join(' · ') : 'Badge only') + '</p>' :
     '<p>First approval creates a Media badge without permissions.</p>') +
