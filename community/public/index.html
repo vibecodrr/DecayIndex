@@ -16,16 +16,18 @@
     <link rel="icon" href="/mark.svg" />
     <link rel="preload" as="image" href="/mill.webp" />
     <link rel="stylesheet" href="/leaflet.css" />
-    <link rel="stylesheet" href="/hub.css?v=install103" />
+    <link rel="stylesheet" href="/hub.css?v=community104" />
     <!-- Remove this script to restore standard login and Maps immediately. -->
     <script defer src="/christmas.js"></script>
     <script defer src="/leaflet.js"></script>
     <script defer src="/import.js"></script>
 
-    <script defer src="/experience.js?v=install103"></script>
-    <script defer src="/wallet.js?v=install103"></script>
-    <script defer src="/install.js?v=install103"></script>
-    <script defer src="/hub.js?v=install103"></script>
+    <script defer src="/experience.js?v=community104"></script>
+    <script defer src="/wallet.js?v=community104"></script>
+    <script defer src="/install.js?v=community104"></script>
+    <script defer src="/map-ui.js?v=community104"></script>
+    <script defer src="/messages.js?v=community104"></script>
+    <script defer src="/hub.js?v=community104"></script>
   </head>
   <body>
     <main id="gate">
@@ -68,7 +70,7 @@
       </div>
       <div id="features"></div>
       <button id="returnLogin" class="primary">Return to sign in ↑</button>
-      <button id="iosHelp" class="plain">Install on iPhone or iPad</button>
+
       <details class="robotCredit"><summary>Android icon credit</summary>The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the <a href="https://creativecommons.org/licenses/by/3.0/">Creative Commons 3.0 Attribution License</a>.</details>
     </section>
     <button id="toTop" class="glass" hidden aria-label="Back to top">↑</button>
@@ -84,6 +86,7 @@
           <img src="/mark.svg" alt="" />Decay<span>Index</span>
         </button>
         <div class="actions">
+          <button id="messages" aria-label="Messages"></button>
           <button id="wallet" aria-label="Coins, affiliate code and previews"></button
           ><button id="profile"></button>
         </div>

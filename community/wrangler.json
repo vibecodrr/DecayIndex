@@ -37,5 +37,23 @@
   ],
   "compatibility_flags": [
     "nodejs_compat"
+  ],
+  "ratelimits": [
+    {
+      "name": "API_LIMIT",
+      "namespace_id": "71042",
+      "simple": {
+        "limit": 240,
+        "period": 60
+      }
+    },
+    {
+      "name": "MEDIA_LIMIT",
+      "namespace_id": "71043",
+      "simple": {
+        "limit": 600,
+        "period": 60
+      }
+    }
   ]
 }

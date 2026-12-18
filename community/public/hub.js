@@ -518,6 +518,7 @@ const sections = [
   ['people', 'Members', 'Follow explorers and browse their portfolios.'],
 ]
 const personal = [
+  ['messages','Messages','Chat privately with other members.','invite'],
   ['badges','Badge guide','Track your achievements and see how to earn each badge.','trophy'],
   ['profile', 'Profile', 'Customise your gallery, social links and badges.', 'user'],
   ['wallet', 'Earn coins', 'Earn coins for visits, spots, ratings and referrals. Preview profile styles.', 'coins'],
@@ -612,6 +613,7 @@ async function start() {
         attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
       },
     ).addTo(map)
+    placeLabels(map)
     let aerial = true
     const streets = L.tileLayer(
       'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -630,6 +632,7 @@ async function start() {
       ;(aerial ? satellite : streets).addTo(map)
       $('basemap').classList.toggle('road', !aerial)
       $('map').classList.toggle('streets', !aerial)
+      map.fire('basemapchange')
     }
     map.on('terrainopen', () => map.removeLayer(aerial ? satellite : streets))
     map.on('terrainclose', () => (aerial ? satellite : streets).addTo(map))
@@ -693,7 +696,9 @@ async function start() {
             fillOpacity: 1,
             interactive: false,
           }).addTo(map)
-          $('panel').classList.remove('expanded')
+          $('hits').replaceChildren()
+  $('panel').classList.remove('expanded','peek','dragging')
+  $('panel').style.removeProperty('--drag-height')
           focus({ lat: c.latitude, lon: c.longitude })
           notify('Location shown on this device')
         },
@@ -720,6 +725,9 @@ async function start() {
     })
   }
   titlebar()
+  $('messages').innerHTML=icon('invite')
+  unreadIndicator(user.unread||0)
+  on('messages',()=>messages())
   on('wallet', () => openWallet())
   navigation()
   on('brand', () => location.assign(loginBase+'/login'))
@@ -749,10 +757,22 @@ async function start() {
     $('collapse').textContent = $('panel').hidden ? 'Show panel' : 'Full map'
   })
   $('search').querySelector('button').innerHTML = icon('finder')
+  let queryVersion=0
+  const dismiss=()=>{queryVersion++;$('hits').replaceChildren()}
+  $('search').elements.q.oninput=dismiss
+  $('search').onkeydown=e=>{if(e.key==='Escape')dismiss()}
+  document.addEventListener('pointerdown',e=>{if(!$('search').contains(e.target))dismiss()})
   submit('search', async (p) => {
+    const version=++queryVersion
     $('hits').replaceChildren()
     const hits = await api('place', { query: p.q })
-    $('hits').innerHTML = hits.map((x, i) => btn('place' + i, x.name)).join('')
+    if(version!==queryVersion)return
+    $('hits').innerHTML=hits.map((x,i)=>{
+      const [name,...rest]=x.name.split(', ')
+      return '<button type="button" id="place'+i+'" class="placeHit"><b>'+esc(name)+'</b><small>'+esc(rest.join(', '))+'</small></button>'
+    }).join('')
+    $('hits').scrollTop=0
+    $('search').elements.q.blur()
     if (!hits.length) notify('No UK results')
     hits.forEach((x, i) =>
       on('place' + i, () => {
@@ -777,6 +797,7 @@ async function start() {
 let stopClusters
 function panel(k, html, clear = true, path) {
   if (!['maps','high','finder','places'].includes(k)) closeTerrain()
+  clearInterval(dmTimer)
   stopClusters?.()
   stopClusters = null
   go(
@@ -792,7 +813,7 @@ function panel(k, html, clear = true, path) {
   page = k
   $('app').classList.toggle(
     'full',
-    ['forum', 'profile', 'people', 'admin', 'places','badges'].includes(k),
+    ['forum', 'profile', 'people', 'admin', 'places','badges','messages'].includes(k),
   )
   if (!document.querySelector('#app.full'))
     requestAnimationFrame(() => map.invalidateSize({ pan: false, debounceMoveend: true }))
@@ -808,16 +829,7 @@ function panel(k, html, clear = true, path) {
       'afterbegin',
       '<button class="grip" type="button" id="grip" aria-label="Expand or shrink panel"></button>',
     )
-    on('grip', () => $('panel').classList.toggle('expanded'))
-    let y
-    $('grip').ontouchstart = (e) => (y = e.touches[0].clientY)
-    $('grip').ontouchend = (e) => {
-      const dy = e.changedTouches[0].clientY - y
-      if (Math.abs(dy) > 12) {
-        e.preventDefault()
-        $('panel').classList.toggle('expanded', dy < 0)
-      }
-    }
+    bindSheet(k)
   }
   $('panel').scrollTop = 0
   if (!reduced())
@@ -934,6 +946,7 @@ async function maps(id = active, fit = true, initialHome) {
   const me = initialHome || await api('home')
   if (n !== sequence) return
   user = me
+  unreadIndicator(user.unread||0)
   const m = user.maps.find((m) => m.id === id) || user.maps[0]
   const d = await api('map', { map: m.id })
   if (n !== sequence) return
@@ -1546,6 +1559,7 @@ async function profile(id = user.who) {
         ? '<p class="tagline">' + esc(style.tagline) + '</p>'
         : '') +
       badges(u) +
+      (!own ? btn('sendDM','Message','primary fit') : '') +
       (own ? btn('guide','View all badges','plain') + mediaButton('applyMedia') : '') +
       socials(u) +
       '<div class="interests">' +
@@ -1612,6 +1626,7 @@ async function profile(id = user.who) {
   on('guide',badgeGuide)
   on('applyMedia', () => mediaForm(true))
   on('settings', account)
+  on('sendDM',()=>messages(u.id))
   on('follow', async (e) => {
     e.currentTarget.disabled = true
     await api('follow', { name: u.id, on: !d.following })
@@ -2293,6 +2308,7 @@ async function route(initialHome) {
   $('modal').close()
   $('viewer').close()
   const [, k, id] = location.pathname.split('/')
+  if (k === 'messages') return messages(id?.toLowerCase())
   if (k === 'badges') return badgeGuide()
   if (k === 'profile') return profile(id || user.who)
   if (k === 'places' && id) return placePage(id)

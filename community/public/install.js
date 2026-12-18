@@ -1,6 +1,4 @@
 const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches
-const iosDevice = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-  (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1)
 const installHelp = () => {
   if(location.hostname==='app.decayindex.co.uk') return location.assign('https://decayindex.co.uk/login?install=ios')
   popup('Install DecayIndex',
@@ -14,17 +12,20 @@ function adaptDownload(){
   const download=document.querySelector('#modal .androidDownload') || document.querySelector('#gate .androidDownload')
   if(!download)return
   if(installed){download.hidden=true;return}
-  if(!iosDevice)return
+
   const button=document.createElement('button')
   button.className='download iosInstall'
-  button.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6l4-4 4 4M12 2v13M6 10H4v11h16V10h-2"/></svg> Install app'
+  button.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6l4-4 4 4M12 2v13M6 10H4v11h16V10h-2"/></svg> iOS'
   button.onclick=installHelp
-  download.replaceWith(button)
+  button.setAttribute('aria-label','Install on iOS')
+  button.title='Install on iPhone or iPad'
+  const group=document.createElement('div')
+  group.className='installPair'
+  download.replaceWith(group)
+  group.append(download,button)
 }
 window.addEventListener('DOMContentLoaded',()=>{
   adaptDownload()
-  document.getElementById('iosHelp').hidden=installed
-  document.getElementById('iosHelp').onclick=installHelp
   if(!installed && new URLSearchParams(location.search).get('install')==='ios')installHelp()
   if('serviceWorker' in navigator && location.hostname!=='app.decayindex.co.uk')
     navigator.serviceWorker.register('/sw.js').catch(()=>{})

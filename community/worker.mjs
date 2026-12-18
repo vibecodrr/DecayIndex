@@ -1,3 +1,4 @@
+import { setupMessages, direct } from './messages.mjs'
 import { initialiseCoins, change, wallet, migrate, earn } from './economy.mjs'
 import { lookup, liveRows } from './heights.mjs'
 import { lab, places } from './research.mjs'
@@ -216,6 +217,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
     this.q(`CREATE TABLE IF NOT EXISTS media_requests(
       who TEXT PRIMARY KEY, platform TEXT, username TEXT, created INTEGER, state TEXT);
       CREATE INDEX IF NOT EXISTS bytopic_author ON posts(parent,author);`)
+    setupMessages(this.q)
     initialiseCoins(this.q)
     migrate(ctx,this.q,this.one)
     this.ownerId=this.one("SELECT owner FROM maps WHERE id='public'").owner
@@ -449,6 +451,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       const admin = can('members')
       if (p.acting)
         ok(p.acting === who, 'Account switched. Reload the page.', 401)
+      if(a.startsWith('dm'))return reply(direct({q,one,p,who,ok,str,handle,tx,now,rate:this.rate.bind(this)}))
       if (['email','resetLink','backupKey','revokeOthers'].includes(a)) {
         this.rate('email' + who, 6, 60000)
         const current = await password(who, p.current)
@@ -861,6 +864,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           welcome: !user.introduced,
           mediaState: mediaState(),
           owner,
+          unread:one('SELECT count(*) n FROM threads WHERE member=? AND unread>0',who).n,
           coins:user.coins,
           staff,
           me: profile(who),
@@ -1342,11 +1346,20 @@ export default {
     if(!local && ![root,app].includes(url.origin)) return new Response('Unknown host',{status:404})
     const legacy = /; wv\)/.test(req.headers.get('User-Agent')||'') &&
       !req.headers.get('User-Agent').includes('DecayIndexApp/')
-    const memberRoute = /^\/(maps|finder|climb|high-points|forum|members|admin|profile|places|invites|wallet|badges)(\/[-\w]+)?\/?$/
+    const memberRoute = /^\/(maps|finder|climb|high-points|forum|members|admin|profile|places|invites|wallet|badges|messages)(\/[-\w]+)?\/?$/
     if(req.method==='GET'){
       if(url.origin===root && !legacy && url.searchParams.get("standalone")!=="1" && (memberRoute.test(url.pathname)||url.pathname==='/lab/'))
         return Response.redirect(app+url.pathname+url.search,302)
       if(url.origin===app && /^\/login\/?$/.test(url.pathname)) return Response.redirect(root+'/login'+url.search,302)
+    }
+    if(!local && (url.pathname==='/api'||url.pathname.startsWith('/media/')) && req.method!=='OPTIONS'){
+      const key=req.headers.get('cf-connecting-ip')||'unknown'
+      const limiter=url.pathname==='/api'?env.API_LIMIT:env.MEDIA_LIMIT
+      if(!(await limiter.limit({key})).success)
+        return Response.json({error:'Too many requests. Please wait a minute.'},{status:429,headers:{
+          'Retry-After':'60','Cache-Control':'no-store',
+          ...(req.headers.get('Origin')===app?{'Access-Control-Allow-Origin':app,'Access-Control-Allow-Credentials':'true'}:{})
+        }})
     }
     if (/^\/media\/[a-f0-9]{48}$/.test(url.pathname) && req.method === 'GET') {
       return env.HUB.getByName('community-v6').fetch(

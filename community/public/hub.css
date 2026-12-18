@@ -2558,3 +2558,61 @@ a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;borde
 #iosHelp{display:block;margin:12px auto}
 #iosHelp[hidden],.androidDownload[hidden]{display:none}
 @media(display-mode:standalone){.mast{padding-top:env(safe-area-inset-top)}}
+
+.installPair{display:flex;align-items:center;gap:8px}
+.installPair .iosInstall{min-height:44px;margin:0;padding:0 15px;font-size:13px}
+#gate .installPair .iosInstall{color:#ecf8ef;background:#1c2524c9;border:1px solid #ffffff38}
+@media(max-width:640px){
+ #gate .mast{flex-wrap:wrap;gap:10px}
+ .installPair{gap:5px}
+ .installPair .androidDownload span,.installPair .androidDownload svg{display:none}
+ .installPair a.androidDownload,.installPair .iosInstall{padding:0 10px;font-size:12px;min-height:40px}
+ .installPair .androidDownload:before{width:17px;margin-right:5px}
+ .installPair .iosInstall{gap:4px}
+ #gate .mast .wordmark{font-size:21px}
+ #gate .mast .wordmark img{width:30px;height:30px;margin-right:4px}
+}
+@media(max-width:365px){#gate .mast{justify-content:center}#gate .mast .installPair{justify-content:center}}
+#hits:not(:empty){padding:4px;top:calc(100% + 5px);max-height:min(158px,23dvh);overscroll-behavior:contain;border:1px solid var(--line);box-shadow:0 8px 25px #0004}
+#search #hits .placeHit{display:block;min-height:0;height:auto;margin:0;padding:7px 10px;line-height:1.28;border:none;border-radius:10px;background:transparent;text-align:left}
+#search #hits .placeHit:is(:hover,:focus-visible){background:#ffffff10}
+.placeHit b,.placeHit small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;letter-spacing:0;text-transform:none}
+.placeHit b{font-size:13px}
+.placeHit small{font-size:11px;color:#bac5bf}
+.ukName,.nameAnchor{pointer-events:none!important}
+.ukName{color:white;font:650 13px/1.25 system-ui;white-space:nowrap;text-shadow:0 1px 3px #000,1px 0 2px #000,-1px 0 2px #000,0 -1px 2px #000}
+.nameAnchor .ukName{display:block;width:max-content;transform:translate(-50%,-50%)}
+.ukName.county{color:#ffedbd;letter-spacing:1.5px;font-size:11px;text-transform:uppercase}
+@media(max-width:820px){
+ #app:not(.full) #panel:not(.expanded){max-height:24dvh}
+ #app:not(.full) #panel{transition:max-height .28s var(--ease),height .28s var(--ease);overscroll-behavior:contain;padding-top:0}
+ #app:not(.full) #panel .grip{position:sticky;top:0;z-index:4;height:34px;min-height:34px;margin:0;cursor:grab;background:#17201bf5;touch-action:none}
+ #app:not(.full) #panel .grip:after{width:52px;background:#ffffff90}
+ #app:not(.full) #panel.peek:not(.dragging){height:42px;max-height:42px;overflow:hidden;padding-bottom:0}
+ #app:not(.full) #panel.peek:not(.dragging) .content{visibility:hidden}
+ #app:not(.full) #panel.peek .grip{height:40px;background:transparent}
+ #app:not(.full) #panel.dragging[style]{height:var(--drag-height);max-height:calc(100dvh - var(--dock-space) - 145px);transition:none;overflow:hidden}
+ #app:not(.full) #panel.expanded:not(.dragging){max-height:calc(100dvh - var(--dock-space) - 145px)}
+ #app #wallet{padding:7px 8px}
+ #app header .actions #messages{padding:8px}
+}
+#messages{position:relative}
+#messages.hasMail:after{content:'';position:absolute;top:3px;right:4px;width:8px;height:8px;background:var(--lime);border-radius:50%}
+.mail{max-width:680px;margin:0 auto}
+.mailHeader{gap:4px;margin-bottom:12px}
+.mailHeader button{max-width:48%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.chatRow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px;margin:6px 0}
+.chatRow>span:nth-child(2){min-width:0;flex:1}
+.chatRow small{display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;text-transform:none;letter-spacing:0}
+.chatRow strong{color:var(--lime)}
+#conversation{height:calc(100dvh - 270px - var(--dock-space));min-height:145px;overflow-y:auto;overscroll-behavior:contain;padding:8px 2px}
+.bubble{margin:5px 0;width:fit-content;max-width:82%;padding:10px 14px;border-radius:16px 16px 16px 4px;background:#ffffff12;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.bubble.mine{margin-left:auto;background:var(--lime);color:#122010;border-radius:16px 16px 4px 16px}
+.bubble time{display:block;font-size:10px;opacity:.74;margin-top:3px}
+#compose{display:flex;gap:8px;align-items:center}
+#compose textarea{margin:0;min-height:50px;resize:none;flex:1;min-width:0;font-size:16px}
+@media(max-width:380px){#app header #brand{font-size:18px}#app header #brand img{width:26px;margin-right:3px}#app #wallet svg{display:none}}
+
+#search #hits button.placeHit{font-size:13px;color:inherit}
+#app:not(.full) #panel.peek:not(.dragging) .content{display:none}
+@media(min-width:821px){#app:not(.full) #panel.peek:not(.dragging) .content{display:block}}

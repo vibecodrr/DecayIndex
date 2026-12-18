@@ -43,6 +43,14 @@ Select your avatar and open **Account settings** for themes, animations, perform
 
 Open [DecayIndex in Safari](https://decayindex.co.uk/login) and tap **Install app** for instructions. In Safari, choose **Share → Add to Home Screen**, enable **Open as Web App** if offered, then tap **Add**. Launch the new icon and sign in. This standalone web app needs an internet connection. The service worker does not cache private information.
 
+## Messages
+
+Open [Messages](https://app.decayindex.co.uk/messages) or choose **Message** on a member profile. You can block a conversation or disable messaging from your inbox. The site restricts access to participants. Text is stored server-side without end-to-end encryption. Blocking stops further messages and preserves conversation history.
+
+## Mobile maps
+
+Drag the handle above Spots down to minimise the panel. Tap it to raise it again. Search suggestions scroll separately. Satellite labels use a local selection of [GeoNames UK data](https://download.geonames.org/export/dump/) with adjusted area centres, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Labels show approximate locations, not legal boundaries.
+
 ## Badge guide
 
 Sign in at [DecayIndex](https://decayindex.co.uk/login) to open the [member app](https://app.decayindex.co.uk/). Choose **All features → Badge guide** or [open your badges](https://app.decayindex.co.uk/badges). The guide shows your progress, how forum rankings work and which roles the owner assigns. A profile badge shows its name when tapped or hovered.
@@ -94,7 +102,7 @@ Personal provider keys are saved for the browser tab session and sent over HTTPS
 
 The Cloudflare service stores profiles, optional recovery addresses, spot ratings, password verifiers, sessions, referral and coin records, purchases, giveaway entries, historic invitations and requests, permissions, coordinates, photos and community activity. Private maps use server-side access controls and have no end-to-end encryption. Map and search providers receive location queries. Email [support@decayindex.co.uk](mailto:support@decayindex.co.uk) or contact the owner on [Discord](https://dcd.gg/decayindex) for account help or data removal.
 
-Registration requires a managed Cloudflare Turnstile widget for decayindex.co.uk. Configure TURNSTILE_SITE_KEY and TURNSTILE_SECRET alongside PEPPER and BOOTSTRAP outside Git. Local tests use Cloudflare test keys on loopback with production routes disabled on port 8768.
+Production uses Cloudflare rate limit bindings for API and media traffic alongside per-account limits for messages and other writes. Registration requires a managed Cloudflare Turnstile widget for decayindex.co.uk. Configure TURNSTILE_SITE_KEY and TURNSTILE_SECRET alongside PEPPER and BOOTSTRAP outside Git. Local tests use Cloudflare test keys on loopback with production routes disabled on port 8768.
 
 ## Project layout
 

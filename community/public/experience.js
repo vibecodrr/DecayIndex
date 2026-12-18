@@ -307,7 +307,7 @@ async function openTerrain() {
       maxPitch:76, maxZoom:18, pixelRatio:liteMode()?1:Math.min(devicePixelRatio,1.6),
       attributionControl:false,
       style:{version:8,sources:{
-        imagery:{type:'raster', tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],tileSize:256,maxzoom:18,attribution:'Esri · Maxar · Earthstar Geographics'},
+        imagery:{type:'raster', tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],tileSize:256,maxzoom:18,attribution:'Esri · Maxar · Earthstar Geographics · GeoNames'},
         elevation:{type:'raster-dem',tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],encoding:'terrarium',tileSize:256,maxzoom:13,attribution:'Elevation · Mapzen / AWS Terrain Tiles'},
         buildings:{type:'vector',url:'https://tiles.openfreemap.org/planet',
           attribution:'<a href="https://openfreemap.org">OpenFreeMap</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'},
@@ -336,6 +336,7 @@ async function openTerrain() {
     view.on('movestart', () => clearTimeout(pendingPick))
     view.on('dblclick', () => clearTimeout(pendingPick))
     view.on('load', refreshRelief)
+    placeLabels(view,true)
     view.on('moveend', refreshRelief)
     view.on('style.load', refreshRelief)
     view.addControl(new gl.AttributionControl({compact:true}), 'bottom-right')
