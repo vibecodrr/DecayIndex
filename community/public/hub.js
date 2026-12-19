@@ -896,16 +896,18 @@ function popup(title, body) {
     })
   })
 }
+function pinIcon(color) {
+  const dot = document.createElement('span')
+  dot.style.backgroundColor = color
+  return L.divIcon({className: 'spotDot', iconSize: [18, 18], html: dot})
+}
 function marker(x, fn, color = '#c3ef87') {
   const title = document.createElement('span')
   title.textContent = x.title || x.name
-  return L.circleMarker([x.lat, x.lon], {
+  return L.marker([x.lat, x.lon], {
+    icon: pinIcon(color),
+    alt: title.textContent,
     bubblingMouseEvents: false,
-    radius: 8,
-    weight: 2,
-    color: '#142016',
-    fillColor: color,
-    fillOpacity: 1,
   })
     .addTo(layer)
     .bindTooltip(title)
@@ -1295,12 +1297,10 @@ function editSpot(x) {
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       { attribution: 'Esri · Maxar · Earthstar Geographics' },
     ).addTo(pinMap)
-    L.circleMarker([+p.lat, +p.lon], {
-      color: '#151e18',
-      fillColor: pinColour({ risk: +p.risk }, m),
-      fillOpacity: 1,
-      radius: 8,
-      weight: 2,
+    L.marker([+p.lat, +p.lon], {
+      icon: pinIcon(pinColour({ risk: +p.risk }, m)),
+      interactive: false,
+      keyboard: false,
     }).addTo(pinMap)
     const clean = () => {
       pinMap.remove()
