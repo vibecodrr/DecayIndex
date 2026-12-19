@@ -15,18 +15,21 @@ public class Main extends Activity {
     private boolean hasLocationPermission() {
         return checkSelfPermission(COARSE)==0 || checkSelfPermission(FINE)==0;
     }
-    private void hideStatus() {
+    private void hideBars() {
         if(android.os.Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = getWindow().getInsetsController();
             if(controller != null) {
                 controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                controller.hide(WindowInsets.Type.statusBars());
+                controller.hide(WindowInsets.Type.systemBars());
             }
-        } else getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        } else getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
     }
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if(focused) hideStatus();
+        if(focused) hideBars();
     }
     private GeolocationPermissions.Callback locationCallback;
     private String locationOrigin;
@@ -63,6 +66,8 @@ public class Main extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         Window window = getWindow();
+        window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        if(android.os.Build.VERSION.SDK_INT >= 29) window.setNavigationBarContrastEnforced(false);
         window.setStatusBarColor(android.graphics.Color.TRANSPARENT);
         if(android.os.Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false);
@@ -82,13 +87,13 @@ public class Main extends Activity {
         frame.setOnApplyWindowInsetsListener((v,i) -> {
             if(android.os.Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets safe = i.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
-                v.setPadding(safe.left,0,safe.right,Math.max(safe.bottom,i.getInsets(WindowInsets.Type.ime()).bottom));
-            } else v.setPadding(i.getSystemWindowInsetLeft(),0,i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
+                v.setPadding(safe.left,0,safe.right,i.getInsets(WindowInsets.Type.ime()).bottom);
+            } else v.setPadding(i.getSystemWindowInsetLeft(),0,i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom()>100*getResources().getDisplayMetrics().density ? i.getSystemWindowInsetBottom() : 0);
             // Let the page draw behind the cutout and position controls with safe-area-inset-top.
             return i;
         });
         setContentView(frame);
-        hideStatus();
+        hideBars();
         WebSettings s = web.getSettings();
         s.setGeolocationEnabled(true);
         s.setUserAgentString(s.getUserAgentString() + " DecayIndexApp/6");
