@@ -2645,3 +2645,5 @@ a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;borde
 .gearList a{max-width:100%;font-size:13px;color:var(--lime)}
 .kitCard p{white-space:pre-line}
 @media(max-width:520px){.kitFilters{grid-template-columns:1fr}.kitHead{padding:16px}.kitHead .row{flex-wrap:wrap}}
+
+.locationDot { box-sizing: border-box; border: 3px solid white; border-radius: 50%; background: #438dff; }

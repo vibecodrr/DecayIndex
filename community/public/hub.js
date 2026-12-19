@@ -697,12 +697,11 @@ async function start() {
           finish()
           if (current !== page) return
           if (here) here.remove()
-          here = L.circleMarker([c.latitude, c.longitude], {
-            radius: 8,
-            color: '#fff',
-            fillColor: '#438dff',
-            fillOpacity: 1,
+          // A DOM marker stays pixel-sized while Leaflet scales vector layers during flyTo.
+          here = L.marker([c.latitude, c.longitude], {
+            icon: L.divIcon({ className: 'locationDot', iconSize: [19, 19] }),
             interactive: false,
+            keyboard: false,
           }).addTo(map)
           $('hits').replaceChildren()
   $('panel').classList.remove('expanded','peek','dragging')
