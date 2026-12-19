@@ -1459,6 +1459,20 @@ export default {
       (memberRoute.test(url.pathname) || /^\/login\/?$/.test(url.pathname))
     )
       url.pathname = '/'
+    const build = /\bDecayIndexApp\/(\d+)/.exec(req.headers.get('User-Agent') || '')
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html') && build && Number(build[1]) < 9) {
+      return new Response(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+        <title>Update DecayIndex</title><style>
+        body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#0b1511;color:#fff;font:16px/1.55 system-ui}
+        main{max-width:24rem;padding:32px}img{width:60px}strong{color:#c3ef87}h1{line-height:1.1}
+        a{display:block;border-radius:18px;padding:15px;background:#c3ef87;color:#142016;font-weight:bold;text-align:center;text-decoration:none}
+        p{color:#c1cdc6}</style><main><strong>DecayIndex · Android</strong><h1>Update required</h1>
+        <p>Install the latest APK over your existing app, then reopen DecayIndex. You can keep your account and maps.</p>
+        <a download href="https://decayindex.co.uk/android.apk">Download update</a>
+        <p>Or open decayindex.co.uk/android.apk in your browser.</p></main></html>`, {
+        headers:{'Content-Type':'text/html;charset=UTF-8','Cache-Control':'private, no-store','Vary':'User-Agent','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"}
+      })
+    }
     const asset = await env.ASSETS.fetch(new Request(url, req))
     const res = new Response(asset.body, asset)
     if (

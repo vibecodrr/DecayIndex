@@ -45,33 +45,61 @@ function bindSheet(k){
     step=Math.min(2,Math.max(0,next))
     sheet.classList.toggle('peek',step===0)
     sheet.classList.toggle('expanded',step===2)
-    sheet.style.removeProperty('--drag-height')
+    sheet.querySelector('.content').scrollTop=0
     sheet.scrollTop=0
     grip.setAttribute('aria-label',step===2?'Lower panel':'Raise panel or drag down to minimise')
     if(k==='maps')sessionStorage.setItem('mapSheet',modes[step])
   }
   snap(initial)
+  let frame,offset,full,settling
+  function draw(){
+    frame=0
+    if(!grip.isConnected)return
+    sheet.style.transform='translate3d(0,'+offset+'px,0)'
+    sheet.style.clipPath='inset(0 0 '+offset+'px round 22px)'
+  }
+  function finish(next){
+    cancelAnimationFrame(frame)
+    frame=0
+    sheet.style.removeProperty('transform')
+    sheet.style.removeProperty('clip-path')
+    sheet.classList.remove('dragging')
+    snap(next)
+    start=null
+    if(!dragged || reduced())return
+    const target=full-sheet.offsetHeight
+    if(Math.abs(target-offset)<2)return
+    sheet.classList.add('dragging')
+    const pose=y=>({transform:'translate3d(0,'+y+'px,0)',clipPath:'inset(0 0 '+y+'px round 22px)'})
+    settling=sheet.animate([pose(offset),pose(target)],{id:'sheet-snap',duration:185,easing:'cubic-bezier(.2,.8,.25,1)'})
+    settling.onfinish=()=>{sheet.classList.remove('dragging');settling=null}
+  }
   grip.onpointerdown=e=>{
-    start={y:e.clientY,h:sheet.offsetHeight}
+    if(!e.isPrimary || e.button!==0)return
+    if(settling){settling.cancel();settling=null;sheet.classList.remove('dragging')}
+    start={y:e.clientY,h:sheet.offsetHeight,id:e.pointerId}
     dragged=false
     grip.setPointerCapture(e.pointerId)
   }
   grip.onpointermove=e=>{
-    if(!start)return
+    if(!start || start.id!==e.pointerId)return
     const dy=start.y-e.clientY
-    if(Math.abs(dy)<5&&!dragged)return
-    dragged=true
-    sheet.classList.add('dragging')
-    sheet.style.setProperty('--drag-height',Math.max(42,start.h+dy)+'px')
+    if(!dragged){
+      if(Math.abs(dy)<5)return
+      dragged=true
+      sheet.classList.add('dragging')
+      full=sheet.offsetHeight
+    }
+    offset=Math.min(full-42,Math.max(0,full-start.h-dy))
+    if(!frame)frame=requestAnimationFrame(draw)
   }
   grip.onpointerup=e=>{
-    if(!start)return
+    if(!start || start.id!==e.pointerId)return
     const delta=start.y-e.clientY
-    sheet.classList.remove('dragging')
-    if(dragged) snap(Math.abs(delta)<18?step:step+Math.sign(delta)*(Math.abs(delta)>innerHeight*.35?2:1))
-    start=null
+    if(dragged) finish(Math.abs(delta)<18?step:step+Math.sign(delta)*(Math.abs(delta)>innerHeight*.35?2:1))
+    else start=null
   }
-  grip.onpointercancel=()=>{start=null;sheet.classList.remove('dragging');snap(step)}
+  grip.onpointercancel=()=>{if(start)finish(step)}
   grip.onclick=e=>{if(!dragged||!e.detail)snap(step===2?1:step+1);dragged=false}
   grip.onkeydown=e=>{
     if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();snap(step+(e.key==='ArrowUp'?1:-1))}

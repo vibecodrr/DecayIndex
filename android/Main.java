@@ -96,7 +96,7 @@ public class Main extends Activity {
         hideBars();
         WebSettings s = web.getSettings();
         s.setGeolocationEnabled(true);
-        s.setUserAgentString(s.getUserAgentString() + " DecayIndexApp/6");
+        s.setUserAgentString(s.getUserAgentString() + " DecayIndexApp/9");
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);

@@ -677,63 +677,7 @@ async function start() {
         }
       })
     }
-    let here
-    on('locate', () => {
-      if (!navigator.geolocation)
-        return notify('Location unavailable on this device')
-      const button = $('locate')
-      const finish = () => {
-        button.disabled = false
-        button.removeAttribute('aria-busy')
-        button.querySelector('span').textContent = 'My location'
-      }
-      button.disabled = true
-      button.setAttribute('aria-busy', 'true')
-      button.querySelector('span').textContent = 'Locating…'
-      const current = page
-      notify('Finding your location…')
-      const denied = () => {
-        finish()
-        notify('Allow location in device settings for DecayIndex or your browser.')
-      }
-      const locate = () => navigator.geolocation.getCurrentPosition(
-        ({ coords: c }) => {
-          finish()
-          if (current !== page) return
-          if (here) here.remove()
-          // A DOM marker stays pixel-sized while Leaflet scales vector layers during flyTo.
-          here = L.marker([c.latitude, c.longitude], {
-            icon: L.divIcon({ className: 'locationDot', iconSize: [19, 19] }),
-            interactive: false,
-            keyboard: false,
-          }).addTo(map)
-          $('hits').replaceChildren()
-  $('panel').classList.remove('expanded','peek','dragging')
-  $('panel').style.removeProperty('--drag-height')
-          focus({ lat: c.latitude, lon: c.longitude }, true)
-          notify('Location accuracy ±' + Math.ceil(c.accuracy) + ' m')
-        },
-        (error) => {
-          if (error.code === 1) return denied()
-          finish()
-          notify('No location fix. Check GPS and try again.')
-        },
-        { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 },
-      )
-      if (!navigator.userAgent.includes('DecayIndexApp/6')) return locate()
-      const permission = (e) => {
-        clearTimeout(timer)
-        if (e.detail) locate()
-        else denied()
-      }
-      const timer = setTimeout(() => {
-        window.removeEventListener('diLocation', permission)
-        finish()
-        notify('Location request timed out. Try again.')
-      }, 60000)
-      window.addEventListener('diLocation', permission, { once: true })
-      location.href = 'decayindex://location'
-    })
+    bindLocation()
     layer = L.layerGroup().addTo(map)
     // Wait for the second tap before creating a preview during double-tap zoom.
     let pendingPin
@@ -819,9 +763,105 @@ async function start() {
     editSpot(x)
   }
 }
+let stopLocation
+function bindLocation() {
+  const button = $('locate')
+  let here, watch, active, following, revision = 0, cancelPrompt
+  function label(text, busy = false) {
+    button.querySelector('span').textContent = text
+    button.title = active ? 'Stop tracking my location' : 'My location'
+    button.setAttribute('aria-label', button.title)
+    button.setAttribute('aria-pressed', String(!!active))
+    if (busy) button.setAttribute('aria-busy','true')
+    else button.removeAttribute('aria-busy')
+  }
+  function pause() {
+    revision++
+    cancelPrompt?.()
+    if (watch != null) navigator.geolocation.clearWatch(watch)
+    watch = null
+  }
+  stopLocation = () => {
+    active = following = false
+    pause()
+    here?.remove()
+    here = null
+    refreshRelief()
+    label('My location')
+  }
+  function fail(message) {
+    stopLocation()
+    notify(message)
+  }
+  function begin() {
+    const id = ++revision
+    const denied = () => fail('Allow location in device settings for DecayIndex or your browser.')
+    function startWatch() {
+      if (revision !== id || document.hidden) return
+      watch = navigator.geolocation.watchPosition(({coords:c}) => {
+        if (revision !== id) return
+        const pos = [c.latitude,c.longitude]
+        if (!here) {
+          here = L.marker(pos, {
+            icon: L.divIcon({className:'locationDot', iconSize:[19,19]}),
+            interactive:false, keyboard:false, fillColor:'#438dff',
+          }).addTo(map)
+          $('hits').replaceChildren()
+          focus({lat:c.latitude,lon:c.longitude}, true)
+          notify('Following your location · ±' + Math.ceil(c.accuracy) + ' m')
+          label('Stop GPS')
+        } else {
+          here.setLatLng(pos)
+          if (following) {
+            if (reliefMap) reliefMap.easeTo({center:[c.longitude,c.latitude],duration:reduced()?0:350})
+            else if (map.distance(map.getCenter(),pos)>3)
+              map.panTo(pos,{animate:!reduced(),duration:0.35})
+          }
+        }
+        refreshRelief()
+      }, error => {
+        if (revision !== id) return
+        if (error.code === 1) return denied()
+        if (!here) fail('No location fix. Check GPS and try again.')
+      }, {enableHighAccuracy:true,timeout:25000,maximumAge:0})
+    }
+    if (!navigator.userAgent.includes('DecayIndexApp/9') || here) return startWatch()
+    function permission(e) {
+      cancelPrompt()
+      if (e.detail) startWatch()
+      else denied()
+    }
+    const timer = setTimeout(() => fail('Location request timed out. Try again.'),60000)
+    cancelPrompt = () => {
+      clearTimeout(timer)
+      window.removeEventListener('diLocation',permission)
+      cancelPrompt = null
+    }
+    window.addEventListener('diLocation',permission)
+    location.href = 'decayindex://location'
+  }
+  on('locate', () => {
+    if (active) return stopLocation()
+    if (!navigator.geolocation) return notify('Location unavailable on this device')
+    active = following = true
+    label('Locating…', true)
+    begin()
+  })
+  map.on('dragstart', () => { following = false })
+  document.addEventListener('pointerdown', e => {
+    if (e.target.closest('#relief')) following = false
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (!active || cancelPrompt) return
+    if (document.hidden) pause()
+    else if (watch == null) begin()
+  })
+  window.addEventListener('pagehide',stopLocation)
+}
 let stopClusters
 function panel(k, html, clear = true, path) {
   if (!['maps','high','finder','places'].includes(k)) closeTerrain()
+  if (!['maps','high','finder'].includes(k)) stopLocation?.()
   clearInterval(dmTimer)
   stopClusters?.()
   stopClusters = null
@@ -833,7 +873,10 @@ function panel(k, html, clear = true, path) {
         ] || k),
   )
   $('mapTools').hidden = !['maps', 'high', 'finder'].includes(k)
-  $('panel').classList.remove('expanded')
+  $('panel').getAnimations().filter(a=>a.id==='sheet-snap').forEach(a=>a.cancel())
+  $('panel').classList.remove('expanded','dragging','peek')
+  $('panel').style.removeProperty('clip-path')
+  $('panel').style.removeProperty('transform')
   map.closePopup()
   page = k
   $('app').classList.toggle(

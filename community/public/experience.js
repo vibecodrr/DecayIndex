@@ -221,7 +221,10 @@ function refreshRelief() {
       const {lng,lat} = point.getLatLng()
       if (!bounds.contains([lng,lat])) return
       visible.add(point)
-      if (reliefPins.has(point)) return
+      if (reliefPins.has(point)) {
+        if (point.options.icon?.options.className === 'locationDot') reliefPins.get(point).setLngLat([lng,lat])
+        return
+      }
       const button = document.createElement('button')
       button.type = 'button'
       button.className = 'reliefPin'
