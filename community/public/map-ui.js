@@ -55,13 +55,13 @@ function bindSheet(k){
   function draw(){
     frame=0
     if(!grip.isConnected)return
-    sheet.style.transform='translate3d(0,'+offset+'px,0)'
+    sheet.style.translate='0 '+offset+'px'
     sheet.style.clipPath='inset(0 0 '+offset+'px round 22px)'
   }
   function finish(next){
     cancelAnimationFrame(frame)
     frame=0
-    sheet.style.removeProperty('transform')
+    sheet.style.removeProperty('translate')
     sheet.style.removeProperty('clip-path')
     sheet.classList.remove('dragging')
     snap(next)
@@ -70,15 +70,21 @@ function bindSheet(k){
     const target=full-sheet.offsetHeight
     if(Math.abs(target-offset)<2)return
     sheet.classList.add('dragging')
-    const pose=y=>({transform:'translate3d(0,'+y+'px,0)',clipPath:'inset(0 0 '+y+'px round 22px)'})
+    const pose=y=>({translate:'0 '+y+'px',clipPath:'inset(0 0 '+y+'px round 22px)'})
     settling=sheet.animate([pose(offset),pose(target)],{id:'sheet-snap',duration:185,easing:'cubic-bezier(.2,.8,.25,1)'})
     settling.onfinish=()=>{sheet.classList.remove('dragging');settling=null}
   }
   grip.onpointerdown=e=>{
     if(!e.isPrimary || e.button!==0)return
-    if(settling){settling.cancel();settling=null;sheet.classList.remove('dragging')}
-    start={y:e.clientY,h:sheet.offsetHeight,id:e.pointerId}
-    dragged=false
+    const h=settling ? full-parseFloat(getComputedStyle(sheet).translate.split(' ')[1] || 0) : sheet.offsetHeight
+    if(settling){
+      settling.cancel()
+      settling=null
+      offset=full-h
+      draw()
+    }
+    start={y:e.clientY,h,id:e.pointerId}
+    dragged=sheet.classList.contains("dragging")
     grip.setPointerCapture(e.pointerId)
   }
   grip.onpointermove=e=>{
@@ -100,8 +106,77 @@ function bindSheet(k){
     else start=null
   }
   grip.onpointercancel=()=>{if(start)finish(step)}
+  grip.onlostpointercapture=grip.onpointercancel
   grip.onclick=e=>{if(!dragged||!e.detail)snap(step===2?1:step+1);dragged=false}
   grip.onkeydown=e=>{
     if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();snap(step+(e.key==='ArrowUp'?1:-1))}
   }
+}
+
+function bindDock(nav) {
+  const buttons = Array.from(nav.querySelectorAll('button'))
+  let press, timer, hover, suppress = false
+  function preview(x) {
+    const {left, pitch} = press
+    const index = Math.max(0, Math.min(buttons.length - 1, (x-left)/pitch))
+    const next = buttons[Math.round(index)]
+    if (next !== hover) {
+      hover?.classList.remove('preview')
+      hover = next
+      hover.classList.add('preview')
+      nav.dataset.label = hover.title
+    }
+    nav.style.setProperty('--slide', (index*pitch)+'px')
+    nav.style.setProperty('--label-x', Math.max(67,Math.min(press.width-67,x-press.edge))+'px')
+    nav.classList.add('sliding')
+  }
+  function clear() {
+    clearTimeout(timer)
+    hover?.classList.remove('preview')
+    hover = press = null
+    nav.classList.remove('sliding')
+    delete nav.dataset.label
+  }
+  nav.onpointerdown = e => {
+    const button = e.target.closest('button')
+    if (!button || !e.isPrimary || e.button !== 0) return
+    suppress = false
+    const rect = nav.getBoundingClientRect()
+    const first = buttons[0].getBoundingClientRect()
+    press = {id:e.pointerId,x:e.clientX,left:first.left+first.width/2,pitch:first.width,
+      edge:rect.left,width:rect.width,top:rect.top,bottom:rect.bottom}
+    button.setPointerCapture(e.pointerId)
+    timer = setTimeout(()=>preview(e.clientX),160)
+  }
+  nav.onpointermove = e => {
+    if (!press || e.pointerId !== press.id) return
+    if (hover || Math.abs(e.clientX-press.x)>5) {
+      clearTimeout(timer)
+      preview(e.clientX)
+    }
+  }
+  nav.onpointerup = e => {
+    if (!press || e.pointerId !== press.id) return
+    const outside = e.clientY < press.top-36 || e.clientY > press.bottom+24 ||
+      e.clientX < press.edge-15 || e.clientX > press.edge+press.width+15
+    if (hover) preview(e.clientX)
+    const target = hover
+    suppress = !!target || outside
+    clear()
+    if (target && !outside) target.click()
+  }
+  nav.onpointercancel = nav.onlostpointercapture = e => {
+    if (press && e.pointerId === press.id) clear()
+  }
+  nav.oncontextmenu = e => e.preventDefault()
+  nav.onselectstart = () => false
+  nav._dockEvents?.abort()
+  nav._dockEvents = new AbortController()
+  nav.addEventListener('click', e => {
+    if (suppress && e.detail) {
+      e.stopImmediatePropagation()
+      e.preventDefault()
+      suppress = false
+    }
+  },{capture:true,signal:nav._dockEvents.signal})
 }

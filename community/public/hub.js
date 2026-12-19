@@ -558,6 +558,7 @@ function navigation() {
   }
   for (const [key] of links) on(key, actions[key])
   $('nav').style.setProperty('--count', links.length + 1)
+  bindDock($('nav'))
   $('openMenu').setAttribute('aria-haspopup', 'dialog')
   on('openMenu', () => {
     $('destinations').innerHTML = [...links, ...personal].map(([key, name, text, symbol]) =>
@@ -876,7 +877,7 @@ function panel(k, html, clear = true, path) {
   $('panel').getAnimations().filter(a=>a.id==='sheet-snap').forEach(a=>a.cancel())
   $('panel').classList.remove('expanded','dragging','peek')
   $('panel').style.removeProperty('clip-path')
-  $('panel').style.removeProperty('transform')
+  $('panel').style.removeProperty('translate')
   map.closePopup()
   page = k
   $('app').classList.toggle(
