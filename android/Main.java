@@ -62,6 +62,19 @@ public class Main extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        Window window = getWindow();
+        window.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        if(android.os.Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false);
+            window.setStatusBarContrastEnforced(false);
+        }
+        if(android.os.Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.layoutInDisplayCutoutMode = android.os.Build.VERSION.SDK_INT >= 30
+                ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(params);
+        }
         web = new WebView(this);
         web.setBackgroundColor(0xff111511);
         FrameLayout frame = new FrameLayout(this);
@@ -69,8 +82,9 @@ public class Main extends Activity {
         frame.setOnApplyWindowInsetsListener((v,i) -> {
             if(android.os.Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets safe = i.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
-                v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
-            } else v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
+                v.setPadding(safe.left,0,safe.right,Math.max(safe.bottom,i.getInsets(WindowInsets.Type.ime()).bottom));
+            } else v.setPadding(i.getSystemWindowInsetLeft(),0,i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
+            // Let the page draw behind the cutout and position controls with safe-area-inset-top.
             return i;
         });
         setContentView(frame);
