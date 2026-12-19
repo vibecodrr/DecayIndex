@@ -207,6 +207,7 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
       maps: ["color TEXT DEFAULT '#c3ef87'", "description TEXT DEFAULT ''"],
       members: ['manager INTEGER DEFAULT 0'],
       spots: ['risk INTEGER DEFAULT 0'],
+      posts: ["kit TEXT NOT NULL DEFAULT ''","gear TEXT NOT NULL DEFAULT '[]'"],
     })) {
       const existing = this.q('PRAGMA table_info(' + table + ')')
       for (const col of columns)
@@ -227,6 +228,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       CREATE INDEX IF NOT EXISTS by_requester ON requests(who,id);
       CREATE INDEX IF NOT EXISTS open_requests ON requests(resolved,id);
       CREATE TABLE IF NOT EXISTS agreements(who TEXT PRIMARY KEY,version TEXT,accepted INTEGER)`)
+    this.q("CREATE INDEX IF NOT EXISTS topic_feed ON posts(parent,kit,created)")
     setupMessages(this.q)
     initialiseCoins(this.q)
     migrate(ctx,this.q,this.one)
@@ -1023,13 +1025,14 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       if (a === 'forum')
         return reply(
           q(
-            "SELECT p.*, (SELECT COUNT(*) FROM posts WHERE parent=p.id) AS replies FROM posts p WHERE parent='' ORDER BY created DESC LIMIT 150",
+            "SELECT p.*, (SELECT COUNT(*) FROM posts WHERE parent=p.id) AS replies FROM posts p WHERE parent='' AND (kit!='')=? ORDER BY created DESC LIMIT 150",
+            p.kit===true ? 1 : 0,
           ).map(postRow),
         )
       if (a === 'thread')
         return reply(
           q(
-            'SELECT * FROM posts WHERE id=? OR parent=? ORDER BY created',
+            'SELECT * FROM posts WHERE id=? OR parent=? ORDER BY parent,created,rowid',
             str(p.id, 64),
             p.id,
           ).map(postRow),
@@ -1222,16 +1225,33 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
             one("SELECT id FROM posts WHERE id=? AND parent=''", parent),
           'Discussion unavailable',
         )
+        const kit = parent || !p.kit ? '' : str(p.kit,32)
+        ok(!kit || ['Full kit','Lighting','Clothing','Photography','Safety','Other'].includes(kit),'Choose a kit category',400)
+        const gear = []
+        if(kit){
+          ok(Array.isArray(p.gear) && p.gear.length>=1 && p.gear.length<=10,'Add 1 to 10 products',400)
+          for(const item of p.gear){
+            const name=str(item?.name,100)
+            let link=''
+            if(item.link){
+              let url
+              try { url=new URL(str(item.link,1024)) } catch {}
+              ok(url?.protocol==='https:' && !url.username && !url.password && url.href.length<=1024,'Use a valid HTTPS product link',400)
+              link=url.href
+            }
+            gear.push({name,link})
+          }
+        }
         const id = random()
         return tx(() => {
           q(
-            'INSERT INTO posts VALUES(?,?,?,?,?,?)',
+            'INSERT INTO posts(id,parent,author,title,body,created,kit,gear) VALUES(?,?,?,?,?,?,?,?)',
             id,
             parent,
             who,
             parent ? '' : str(p.title, 120),
             str(p.body, 5000),
-            now,
+            now,kit,JSON.stringify(gear),
           )
           attach(id, 'post', p.photos)
           return reply({ id: parent || id })
@@ -1385,7 +1405,7 @@ export default {
     if(!local && ![root,app].includes(url.origin)) return new Response('Unknown host',{status:404})
     const legacy = /; wv\)/.test(req.headers.get('User-Agent')||'') &&
       !req.headers.get('User-Agent').includes('DecayIndexApp/')
-    const memberRoute = /^\/(maps|finder|climb|high-points|forum|members|admin|profile|places|invites|wallet|badges|messages)(\/[-\w]+)?\/?$/
+    const memberRoute = /^\/(maps|finder|climb|high-points|forum|kit|members|admin|profile|places|invites|wallet|badges|messages)(\/[-\w]+)?\/?$/
     if(req.method==='GET'){
       if(url.origin===root && !legacy && url.searchParams.get("standalone")!=="1" && (memberRoute.test(url.pathname)||url.pathname==='/lab/'))
         return Response.redirect(app+url.pathname+url.search,302)

@@ -47,6 +47,10 @@ Select your avatar and open **Account settings** for themes, animations, perform
 
 Open [DecayIndex in Safari](https://decayindex.co.uk/login) and tap **iOS** for instructions. In Safari, choose **Share → Add to Home Screen**, enable **Open as Web App** if offered, then tap **Add**. Launch the new icon and sign in. This standalone web app needs an internet connection. The service worker does not cache private information.
 
+## Kit
+
+Open [Kit](https://app.decayindex.co.uk/kit) from **All features**. Share a complete loadout or a single recommendation with photos, notes and up to ten products. Product links are optional and must use HTTPS. Disclose sponsorships and affiliate benefits. Search by product or username, filter by category and open posts to reply or report concerns.
+
 ## Messages
 
 Open [Messages](https://app.decayindex.co.uk/messages) or choose **Message** on a member profile. You can block a conversation or disable messaging from your inbox. The site restricts access to participants. Text is stored server-side without end-to-end encryption. Blocking stops further messages and preserves conversation history.

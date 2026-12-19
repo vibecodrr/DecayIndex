@@ -66,7 +66,6 @@ a,
 }
 button:hover {
   background-color: #ffffff14;
-  transform: translateY(-2px);
   border-color: #d9f9dc38;
 }
 button:active {
@@ -2629,3 +2628,20 @@ a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;borde
 :where(a,button,input,textarea,select,summary,[tabindex]):focus-visible{outline:3px solid #e6ff96!important;outline-offset:3px;box-shadow:0 0 0 4px #0a110c!important}
 #gate footer a,input::placeholder,textarea::placeholder{color:#c9d4cd;opacity:1}
 #gate .login:has(.termsCheck){max-height:none;overflow:visible}
+
+.kitHead{padding:22px;border-radius:24px;background:radial-gradient(ellipse at top right,#b5fb8025,transparent 72%),#ffffff05;border:1px solid var(--line)}
+.kitHead h2{margin:3px 0}
+.kitHead p{margin:8px 0 0}
+.kitFilters,.gearRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;margin:14px 0}
+.kitFilters :is(input,select){margin:0;min-width:0}
+.gearRow{border:1px solid var(--line);border-radius:16px;padding:12px}
+.gearRow label{min-width:0;margin:0}
+.gearRow button{grid-column:2;grid-row:1/3;font-size:22px}
+.gearList{margin:15px 0;border:1px solid var(--line);border-radius:16px;background:#ffffff06;padding:0 14px;overflow-wrap:anywhere}
+.gearList>div{display:flex;align-items:center;gap:10px;padding:13px 0;flex-wrap:wrap}
+.gearList>div+div{border-top:1px solid var(--line)}
+.gearList svg{width:20px;height:20px;color:var(--lime)}
+.gearList b{flex:1;min-width:min(120px,70%)}
+.gearList a{max-width:100%;font-size:13px;color:var(--lime)}
+.kitCard p{white-space:pre-line}
+@media(max-width:520px){.kitFilters{grid-template-columns:1fr}.kitHead{padding:16px}.kitHead .row{flex-wrap:wrap}}

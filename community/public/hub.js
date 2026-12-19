@@ -189,6 +189,7 @@ window.addEventListener('unhandledrejection', (e) => {
   notify(e.reason.message || 'Please try again')
 })
 const icons = {
+  kit:'M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M8 6h8a5 5 0 0 1 5 5v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a5 5 0 0 1 5-5ZM7 22v-6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v6M9 10h6',
   maps: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15',
   finder: 'M10 4a7 7 0 1 0 .1 0M15 15l6 6',
   high: 'M12 4v4M7 21l5-13 5 13M9 16l7 4M15 16l-7 4M5 21h14M8 4q-3 3 0 6m8-6q3 3 0 6',
@@ -521,6 +522,7 @@ const sections = [
   ['people', 'Members', 'Follow explorers and browse their portfolios.'],
 ]
 const personal = [
+  ['kit','Kit','Share your gear, compare products and ask for recommendations.'],
   ['messages','Messages','Chat privately with other members.','invite'],
   ['badges','Badge guide','Track your achievements and see how to earn each badge.','trophy'],
   ['profile', 'Profile', 'Customise your gallery, social links and badges.', 'user'],
@@ -571,7 +573,8 @@ function navigation() {
     if (target) {
       menu.close()
       const key = target.dataset.go
-      if (key === 'badges') badgeGuide().catch(e=>notify(e.message))
+      if (key === 'kit') kitFeed()
+      else if (key === 'badges') badgeGuide().catch(e=>notify(e.message))
       else if (key === 'profile') profile()
       else $(key).click()
     } else if (e.target === menu) menu.close()
@@ -818,7 +821,7 @@ function panel(k, html, clear = true, path) {
   page = k
   $('app').classList.toggle(
     'full',
-    ['forum', 'profile', 'people', 'admin', 'places','badges','messages'].includes(k),
+    ['forum','kit', 'profile', 'people', 'admin', 'places','badges','messages'].includes(k),
   )
   if (!document.querySelector('#app.full'))
     requestAnimationFrame(() => map.invalidateSize({ pan: false, debounceMoveend: true }))
@@ -827,7 +830,7 @@ function panel(k, html, clear = true, path) {
   $('cross').hidden = !(k === 'finder' || k === 'high')
   $('panel').hidden = false
   $('collapse').textContent = 'Full map'
-  $('panel').classList.toggle('tall', ['forum', 'admin', 'profile'].includes(k))
+  $('panel').classList.toggle('tall', ['forum','kit', 'admin', 'profile'].includes(k))
   $('panel').innerHTML = '<div class="content">' + html + '</div>'
   if (!$('app').classList.contains('full')) {
     $('panel').insertAdjacentHTML(
@@ -1846,19 +1849,79 @@ async function people() {
 }
 const author = (users, id) =>
   users.find((u) => u.id === id) || { id, display: id }
-function compose(parent = '') {
+const kitTypes=['Full kit','Lighting','Clothing','Photography','Safety','Other']
+function kitItems(x){
+  return '<div class="gearList">'+JSON.parse(x.gear).map(item=>
+    '<div>'+icon('kit')+'<b>'+esc(item.name)+'</b>'+
+    (item.link?ext(item.link,new URL(item.link).hostname):'')+'</div>'
+  ).join('')+'</div>'
+}
+function kitFields(){
+  return '<label>Category<select name="kit">'+kitTypes.map(t=>'<option>'+t+'</option>').join('')+
+    '</select></label><div id="gearRows"></div>'+btn('moreGear','＋ Add another item')+
+    '<p>List up to 10 items. Mention any sponsorship or affiliate benefit in your notes.</p>'
+}
+function addGear(){
+  const list=$('gearRows')
+  const item=document.createElement('div')
+  item.className='gearRow'
+  item.innerHTML='<label>Product or item<input required maxlength="100" placeholder="e.g. Waterproof camera bag"></label>'+
+    '<label>Product link · optional<input type="url" maxlength="1024" placeholder="https://" inputmode="url"></label>'+
+    '<button type="button" class="plain danger" aria-label="Remove item">×</button>'
+  list.append(item)
+  $('moreGear').hidden=list.children.length>=10
+  item.querySelector('button').onclick=()=>{item.remove();$('moreGear').hidden=false}
+  if(list.children.length>1)item.querySelector('input').focus()
+}
+async function kitFeed(){
+  const n=++sequence
+  const [rows,d]=await Promise.all([api('forum',{kit:true}),api('directory')])
+  if(n!==sequence)return
+  user.ranks=d.ranks
+  user.posters=d.posters
+  panel('kit','<section class="kitHead"><div class="row"><div><small class="eyebrow">Community gear</small><h2>Kit</h2></div>'+
+    btn('newKit','＋ Share kit','primary fit')+'</div><p>What’s in your bag? Share a full kit or recommend one useful product.</p></section>'+
+    '<div class="kitFilters"><input id="gearSearch" type="search" aria-label="Search kit" placeholder="Search gear or members"><select id="kitType" aria-label="Filter kit category"><option value="">All categories</option>'+
+    kitTypes.map(t=>'<option>'+t+'</option>').join('')+'</select></div><div id="feed"></div>')
+  function draw(){
+    const query=$('gearSearch').value.trim().toLowerCase()
+    const type=$('kitType').value
+    const visible=rows.filter(x=>(!type||x.kit===type)&&[x.title,x.body,x.author,x.kit,x.gear].join(' ').toLowerCase().includes(query))
+    $('feed').innerHTML=visible.map((x,i)=>'<article class="kitCard">'+
+      '<div class="row">'+byline(author(d.users,x.author))+'<small class="accent">'+esc(x.kit)+'</small></div>'+
+      '<small>'+date(x.created)+'</small><h3>'+esc(x.title)+'</h3>'+photoGrid(x.photos,x.title)+
+      kitItems(x)+'<p>'+esc(x.body.slice(0,340))+(x.body.length>340?'…':'')+'</p>'+
+      likeButton(x)+btn('kitPost'+i,x.replies+(x.replies===1?' reply':' replies')+' · Open kit →','plain')+'</article>').join('')||
+      (rows.length?empty('No matches','Try a different item or category.'):empty('Share the first kit','Add your gear, photos and what you like about each item.'))
+    visible.forEach((x,i)=>on('kitPost'+i,()=>thread(x.id,true)))
+  }
+  on('newKit',()=>compose('',true))
+  $('gearSearch').oninput=draw
+  $('kitType').onchange=draw
+  draw()
+}
+function compose(parent = '',kit=false) {
   popup(
-    parent ? 'Reply' : 'Start a discussion',
+    parent ? 'Reply' : kit ? 'Share your kit' : 'Start a discussion',
     form(
       'compose',
-      (parent ? '' : field('title', 'Title', 120)) +
-        field('body', 'Message', 5000, '', 'note') +
+      (parent ? '' : field('title', kit?'Kit title':'Title', 120)) +
+        (kit?kitFields():'') +
+        field('body', kit?'Why do you recommend it?':'Message', 5000, '', 'note') +
         '<div id="uploadPost"></div>',
       'Publish',
     ),
   )
+  if(kit){addGear();on('moreGear',addGear)}
   const photos = picker('uploadPost')
   submit('compose', async (p) => {
+    if(kit){
+      p.gear=Array.from($('gearRows').children,row=>{
+        const [name,url]=row.querySelectorAll('input')
+        return {name:name.value.trim(),link:url.value.trim()}
+      })
+      if(!p.gear.length)throw Error('Add at least one item')
+    }
     const r = await api('post', { ...p, parent, photos: photos() })
     $('modal').close()
     await thread(r.id)
@@ -1939,21 +2002,24 @@ async function forum() {
   draw()
   on('newPost', () => compose())
 }
-async function thread(id) {
+async function thread(id,fromKit=false) {
   const n = ++sequence,
     [rows, d] = await Promise.all([api('thread', { id }), api('directory')])
   if (n !== sequence) return
-  if (!rows.length) return forum()
+  if (!rows.length) return fromKit?kitFeed():forum()
+  const kit=rows[0].kit
+  const back=kit?kitFeed:forum
   user.ranks = d.ranks
   user.posters = d.posters
   panel(
-    'forum',
+    kit?'kit':'forum',
     '<div class="row">' +
-      btn('topics', '← Forum', 'plain') + btn('reportTopic','Report','plain') +
+      btn('topics', kit?'← Kit':'← Forum', 'plain') + btn('reportTopic','Report','plain') +
       btn('reply', 'Reply', 'primary fit') +
       '</div><h2>' +
       esc(rows[0].title) +
       '</h2>' +
+      (kit?'<small class="accent">'+esc(kit)+'</small>'+kitItems(rows[0]):'')+
       rows
         .map(
           (x, i) =>
@@ -1974,17 +2040,17 @@ async function thread(id) {
         .join('') +
       btn('answer', 'Write a reply', 'primary'),
     true,
-    '/forum/' + id,
+    (kit?'/kit/':'/forum/') + id,
   )
   on('reply', () => compose(id))
   on('answer', () => compose(id))
   on('reportTopic',()=>supportForm())
-  on('topics', forum)
+  on('topics',back)
   rows.forEach((x, i) =>
     on('del' + i, async () => {
       if (confirm(i ? 'Delete reply?' : 'Delete discussion and all replies?')) {
         await api('deletePost', { id: x.id })
-        i ? thread(id) : forum()
+        i ? thread(id) : back()
       }
     }),
   )
@@ -2324,6 +2390,7 @@ async function route(initialHome) {
   if (k === 'badges') return badgeGuide()
   if (k === 'profile') return profile(id || user.who)
   if (k === 'places' && id) return placePage(id)
+  if (k === 'kit') return id ? thread(id,true) : kitFeed()
   if (k === 'forum') return id ? thread(id) : forum()
   if (k === 'members') return people()
   if (k === 'admin' && user.admin)

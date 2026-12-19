@@ -197,6 +197,23 @@ const points = [
 await b('import', { map, points }, 403)
 assert.equal((await a('import', { map, points })).added, 4)
 assert.equal((await a('import', { map, points })).added, 0)
+const loadout={title:'My camera bag',kit:'Photography',body:'What I use on a day trip',photos:[photo],
+  gear:[{name:'Tripod',link:'https://example.org/tripod'},{name:'Lens cloth'}]}
+await a('post',{...loadout,gear:[]},400)
+await a('post',{...loadout,gear:[{name:'Bad',link:'javascript:alert(1)'}]},400)
+await a('post',{...loadout,kit:'Unknown'},400)
+const kitPost=await a('post',loadout)
+assert.ok(!(await b('forum')).some(x=>x.id===kitPost.id))
+const kitReply=await b('post',{parent:kitPost.id,body:'Thanks!',kit:'Other'})
+assert.equal(kitReply.id,kitPost.id)
+const kitFeed=await b('forum',{kit:true})
+assert.equal(kitFeed[0].replies,1)
+assert.equal(JSON.parse(kitFeed[0].gear)[0].link,loadout.gear[0].link)
+assert.equal(await b.media(kitFeed[0].photos[0]),200)
+assert.equal((await b('thread',kitPost))[1].kit,'')
+await b('deletePost',kitPost,403)
+await a('deletePost',kitPost)
+assert.equal((await b('thread',kitPost)).length,0)
 const topic = (
   await b('post', { title: 'Title', body: 'Topic', photos: [photo] })
 ).id
