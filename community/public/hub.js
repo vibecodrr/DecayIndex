@@ -692,7 +692,11 @@ async function start() {
       button.querySelector('span').textContent = 'Locating…'
       const current = page
       notify('Finding your location…')
-      navigator.geolocation.getCurrentPosition(
+      const denied = () => {
+        finish()
+        notify('Allow location in device settings for DecayIndex or your browser.')
+      }
+      const locate = () => navigator.geolocation.getCurrentPosition(
         ({ coords: c }) => {
           finish()
           if (current !== page) return
@@ -706,15 +710,29 @@ async function start() {
           $('hits').replaceChildren()
   $('panel').classList.remove('expanded','peek','dragging')
   $('panel').style.removeProperty('--drag-height')
-          focus({ lat: c.latitude, lon: c.longitude })
-          notify('Location shown on this device')
+          focus({ lat: c.latitude, lon: c.longitude }, true)
+          notify('Location accuracy ±' + Math.ceil(c.accuracy) + ' m')
         },
-        () => {
+        (error) => {
+          if (error.code === 1) return denied()
           finish()
-          notify('Location unavailable. Allow location in your device settings.')
+          notify('No location fix. Check GPS and try again.')
         },
-        { timeout: 12000, maximumAge: 30000 },
+        { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 },
       )
+      if (!navigator.userAgent.includes('DecayIndexApp/6')) return locate()
+      const permission = (e) => {
+        clearTimeout(timer)
+        if (e.detail) locate()
+        else denied()
+      }
+      const timer = setTimeout(() => {
+        window.removeEventListener('diLocation', permission)
+        finish()
+        notify('Location request timed out. Try again.')
+      }, 60000)
+      window.addEventListener('diLocation', permission, { once: true })
+      location.href = 'decayindex://location'
     })
     layer = L.layerGroup().addTo(map)
     // Wait for the second tap before creating a preview during double-tap zoom.
@@ -913,13 +931,13 @@ function marker(x, fn, color = '#c3ef87') {
     .bindTooltip(title)
     .on('click', fn)
 }
-function focus(x) {
+function focus(x, exact = false) {
   if (reliefMap) {
     reliefMap.easeTo({center:[+x.lon,+x.lat],zoom:16,duration:reduced()?0:550})
     return
   }
   const target = map.unproject(
-    map.project([x.lat, x.lon], 16).add($('panel').hidden ? [0, 0] : innerWidth > 820 ? [-186, 0] : [0, 54]),
+    map.project([x.lat, x.lon], 16).add(exact || $('panel').hidden ? [0, 0] : innerWidth > 820 ? [-186, 0] : [0, 54]),
     16,
   )
   map.stop().flyTo(target, 16, { animate: !reduced(), duration: 0.78 })

@@ -10,12 +10,33 @@ import android.widget.*;
 
 public class Main extends Activity {
     private WebView web;
+    private static final String FINE = android.Manifest.permission.ACCESS_FINE_LOCATION;
+    private static final String COARSE = android.Manifest.permission.ACCESS_COARSE_LOCATION;
+    private boolean hasLocationPermission() {
+        return checkSelfPermission(COARSE)==0 || checkSelfPermission(FINE)==0;
+    }
+    private void hideStatus() {
+        if(android.os.Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if(controller != null) {
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.statusBars());
+            }
+        } else getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+    }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if(focused) hideStatus();
+    }
     private GeolocationPermissions.Callback locationCallback;
     private String locationOrigin;
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants){
         super.onRequestPermissionsResult(code, permissions, grants);
+        if(code==44 && web.getUrl()!=null && internal(Uri.parse(web.getUrl()))) {
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('diLocation',{detail:"+hasLocationPermission()+"}))",null);
+        }
         if(code==43 && locationCallback!=null){
-            locationCallback.invoke(locationOrigin, grants.length>0 && grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED,false);
+            locationCallback.invoke(locationOrigin, hasLocationPermission(),false);
             locationCallback=null;
         }
     }
@@ -37,19 +58,26 @@ public class Main extends Activity {
         file = null;
     }
     private static boolean internal(Uri u) {
-        return "https".equals(u.getScheme()) && ("decayindex.co.uk".equals(u.getHost()) || "app.decayindex.co.uk".equals(u.getHost())) && u.getPort() == -1;
+        return "https".equals(u.getScheme()) && ("decayindex.co.uk".equals(u.getHost()) || "app.decayindex.co.uk".equals(u.getHost())) && (u.getPort() == -1 || u.getPort() == 443);
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
         web.setBackgroundColor(0xff111511);
-        web.setOnApplyWindowInsetsListener((v,i) -> {
-            v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(web, -1, -1);
+        frame.setOnApplyWindowInsetsListener((v,i) -> {
+            if(android.os.Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets safe = i.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
+                v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+            } else v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
             return i;
         });
-        setContentView(web);
+        setContentView(frame);
+        hideStatus();
         WebSettings s = web.getSettings();
-        s.setUserAgentString(s.getUserAgentString() + " DecayIndexApp/5");
+        s.setGeolocationEnabled(true);
+        s.setUserAgentString(s.getUserAgentString() + " DecayIndexApp/6");
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
@@ -59,6 +87,14 @@ public class Main extends Activity {
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
+                if ("decayindex://location".equals(u.toString())) {
+                    if(request.isForMainFrame() && view.getUrl()!=null && internal(Uri.parse(view.getUrl()))) {
+                        if(hasLocationPermission()) view.evaluateJavascript("window.dispatchEvent(new CustomEvent('diLocation',{detail:true}))",null);
+                        else if(request.hasGesture()) requestPermissions(new String[]{FINE,COARSE},44);
+                        else view.evaluateJavascript("window.dispatchEvent(new CustomEvent('diLocation',{detail:false}))",null);
+                    }
+                    return true;
+                }
                 if (internal(u)) return false;
                 if ("https".equals(u.getScheme()) && request.isForMainFrame())
                     try { startActivity(new Intent(Intent.ACTION_VIEW,u)); } catch(Exception ignored) {}
@@ -68,18 +104,17 @@ public class Main extends Activity {
                 if (!request.isForMainFrame()) return;
                 Button retry = new Button(Main.this);
                 retry.setText("Connection lost. Tap to retry DecayIndex");
-                retry.setOnClickListener(v -> {setContentView(web);web.loadUrl("https://decayindex.co.uk/");});
+                retry.setOnClickListener(v -> {setContentView(frame);web.loadUrl("https://decayindex.co.uk/");});
                 setContentView(retry);
             }
         });
         web.setWebChromeClient(new WebChromeClient(){
             @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback){
                 if(!internal(Uri.parse(origin)) || locationCallback!=null){callback.invoke(origin,false,false);return;}
-                String permission=android.Manifest.permission.ACCESS_COARSE_LOCATION;
-                if(checkSelfPermission(permission)==android.content.pm.PackageManager.PERMISSION_GRANTED){callback.invoke(origin,true,false);return;}
+                if(hasLocationPermission()){callback.invoke(origin,true,false);return;}
                 locationCallback=callback;
                 locationOrigin=origin;
-                requestPermissions(new String[]{permission},43);
+                requestPermissions(new String[]{FINE,COARSE},43);
             }
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params){
                 if (!internal(Uri.parse(view.getUrl()))) return false;
