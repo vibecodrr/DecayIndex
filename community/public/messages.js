@@ -16,7 +16,7 @@ async function messages(peer){
   panel('messages','<section class="mail"><div class="row mailHeader">'+header+'</div>'+
     (peer?btn('reportChat','Report conversation','plain')+'<div id="conversation" aria-label="Messages"></div>'+
       (data.disabled?'<p>Messaging is turned off for this conversation.</p>':
-      '<form id="compose"><textarea aria-label="Message" placeholder="Write a message…" name="body" rows="2" maxlength="1500" required></textarea><button class="primary fit">Send</button></form>'):
+      '<form id="dmCompose"><textarea aria-label="Message" placeholder="Write a message…" name="body" rows="2" maxlength="1500" required></textarea><button class="primary fit">Send</button></form>'):
       '<p>Only participants can open a chat in the app. Messages are stored on the server without end-to-end encryption.</p>'+
       btn('allowDM',data.off?'Enable messages':'Turn off messages','plain')+'<div id="chatList"></div>')+
     '</section>',true,'/messages'+(peer?'/'+peer:''))
@@ -104,12 +104,12 @@ async function messages(peer){
   }
   if(!data.disabled){
     let pending
-    submit('compose',async p=>{
+    submit('dmCompose',async p=>{
       if(!pending||pending.body!==p.body) pending={body:p.body,nonce:crypto.randomUUID()}
       await api('dmSend',{name:peer,...pending})
       pending=null
       if(!current())return
-      if($('compose').elements.body.value===p.body)$('compose').reset()
+      if($('dmCompose').elements.body.value===p.body)$('dmCompose').reset()
       await refresh(true)
     })
   }

@@ -2608,8 +2608,8 @@ a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;borde
 .bubble{margin:5px 0;width:fit-content;max-width:82%;padding:10px 14px;border-radius:16px 16px 16px 4px;background:#ffffff12;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .bubble.mine{margin-left:auto;background:var(--lime);color:#122010;border-radius:16px 16px 4px 16px}
 .bubble time{display:block;font-size:10px;opacity:.74;margin-top:3px}
-#compose{display:flex;gap:8px;align-items:center}
-#compose textarea{margin:0;min-height:50px;resize:none;flex:1;min-width:0;font-size:16px}
+#dmCompose{display:flex;gap:8px;align-items:center}
+#dmCompose textarea{margin:0;min-height:50px;resize:none;flex:1;min-width:0;font-size:16px}
 @media(max-width:380px){#app header #brand{font-size:18px}#app header #brand img{width:26px;margin-right:3px}#app #wallet svg{display:none}}
 
 #search #hits button.placeHit{font-size:13px;color:inherit}
