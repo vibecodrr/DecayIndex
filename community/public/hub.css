@@ -2690,3 +2690,8 @@ a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;borde
 #app #nav button svg{transition:scale .17s ease, color .17s ease}
 #app #nav.sliding button{color:#f4fff9;transform:none}
 #app #nav.sliding button.preview svg{scale:1.16;color:var(--lime)}
+
+#bulkList{max-height:34dvh;overflow:auto;margin:10px 0;overscroll-behavior:contain}
+#bulkList label{display:flex;align-items:center;gap:12px;padding:12px;margin:0;border-bottom:1px solid var(--line);cursor:pointer}
+#bulkCount{display:block;margin:12px 0}
+#adminBody .rankItem{flex-wrap:wrap;gap:8px}

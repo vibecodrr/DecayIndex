@@ -1343,6 +1343,29 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         } else q('INSERT INTO ranks(id,title,color,fixed,symbol,permissions,gradient) VALUES(?,?,?,0,?,?,?)', random(), name, p.color, symbol, rights, gradient)
         return reply({})
       }
+      if (a === 'bulkRank') {
+        const role = one('SELECT * FROM ranks WHERE id=?', str(p.id,64))
+        ok(role && !role.fixed && role.id !== 'owner','Choose an editable role',400)
+        ok(p.mode === 'give' || p.mode === 'remove','Choose give or remove',400)
+        ok(Array.isArray(p.names) && p.names.length,'Select members',400)
+        const names = [...new Set(p.names.map(handle))]
+        const give = p.mode === 'give'
+        return tx(() => {
+          const rows = q('SELECT id,badges,blocked FROM accounts WHERE id IN (SELECT value FROM json_each(?))',JSON.stringify(names))
+          ok(rows.length === names.length,'Member list changed. Refresh and try again.',409)
+          const changes = []
+          for (const row of rows) {
+            const badges = JSON.parse(row.badges)
+            if (badges.includes(role.id) === give) continue
+            ok(!give || !row.blocked,'Cannot give roles to suspended members.',400)
+            ok(!give || badges.length < 12,'@'+row.id+' already has 12 roles. No changes made.',400)
+            changes.push([row.id,give ? [...badges,role.id] : badges.filter(id=>id!==role.id)])
+          }
+          if (changes.length) q(`UPDATE accounts SET badges=json_extract(batch.value,'$[1]')
+            FROM json_each(?) AS batch WHERE accounts.id=json_extract(batch.value,'$[0]')`,JSON.stringify(changes))
+          return reply({changed:changes.length})
+        })
+      }
       if (a === 'removeRank') {
         const rank = one('SELECT * FROM ranks WHERE id=?', str(p.id, 64))
         ok(rank && !rank.fixed)

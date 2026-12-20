@@ -2116,6 +2116,61 @@ async function thread(id,fromKit=false) {
     }),
   )
 }
+function bulkRoles(d,role) {
+  const selected = new Set()
+  const grants = JSON.parse(role.permissions || '[]')
+  popup('Manage role members',
+    badge(role) + '<p>Permissions · ' + esc(grants.join(', ') || 'None') + '</p>' +
+    '<select id="bulkMode" aria-label="Action"><option value="give">Give role</option><option value="remove">Remove role</option></select>' +
+    '<input type="search" id="bulkSearch" aria-label="Search members" placeholder="Search members or regions">' +
+    '<div class="row">'+btn('bulkAll','Select matches','fit')+btn('bulkClear','Clear','plain')+'</div>' +
+    '<div id="bulkList"></div><small id="bulkCount" aria-live="polite"></small>' +
+    btn('bulkApply','Review changes','primary wide'))
+  const list = $('bulkList'), mode = $('bulkMode'), search = $('bulkSearch')
+  let matches = []
+  function count() {
+    $('bulkCount').textContent = selected.size+' selected · '+matches.length+' matches'
+    $('bulkApply').disabled = !selected.size
+    $('bulkAll').disabled = !matches.length
+  }
+  function draw() {
+    const term = search.value.trim().toLowerCase()
+    matches = d.users.filter(u => {
+      const has = JSON.parse(u.badges).includes(role.id)
+      return (mode.value==='give' ? !has && !u.blocked : has) &&
+        [u.id,'@'+u.id,u.display,u.region].join(' ').toLowerCase().includes(term)
+    })
+    list.innerHTML = matches.map(u => '<label><input type="checkbox" value="'+esc(u.id)+'" '+
+      (selected.has(u.id)?'checked':'')+'> @'+esc(u.id)+(u.blocked?' · Suspended':'')+'</label>').join('') ||
+      '<p>No eligible members match.</p>'
+    count()
+  }
+  list.onchange = e => {
+    if (e.target.checked) selected.add(e.target.value)
+    else selected.delete(e.target.value)
+    count()
+  }
+  mode.onchange = () => {selected.clear();draw()}
+  search.oninput = draw
+  on('bulkAll',()=>{matches.forEach(u=>selected.add(u.id));draw()})
+  on('bulkClear',()=>{selected.clear();draw()})
+  on('bulkApply',async()=>{
+    const names = [...selected], give = mode.value==='give'
+    const summary = (give?'Give ':'Remove ')+role.title+(give?' to ':' from ')+names.length+
+      ' member'+(names.length===1?'':'s')+'?\n'+names.slice(0,8).map(n=>'@'+n).join(', ')+
+      (names.length>8?' and '+(names.length-8)+' more':'')+'\nPermissions · '+(grants.join(', ')||'None')
+    if(!names.length || !confirm(summary))return
+    const button = $('bulkApply')
+    button.disabled = true
+    try {
+      const result = await api('bulkRank',{names,mode:mode.value,id:role.id})
+      $('modal').close()
+      await admin('ranks')
+      notify(result.changed+' memberships changed')
+    } finally { button.disabled = false }
+  })
+  draw()
+}
 async function admin(section = 'members') {
   const n = ++sequence,
     d = await api('admin')
@@ -2294,10 +2349,11 @@ async function admin(section = 'members') {
             badge(r) +
             '<small>' + d.users.filter(u => JSON.parse(u.badges).includes(r.id)).length +
             ' assigned · ' + JSON.parse(r.permissions || '[]').length + ' permissions</small>' +
-            btn('editRank' + i, 'Edit', 'plain') +
+            btn('bulkRank' + i, 'Members', 'fit') + btn('editRank' + i, 'Edit', 'plain') +
             '</div>',
         )
         .join('')
+    d.ranks.forEach((r,i)=>on('bulkRank'+i,()=>bulkRoles(d,r)))
     function edit(r = {}) {
       popup(
         'Custom role',
