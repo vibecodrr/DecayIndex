@@ -234,6 +234,11 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
     migrate(ctx,this.q,this.one)
     this.ownerId=this.one("SELECT owner FROM maps WHERE id='public'").owner
     this.q("CREATE TABLE IF NOT EXISTS backup_keys(who TEXT PRIMARY KEY,hash TEXT UNIQUE); CREATE TRIGGER IF NOT EXISTS invalidate_key AFTER UPDATE OF secret,blocked ON accounts BEGIN DELETE FROM backup_keys WHERE who=old.id; END;")
+    // A reserved staff profile with no standalone password or recovery path.
+    this.q("INSERT OR IGNORE INTO accounts(id,display,secret,created,staff,introduced) VALUES('decayindex','DecayIndex','linked-owner',?,1,1)",Date.now())
+    this.q(`CREATE TRIGGER IF NOT EXISTS expire_official AFTER UPDATE OF secret,blocked ON accounts
+      WHEN old.id=(SELECT owner FROM maps WHERE id='public')
+      BEGIN DELETE FROM sessions WHERE who='decayindex'; END`)
     // Retire only legacy built-ins. Unrelated custom badges remain assigned.
     if (this.one('SELECT id FROM ranks WHERE fixed=1')) {
       ctx.storage.transactionSync(() => {
@@ -334,6 +339,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         ).join('')
       }
       if (a === 'recover') {
+        ok(handle(p.name)!=='decayindex')
         this.rate('recover' + ip, 10, 60000)
         const hash = await digest(str(p.token, 48))
         const record = one(
@@ -383,13 +389,15 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         if(a==='join')ok(p.adult===true && p.terms==='uk1','Read and accept the current terms to join.',400)
         this.rate('signin' + ip, 25, 60000)
         const name = handle(p.name)
-        const verified = await password(name, p.proof)
+        const linked = name === 'decayindex' && a === 'login'
+        const verified = await password(linked ? this.ownerId : name, p.proof)
         const cookie = random(),
           ch = await digest(cookie)
         return tx(() => {
           const account = one('SELECT * FROM accounts WHERE id=?', name)
           if (a === 'login') {
-            if (!account || account.secret !== verified) {
+            const auth = linked ? one('SELECT secret FROM accounts WHERE id=? AND blocked=0',this.ownerId) : account
+            if (!account || (linked && account.secret!=='linked-owner') || auth?.secret !== verified) {
               ok(false, 'Check your username and password.')
             }
             ok(!account.blocked, 'This account has been suspended.')
@@ -465,6 +473,8 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       const admin = can('members')
       if (p.acting)
         ok(p.acting === who, 'Account switched. Reload the page.', 401)
+      const official = who==='decayindex' && user.secret==='linked-owner' && staff
+      if(who==='decayindex') ok(!['password','email','backupKey','resetLink'].includes(a),'Manage sign-in through the owner account.')
       if(a==='acceptTerms'){
         ok(p.adult===true && p.terms==='uk1','Confirm your age and read the terms',400)
         q('INSERT OR IGNORE INTO agreements VALUES(?,?,?)',who,p.terms,now)
@@ -473,18 +483,23 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       if(a==='myRequests') return reply({items:q('SELECT * FROM requests WHERE who=? ORDER BY id DESC LIMIT 50',who)})
       if(a==='supportRequest'){
         this.rate('support:'+who,10,3600000)
-        ok(['Erasure','Access','Correction','Objection','Safety','Copyright','Appeal','Privacy complaint'].includes(p.category),'Choose a request type',400)
+        ok(['Erasure','Access','Correction','Objection','Safety','Copyright','Appeal','Bug','Content','Privacy complaint'].includes(p.category),'Choose a request type',400)
         const details=str(p.details||'',1400,p.category==='Erasure'?0:1)
         if(p.category==='Erasure')ok(p.confirm===who,'Type your username to confirm',400)
         const item=one('INSERT INTO requests(who,category,details,created) VALUES(?,?,?,?) RETURNING id',who,p.category,details,now)
         return reply(item)
       }
+      if(a==='myReports') return reply({items:q("SELECT * FROM requests WHERE who=? AND category IN ('Safety','Copyright','Appeal','Bug','Content') ORDER BY id DESC LIMIT 50",who)})
+      if(a==='reportQueue'){
+        ok(owner||official)
+        return reply({items:q("SELECT * FROM requests WHERE resolved IS NULL AND category IN ('Safety','Copyright','Appeal','Bug','Content') ORDER BY category='Safety' DESC,id LIMIT 100")})
+      }
       if(a==='requestQueue'){
         ok(owner)
-        return reply({items:q('SELECT * FROM requests WHERE resolved IS NULL ORDER BY CASE WHEN category=\'Safety\' THEN 0 ELSE 1 END,id LIMIT 100')})
+        return reply({items:q("SELECT * FROM requests WHERE resolved IS NULL AND category NOT IN ('Safety','Copyright','Appeal','Bug','Content') ORDER BY id LIMIT 100")})
       }
       if(a==='respondRequest'){
-        ok(owner)
+        ok(owner || (official && Number.isSafeInteger(p.id) && one("SELECT id FROM requests WHERE id=? AND category IN ('Safety','Copyright','Appeal','Bug','Content')",p.id)))
         ok(Number.isSafeInteger(p.id),'Invalid request',400)
         ok(one('UPDATE requests SET resolved=?,answer=? WHERE id=? AND resolved IS NULL RETURNING id',now,str(p.answer,1400),p.id),'Already closed',409)
         return reply({})
@@ -509,6 +524,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           return reply({token})
         }
         if(a==='revokeOthers'){
+          if(owner)q("DELETE FROM sessions WHERE who='decayindex'")
           q('DELETE FROM sessions WHERE who=? AND hash<>?',who,session)
           return reply({})
         }
@@ -1276,7 +1292,8 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       ok(admin)
       if (a === 'admin')
         return reply({
-          pendingRequests:owner?one('SELECT count(*) n FROM requests WHERE resolved IS NULL').n:undefined,
+          pendingReports:owner||official?one("SELECT count(*) n FROM requests WHERE resolved IS NULL AND category IN ('Safety','Copyright','Appeal','Bug','Content')").n:undefined,
+          pendingRequests:owner?one("SELECT count(*) n FROM requests WHERE resolved IS NULL AND category NOT IN ('Safety','Copyright','Appeal','Bug','Content')").n:undefined,
           mediaRequests: owner ? q("SELECT who,platform,username,media_requests.created FROM media_requests JOIN accounts ON accounts.id=who WHERE state='pending' AND blocked=0 ORDER BY media_requests.created") : [],
           users: !can('members') ? [] : q(
             (owner ? 'SELECT u.recovery,' : 'SELECT ') +
@@ -1312,6 +1329,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         })
       }
       if (a === 'staff') {
+        ok(p.name?.toLowerCase().trim()!=='decayindex','The official profile is a linked administrator.')
         const id = handle(p.name)
         ok(id !== who && one('SELECT id FROM accounts WHERE id=?', id))
         q('UPDATE accounts SET staff=? WHERE id=?', p.enabled ? 1 : 0, id)

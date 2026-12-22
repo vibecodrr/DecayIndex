@@ -311,7 +311,7 @@ async function proof(name, password) {
   const bytes = await crypto.subtle.deriveBits(
     {
       name: 'PBKDF2',
-      salt: e.encode('DecayIndex/v6/' + (name.trim().toLowerCase()==='yuyh' && (await api('signupConfig')).ownerHandle==='yuyh'?'vibecodrr':name.trim().toLowerCase())),
+      salt: e.encode('DecayIndex/v6/' + (['decayindex','yuyh'].includes(name.trim().toLowerCase()) && ['yuyh','vibecodrr'].includes((await api('signupConfig')).ownerHandle)?'vibecodrr':name.trim().toLowerCase())),
       iterations: 600000,
       hash: 'SHA-256',
     },
@@ -386,6 +386,10 @@ function auth(tab = incoming ? 'join' : 'login', message = '', adult=false) {
     }
   })
 }
+document.addEventListener('load', e=>{
+  const img=e.target
+  if(img.matches?.('.gallery .zoom img') && img.naturalHeight>4*img.naturalWidth)img.classList.add('stretched')
+},true)
 function photoGrid(ids = [],subject='Member photograph') {
   return ids.length
     ? '<div class="gallery g' +
@@ -412,9 +416,25 @@ document.addEventListener('click', (e) => {
       '<img alt="'+esc(image.querySelector('img')?.alt||'Member photograph')+'" src="' + mediaBase +
       image.dataset.img +
       '">' +
-      btn('dismiss', 'Close', 'plain')
+      btn('dismiss', 'Close', 'plain') +
+      '<select id="photoFit" aria-label="Correct stretched photo"><option value="">Original size</option><option value="0.5625">Portrait 9:16</option><option value="0.75">Portrait 3:4</option><option value="1">Square</option><option value="1.333333">Landscape 4:3</option><option value="1.777778">Landscape 16:9</option></select>'
     viewer.showModal()
-    viewer.onclick = () => viewer.close()
+    const photo = viewer.querySelector('img'), fit = $('photoFit')
+    fit.onchange = () => {
+      const ratio = Number(fit.value)
+      photo.style.width = ratio ? 'min(100vw,'+(ratio*100)+'dvh)' : ''
+      photo.style.height = ratio ? 'min(100dvh,'+(100/ratio)+'vw)' : ''
+      photo.style.objectFit = ratio ? 'fill' : ''
+    }
+    const adjust = () => {
+      if(photo.naturalWidth && photo.naturalHeight > 4*photo.naturalWidth){
+        fit.value='0.5625'
+        fit.onchange()
+      }
+    }
+    photo.onload=adjust
+    if(photo.complete)adjust()
+    viewer.onclick = e => {if (!e.target.closest('select')) viewer.close()}
   }
   const u = e.target.closest('[data-profile]')
   if (u) {
@@ -436,7 +456,7 @@ async function jpeg(file, limit) {
     for (let max = limit; max >= 240; max = Math.floor(max * 0.8)) {
       const ratio = Math.min(1, max / Math.max(im.width, im.height))
       canvas.width = Math.max(1, Math.round(im.width * ratio))
-      canvas.height = Math.max(1, Math.round(im.height))
+      canvas.height = Math.max(1, Math.round(im.height * ratio))
       ctx.drawImage(im, 0, 0, canvas.width, canvas.height)
       const data = canvas.toDataURL('image/jpeg', 0.83).split(',')[1]
       if (data.length < 355000) return data
@@ -522,6 +542,7 @@ const sections = [
   ['people', 'Members', 'Follow explorers and browse their portfolios.'],
 ]
 const personal = [
+  ['reports','Reports','Report a problem and track responses.','flag'],
   ['kit','Kit','Share your gear, compare products and ask for recommendations.'],
   ['messages','Messages','Chat privately with other members.','invite'],
   ['badges','Badge guide','Track your achievements and see how to earn each badge.','trophy'],
@@ -574,7 +595,8 @@ function navigation() {
     if (target) {
       menu.close()
       const key = target.dataset.go
-      if (key === 'kit') kitFeed()
+      if (key === 'reports') reportCentre()
+      else if (key === 'kit') kitFeed()
       else if (key === 'badges') badgeGuide().catch(e=>notify(e.message))
       else if (key === 'profile') profile()
       else $(key).click()
@@ -1696,7 +1718,7 @@ async function profile(id = user.who) {
   on('guide',badgeGuide)
   on('applyMedia', () => mediaForm(true))
   on('settings', account)
-  on('reportProfile',()=>supportForm())
+  on('reportProfile',()=>reportForm('Profile @'+id))
   on('sendDM',()=>messages(u.id))
   on('follow', async (e) => {
     e.currentTarget.disabled = true
@@ -1715,13 +1737,13 @@ function account() {
       preferencesMarkup() +
       btn('tourAgain', 'Replay introduction') +
       btn('openShop', 'Coins & style previews', 'primary') +
-      btn('security','Security & recovery key') +
+      (user.who==='decayindex'?'<p>Official admin · Password and recovery are managed through the owner account.</p>':btn('security','Security & recovery key')) +
       btn('devices', 'Switch or add account') +
-      btn(
+      (user.who==='decayindex'?'':btn(
         'recoveryEmail',
         user.recovery ? 'Manage recovery email' : 'Link recovery email',
       ) +
-      btn('change', 'Change password') +
+      btn('change', 'Change password')) +
       btn('rights','Privacy, reports & account deletion') +
       btn('logout', 'Sign out', 'wide danger') +
       '<footer><a href="mailto:support@decayindex.co.uk">support@decayindex.co.uk</a>' +
@@ -2105,7 +2127,7 @@ async function thread(id,fromKit=false) {
   )
   on('reply', () => compose(id))
   on('answer', () => compose(id))
-  on('reportTopic',()=>supportForm())
+  on('reportTopic',()=>reportForm('Discussion '+location.pathname))
   on('topics',back)
   rows.forEach((x, i) =>
     on('del' + i, async () => {
@@ -2191,6 +2213,7 @@ async function admin(section = 'members') {
       '<div class="tabs adminTabs">' +
       [
 
+        ...(d.pendingReports!=null ? [['reports','Reports · '+d.pendingReports]] : []),
         ...(allowed('members') ? [['members', 'Members']] : []),
         ...(user.owner
           ? [
@@ -2209,7 +2232,7 @@ async function admin(section = 'members') {
   )
   on('example', openExample)
   on('refresh', () => admin(section))
-  for (const id of ['members', 'media', 'ranks','requests'])
+  for (const id of ['members', 'media', 'ranks','requests','reports'])
     on(id, () => admin(id))
   const run = async (action, p) => {
     await api(action, p)
@@ -2218,6 +2241,7 @@ async function admin(section = 'members') {
     notify('Changes saved')
   }
   const box = $('adminBody')
+  if(section==='reports')return requestQueue(box,true)
   if(section==='requests')return requestQueue(box)
   if (section === 'media') {
     mediaQueue(box, d, run)
@@ -2512,7 +2536,7 @@ async function route(initialHome) {
   if (k === 'members') return people()
   if (k === 'admin' && user.admin)
     return admin(
-      (user.owner ? ['members', 'media', 'ranks','requests'] : ['members']).includes(id)
+      (user.owner ? ['members', 'media', 'ranks','requests','reports'] : user.who==='decayindex'?['members','reports']:['members']).includes(id)
         ? id
         : 'members',
     )
@@ -2748,7 +2772,7 @@ async function placePage(id) {
     '/places/' + x.id,
   )
   bindRating(id)
-  on('reportSpot',()=>supportForm())
+  on('reportSpot',()=>reportForm('Spot '+location.pathname))
   const photos = picker('commentPhotos')
   submit('comment', async (p) => {
     await api('comment', { ...p, id, photos: photos() })

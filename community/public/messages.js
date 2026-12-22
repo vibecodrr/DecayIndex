@@ -66,7 +66,7 @@ async function messages(peer){
     },15000)
     return
   }
-  on('reportChat',()=>supportForm())
+  on('reportChat',()=>reportForm('Chat with @'+peer))
   on('dmProfile',()=>profile(peer))
   on('allChats',()=>messages())
   on('muteChat',async()=>{

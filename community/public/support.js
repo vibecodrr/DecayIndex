@@ -39,17 +39,36 @@ function supportForm(type='Safety'){
     notify('Request #'+d.id+' received')
   })
 }
-async function requestQueue(box){
-  const d=await api('requestQueue')
+async function reportCentre(){
+  const d=await api('myReports')
+  popup('Reports',btn('newReport','New report','primary wide')+
+    '<h3>My reports</h3>'+(d.items.map(t=>requestCard(t)).join('')||'<p>No reports yet.</p>'))
+  on('newReport',()=>reportForm(''))
+}
+function reportForm(context){
+  popup('New report',form('sendReport',
+    (context?'<p>'+esc(context)+'</p>':'')+
+    '<label>Category<select name="category"><option>Safety</option><option>Content</option><option>Bug</option><option>Copyright</option><option>Appeal</option></select></label>'+
+    '<label>What happened?<textarea name="details" required maxlength="1200" placeholder="Include relevant usernames or links."></textarea></label>'+
+    '<p>The owner and official DecayIndex admin can review your report. Never include passwords or recovery keys. For immediate danger call local emergency services.</p>','Submit report'))
+  submit('sendReport',async p=>{
+    if(!p.details.trim())throw Error('Describe what happened.')
+    await api('supportRequest',{category:p.category,details:(context?context+' · ':'')+p.details.trim()})
+    await reportCentre()
+    notify('Report submitted')
+  })
+}
+async function requestQueue(box,reports=false){
+  const d=await api(reports?'reportQueue':'requestQueue')
   if(!box.isConnected)return
-  box.innerHTML='<p>Prioritise urgent safety reports. Check email too. Acknowledge privacy complaints within 30 days and normally answer rights requests within one month. Responding closes a ticket and does not delete data. Keep a separate record of action taken.</p>'+
+  box.innerHTML=(reports?'<p>Open reports · Safety first. Replies close the report and appear in My reports.</p>':'<p>Check email too. Acknowledge privacy complaints within 30 days and normally answer rights requests within one month. Responding closes a ticket and does not delete data. Keep a separate record of action taken.</p>')+
     (d.items.map(t=>requestCard(t,true)).join('')||'<p>No open requests.</p>')
   for(const t of d.items)on('case'+t.id,()=>{
-    popup('Reply to @'+t.who,form('answerCase','<p>'+esc(t.category)+' · '+esc(t.details)+'</p><label>Reply shown in My requests<textarea required maxlength="1400" name="answer"></textarea></label><p>Complete the requested action or explain the decision and how to challenge it before closing.</p>','Reply & close'))
+    popup('Reply to @'+t.who,form('answerCase','<p>'+esc(t.category)+' · '+esc(t.details)+'</p><label>Reply shown to the sender<textarea required maxlength="1400" name="answer"></textarea></label><p>Complete the requested action or explain the decision and how to challenge it before closing.</p>','Reply & close'))
     submit('answerCase',async p=>{
       await api('respondRequest',{id:t.id,answer:p.answer})
       $('modal').close()
-      await admin('requests')
+      await admin(reports?'reports':'requests')
     })
   })
 }
