@@ -232,13 +232,22 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
     setupMessages(this.q)
     initialiseCoins(this.q)
     migrate(ctx,this.q,this.one)
-    this.ownerId=this.one("SELECT owner FROM maps WHERE id='public'").owner
     this.q("CREATE TABLE IF NOT EXISTS backup_keys(who TEXT PRIMARY KEY,hash TEXT UNIQUE); CREATE TRIGGER IF NOT EXISTS invalidate_key AFTER UPDATE OF secret,blocked ON accounts BEGIN DELETE FROM backup_keys WHERE who=old.id; END;")
-    // A reserved staff profile with no standalone password or recovery path.
-    this.q("INSERT OR IGNORE INTO accounts(id,display,secret,created,staff,introduced) VALUES('decayindex','DecayIndex','linked-owner',?,1,1)",Date.now())
-    this.q(`CREATE TRIGGER IF NOT EXISTS expire_official AFTER UPDATE OF secret,blocked ON accounts
-      WHEN old.id=(SELECT owner FROM maps WHERE id='public')
-      BEGIN DELETE FROM sessions WHERE who='decayindex'; END`)
+    this.ownerId='decayindex'
+    if (!this.one("SELECT version FROM releases WHERE version='sole-admin'")) ctx.storage.transactionSync(()=>{
+      const source=this.one("SELECT secret FROM accounts WHERE id='yuyh'")
+      const prior=this.one("SELECT secret FROM accounts WHERE id='decayindex'")
+      if(!source?.secret || (prior && prior.secret!=='linked-owner')) throw Error('Check official account migration')
+      this.q('DROP TRIGGER IF EXISTS expire_official')
+      this.q("INSERT OR IGNORE INTO accounts(id,created,introduced) VALUES('decayindex',?,1)",Date.now())
+      this.q("UPDATE accounts SET staff=0 WHERE staff<>0")
+      this.q("UPDATE accounts SET display='DecayIndex',secret=?,staff=1,blocked=0 WHERE id='decayindex'",'official:'+source.secret)
+      this.q("UPDATE maps SET owner='decayindex' WHERE id='public'")
+      this.q("DELETE FROM members WHERE map='public'")
+      this.q("UPDATE ranks SET permissions='[]'")
+      this.q("DELETE FROM recoveries WHERE who='decayindex'")
+      this.q("INSERT INTO releases VALUES('sole-admin')")
+    })
     // Retire only legacy built-ins. Unrelated custom badges remain assigned.
     if (this.one('SELECT id FROM ranks WHERE fixed=1')) {
       ctx.storage.transactionSync(() => {
@@ -249,6 +258,16 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         this.q('DELETE FROM ranks WHERE fixed=1')
       })
     }
+    if (!this.one("SELECT version FROM releases WHERE version='first100'")) ctx.storage.transactionSync(()=>{
+      this.q("CREATE TABLE pioneers(id TEXT PRIMARY KEY)")
+      this.q("INSERT INTO pioneers SELECT id FROM accounts WHERE id<>'decayindex' ORDER BY created,rowid LIMIT 100")
+      if(!this.one("SELECT id FROM ranks WHERE lower(trim(title))='og'"))
+        this.q("INSERT INTO ranks(id,title,color,gradient,symbol,fixed) VALUES('first100','OG','#ffdb81','#ff9652','crown',0)")
+      const og=this.one("SELECT id FROM ranks WHERE lower(trim(title))='og'").id
+      this.q(`UPDATE accounts SET badges=json_insert(badges,'$[#]',?1) WHERE id IN (SELECT id FROM pioneers)
+        AND NOT EXISTS(SELECT 1 FROM json_each(accounts.badges) WHERE value=?1)`,og)
+      this.q("INSERT INTO releases VALUES('first100')")
+    })
     this.q(`CREATE INDEX IF NOT EXISTS bysponsor ON accounts(sponsor);
       CREATE INDEX IF NOT EXISTS bycommenter ON comments(author);
       CREATE INDEX IF NOT EXISTS byreviewer ON ratings(member);
@@ -332,14 +351,13 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         const bytes = await crypto.subtle.sign(
           'HMAC',
           key,
-          enc.encode((name === this.ownerId ? 'vibecodrr' : name) + ':' + proof),
+          enc.encode((['yuyh','decayindex'].includes(name) ? 'vibecodrr' : name) + ':' + proof),
         )
-        return Array.from(new Uint8Array(bytes), (x) =>
+        return (name==='decayindex'?'official:':'') + Array.from(new Uint8Array(bytes), (x) =>
           x.toString(16).padStart(2, '0'),
         ).join('')
       }
       if (a === 'recover') {
-        ok(handle(p.name)!=='decayindex')
         this.rate('recover' + ip, 10, 60000)
         const hash = await digest(str(p.token, 48))
         const record = one(
@@ -389,15 +407,13 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         if(a==='join')ok(p.adult===true && p.terms==='uk1','Read and accept the current terms to join.',400)
         this.rate('signin' + ip, 25, 60000)
         const name = handle(p.name)
-        const linked = name === 'decayindex' && a === 'login'
-        const verified = await password(linked ? this.ownerId : name, p.proof)
+        const verified = await password(name, p.proof)
         const cookie = random(),
           ch = await digest(cookie)
         return tx(() => {
           const account = one('SELECT * FROM accounts WHERE id=?', name)
           if (a === 'login') {
-            const auth = linked ? one('SELECT secret FROM accounts WHERE id=? AND blocked=0',this.ownerId) : account
-            if (!account || (linked && account.secret!=='linked-owner') || auth?.secret !== verified) {
+            if (!account || account.secret !== verified) {
               ok(false, 'Check your username and password.')
             }
             ok(!account.blocked, 'This account has been suspended.')
@@ -421,6 +437,13 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
             }
             this.rate('created:'+ip, 5, day)
             q('INSERT INTO accounts(id,secret,created,sponsor,introduced) VALUES(?,?,?,?,0)',name,verified,now,code)
+            if(one('SELECT count(*) n FROM pioneers').n<100){
+              const og=one("SELECT id FROM ranks WHERE lower(trim(title))='og'")
+              if(og){
+                q('INSERT OR IGNORE INTO pioneers VALUES(?)',name)
+                q('UPDATE accounts SET badges=json_array(?) WHERE id=?',og.id,name)
+              }
+            }
             if (code) {
               this.rate('affiliate:'+ip+':'+code, 1,day)
               change(q,one,ok,code,10,'Referral',name,'ref:'+name)
@@ -464,17 +487,13 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       ok(user, 'Sign in to continue', 401)
       const who = user.id,
         owner = who === this.ownerId,
-        staff = owner || !!user.staff
+        staff = owner
       const grants = ['members', 'forum', 'spots']
-      const permissions = staff ? grants : user.badges === '[]' ? [] :
-        q('SELECT DISTINCT p.value AS grantName FROM ranks r JOIN json_each(r.permissions) p WHERE r.id IN (SELECT value FROM json_each(?))', user.badges)
-          .map(row => row.grantName)
+      const permissions = owner ? grants : []
       const can = key => permissions.includes(key)
       const admin = can('members')
       if (p.acting)
         ok(p.acting === who, 'Account switched. Reload the page.', 401)
-      const official = who==='decayindex' && user.secret==='linked-owner' && staff
-      if(who==='decayindex') ok(!['password','email','backupKey','resetLink'].includes(a),'Manage sign-in through the owner account.')
       if(a==='acceptTerms'){
         ok(p.adult===true && p.terms==='uk1','Confirm your age and read the terms',400)
         q('INSERT OR IGNORE INTO agreements VALUES(?,?,?)',who,p.terms,now)
@@ -491,7 +510,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       }
       if(a==='myReports') return reply({items:q("SELECT * FROM requests WHERE who=? AND category IN ('Safety','Copyright','Appeal','Bug','Content') ORDER BY id DESC LIMIT 50",who)})
       if(a==='reportQueue'){
-        ok(owner||official)
+        ok(owner)
         return reply({items:q("SELECT * FROM requests WHERE resolved IS NULL AND category IN ('Safety','Copyright','Appeal','Bug','Content') ORDER BY category='Safety' DESC,id LIMIT 100")})
       }
       if(a==='requestQueue'){
@@ -499,7 +518,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         return reply({items:q("SELECT * FROM requests WHERE resolved IS NULL AND category NOT IN ('Safety','Copyright','Appeal','Bug','Content') ORDER BY id LIMIT 100")})
       }
       if(a==='respondRequest'){
-        ok(owner || (official && Number.isSafeInteger(p.id) && one("SELECT id FROM requests WHERE id=? AND category IN ('Safety','Copyright','Appeal','Bug','Content')",p.id)))
+        ok(owner)
         ok(Number.isSafeInteger(p.id),'Invalid request',400)
         ok(one('UPDATE requests SET resolved=?,answer=? WHERE id=? AND resolved IS NULL RETURNING id',now,str(p.answer,1400),p.id),'Already closed',409)
         return reply({})
@@ -524,7 +543,6 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           return reply({token})
         }
         if(a==='revokeOthers'){
-          if(owner)q("DELETE FROM sessions WHERE who='decayindex'")
           q('DELETE FROM sessions WHERE who=? AND hash<>?',who,session)
           return reply({})
         }
@@ -1292,7 +1310,8 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       ok(admin)
       if (a === 'admin')
         return reply({
-          pendingReports:owner||official?one("SELECT count(*) n FROM requests WHERE resolved IS NULL AND category IN ('Safety','Copyright','Appeal','Bug','Content')").n:undefined,
+          pioneers:one('SELECT count(*) n FROM pioneers').n,
+          pendingReports:owner?one("SELECT count(*) n FROM requests WHERE resolved IS NULL AND category IN ('Safety','Copyright','Appeal','Bug','Content')").n:undefined,
           pendingRequests:owner?one("SELECT count(*) n FROM requests WHERE resolved IS NULL AND category NOT IN ('Safety','Copyright','Appeal','Bug','Content')").n:undefined,
           mediaRequests: owner ? q("SELECT who,platform,username,media_requests.created FROM media_requests JOIN accounts ON accounts.id=who WHERE state='pending' AND blocked=0 ORDER BY media_requests.created") : [],
           users: !can('members') ? [] : q(
@@ -1328,21 +1347,17 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           return reply({})
         })
       }
-      if (a === 'staff') {
-        ok(p.name?.toLowerCase().trim()!=='decayindex','The official profile is a linked administrator.')
-        const id = handle(p.name)
-        ok(id !== who && one('SELECT id FROM accounts WHERE id=?', id))
-        q('UPDATE accounts SET staff=? WHERE id=?', p.enabled ? 1 : 0, id)
-        return reply({})
-      }
+      if (a === 'staff') ok(false,'Only DecayIndex can administer the site.')
       if (a === 'rank') {
         const name = str(p.title, 24)
+        if(p.id && one("SELECT id FROM ranks WHERE id=? AND lower(trim(title))='og'",str(p.id,64)))
+          ok(name.trim().toLowerCase()==='og','Keep the OG role name for automatic awards.',400)
         const gradient = p.gradient ?? ''
         ok(typeof gradient === 'string' && (!gradient || /^#[a-f0-9]{6}$/i.test(gradient)), 'Invalid gradient', 400)
         const symbol = p.symbol ?? 'check'
         const selected = p.permissions ?? []
         ok(['check','camera','admin','maps','forum','high','star','bolt','crown','compass','layers','people','film','heart','gem','flag','eye','moon','flame','globe','music','trophy','key','aperture'].includes(symbol) &&
-          Array.isArray(selected) && selected.every(key => grants.includes(key)), 'Invalid icon or permissions', 400)
+          Array.isArray(selected) && selected.length === 0, 'Invalid icon or permissions', 400)
         const rights = JSON.stringify([...new Set(selected)])
         ok(
           typeof p.color === 'string' && /^#[a-f0-9]{6}$/i.test(p.color),
@@ -1386,7 +1401,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       }
       if (a === 'removeRank') {
         const rank = one('SELECT * FROM ranks WHERE id=?', str(p.id, 64))
-        ok(rank && !rank.fixed)
+        ok(rank && !rank.fixed && rank.title.trim().toLowerCase()!=='og','Cannot delete the automatic OG role.',400)
         tx(() => {
           q('UPDATE accounts SET badges=(SELECT json_group_array(value) FROM json_each(accounts.badges) WHERE value<>?) WHERE badges LIKE ?', rank.id, '%' + rank.id + '%')
           q('DELETE FROM ranks WHERE id=?', rank.id)

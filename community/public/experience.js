@@ -71,10 +71,7 @@ function roleOptions(r) {
       .map(key => '<label title="' + key + '"><input type="radio" aria-label="' + key +
         '" name="symbol" value="' + key + '" ' + ((r.symbol || 'check') === key ? 'checked' : '') +
         '>' + icon(key) + '</label>').join('') +
-    '</div></fieldset><fieldset class="preferences"><legend>Permissions</legend>' +
-    Object.entries(roleGrants).map(([key,title]) => '<label><input type="checkbox" name="permissions" value="' +
-      key + '" ' + (rights.includes(key) ? 'checked' : '') + '>' + title + '</label>').join('') +
-    '<p>Leave all unchecked for a badge only.</p></fieldset>'
+    '</div></fieldset><p>Roles decorate profiles. Only @decayindex has admin access.</p>'
 }
 
 // Preview uses local fixtures. No session changes or account writes.

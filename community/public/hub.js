@@ -234,7 +234,7 @@ const avatar = (u, size = 34) =>
   'px;--tint:' +
   (u.accent || '#c7fc77') +
   '">' +
-  (u.avatar
+  (!u.avatar && u.id==='decayindex' ? '<img src="/icon-512.png" alt="">' : u.avatar
     ? '<img src="' + mediaBase + u.avatar + '" alt="">'
     : esc((u.display || u.id).slice(0, 1).toUpperCase())) +
   '</span>'
@@ -262,7 +262,7 @@ function achievements(u){
   return achievementList(u).filter(([active])=>active).map(([,title,symbol,color])=>badge({title,symbol,color})).join('')
 }
 function badgeHint(e){
-  const b=e.target.closest?.('.badges [data-badge]')
+  const b=e.target.closest?.('.badges [data-badge],.nameMark')
   if(!b)return
   if(e.type==='keydown' && !['Enter',' '].includes(e.key)) return
   if(e.type==='click'||e.type==='keydown'){e.preventDefault();e.stopPropagation()}
@@ -282,18 +282,36 @@ function badgeHint(e){
   setTimeout(()=>hint.remove(),2600)
 }
 for(const event of ['mouseover','click','keydown','focusin']) document.addEventListener(event,badgeHint,true)
+function nameRole(r){
+  const key=r.title.toLowerCase().replace(/[^a-z]/g,'')
+  if(['staff','moderator','admin','administrator','staffteam','owner','decayindexstaff'].includes(key))return 'staff'
+  if(['developer','dev','devteam','development','developmentteam','developers','developerteam'].includes(key))return 'dev'
+  if(['verified','verifiedmember','verifieduser'].includes(key))return 'verified'
+}
+const marks={
+  staff:['Staff','#ffb760','<path fill="currentColor" d="M12 1 22 5v6q0 7-10 12Q2 18 2 11V5z"/><path fill="#22180b" d="m12 5 2 4 4 .5-3 3 .6 4.5-3.6-2-3.6 2 .6-4.5-3-3L10 9z"/>'],
+  dev:['Development team','#c9a7ff','<path stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none" d="m7 7-5 5 5 5m10-10 5 5-5 5M14 3 10 21"/>'],
+  verified:['Verified','#54baff','<path fill="currentColor" d="M12 0l3.1 2.4 4-.1 1.1 3.9 3.3 2.3-1.3 3.6 1.3 3.8-3.3 2.2-1.2 3.8-4-.2-3 2.3-3-2.3-4 .2-1.2-3.8-3.3-2.2 1.3-3.8L.5 8.5l3.3-2.3L5 2.3l4 .1z"/><path d="m6.6 12 3.6 3.6 7-7" stroke="#071623" stroke-width="2.6" fill="none"/>']
+}
+function identityMarks(u){
+  const ids=JSON.parse(u.badges||'[]')
+  const keys=new Set((user?.ranks||[]).filter(r=>ids.includes(r.id)).map(nameRole))
+  if(u.id==='decayindex'){keys.add('staff');keys.add('verified')}
+  return Object.entries(marks).filter(([k])=>keys.has(k)).map(([k,[label,color,svg]])=>
+    '<span class="nameMark" tabindex="0" role="button" aria-label="'+label+'" data-badge="'+label+'" style="color:'+color+'"><svg aria-hidden="true" viewBox="0 0 24 24">'+svg+'</svg></span>').join('')
+}
 function badges(u, ranks = user.ranks) {
   const ids = JSON.parse(u.badges || '[]')
   return (
     '<div class="badges">' + posterBadge(u.id) + achievements(u) +
     ranks
-      .filter((r) => ids.includes(r.id))
+      .filter((r) => ids.includes(r.id) && !nameRole(r))
       .map(badge)
       .join('') +
     '</div>'
   )
 }
-const handleName = (u) => esc(u.display || u.id)
+const handleName = (u) => esc(u.display || u.id) + identityMarks(u)
 function titlebar() {
   $('profile').innerHTML =
     avatar(user.me) + '<span>' + handleName(user.me) + '</span>'
@@ -311,7 +329,7 @@ async function proof(name, password) {
   const bytes = await crypto.subtle.deriveBits(
     {
       name: 'PBKDF2',
-      salt: e.encode('DecayIndex/v6/' + (['decayindex','yuyh'].includes(name.trim().toLowerCase()) && ['yuyh','vibecodrr'].includes((await api('signupConfig')).ownerHandle)?'vibecodrr':name.trim().toLowerCase())),
+      salt: e.encode('DecayIndex/v6/' + (['decayindex','yuyh'].includes(name.trim().toLowerCase())?'vibecodrr':name.trim().toLowerCase())),
       iterations: 600000,
       hash: 'SHA-256',
     },
@@ -1620,7 +1638,7 @@ async function profile(id = user.who) {
       '" style="--tint:' +
       u.accent +
       '"><div class="cover" ' +
-      (u.cover
+      (u.id==='decayindex' && !u.cover ? 'style="background-image:url(/official.jpeg)"' : u.cover
         ? 'style="background-image:url(' + mediaBase +
           u.cover +
           ');background-position:center ' +
@@ -1737,13 +1755,13 @@ function account() {
       preferencesMarkup() +
       btn('tourAgain', 'Replay introduction') +
       btn('openShop', 'Coins & style previews', 'primary') +
-      (user.who==='decayindex'?'<p>Official admin · Password and recovery are managed through the owner account.</p>':btn('security','Security & recovery key')) +
+      btn('security','Security & recovery key') +
       btn('devices', 'Switch or add account') +
-      (user.who==='decayindex'?'':btn(
+      btn(
         'recoveryEmail',
         user.recovery ? 'Manage recovery email' : 'Link recovery email',
       ) +
-      btn('change', 'Change password')) +
+      btn('change', 'Change password') +
       btn('rights','Privacy, reports & account deletion') +
       btn('logout', 'Sign out', 'wide danger') +
       '<footer><a href="mailto:support@decayindex.co.uk">support@decayindex.co.uk</a>' +
@@ -1905,7 +1923,7 @@ async function people() {
             '" class="memberCard" style="--tint:' +
             u.accent +
             '"><div class="miniCover" ' +
-            (u.cover
+            (u.id==='decayindex' && !u.cover ? 'style="background-image:url(/official.jpeg)"' : u.cover
               ? 'style="background-image:url(' + mediaBase + u.cover + ')"'
               : '') +
             '></div>' +
@@ -2140,9 +2158,8 @@ async function thread(id,fromKit=false) {
 }
 function bulkRoles(d,role) {
   const selected = new Set()
-  const grants = JSON.parse(role.permissions || '[]')
   popup('Manage role members',
-    badge(role) + '<p>Permissions · ' + esc(grants.join(', ') || 'None') + '</p>' +
+    badge(role) + '<p>Cosmetic role only</p>' +
     '<select id="bulkMode" aria-label="Action"><option value="give">Give role</option><option value="remove">Remove role</option></select>' +
     '<input type="search" id="bulkSearch" aria-label="Search members" placeholder="Search members or regions">' +
     '<div class="row">'+btn('bulkAll','Select matches','fit')+btn('bulkClear','Clear','plain')+'</div>' +
@@ -2180,7 +2197,7 @@ function bulkRoles(d,role) {
     const names = [...selected], give = mode.value==='give'
     const summary = (give?'Give ':'Remove ')+role.title+(give?' to ':' from ')+names.length+
       ' member'+(names.length===1?'':'s')+'?\n'+names.slice(0,8).map(n=>'@'+n).join(', ')+
-      (names.length>8?' and '+(names.length-8)+' more':'')+'\nPermissions · '+(grants.join(', ')||'None')
+      (names.length>8?' and '+(names.length-8)+' more':'')
     if(!names.length || !confirm(summary))return
     const button = $('bulkApply')
     button.disabled = true
@@ -2284,7 +2301,7 @@ async function admin(section = 'members') {
           '</div><div class="stats">' +
           metric(u.comments, 'Comments') + metric(u.ratings, 'Ratings') + metric(u.followers, 'Followers') +
           '</div><p>' + esc(u.region || 'Region not set') + ' · ' + u.referrals + ' referrals · ' +
-          (u.staff ? 'Site admin' : u.id === 'yuyh' ? 'Owner' : 'Member') +
+          (u.id === 'decayindex' ? 'Official admin' : 'Member') +
           ' · ' + (u.introduced ? 'Tour completed' : 'Tour pending') + '</p><div>' + badges(u) +
           '</div><p>Joined ' +
           date(u.created) +
@@ -2301,13 +2318,7 @@ async function admin(section = 'members') {
             : '') +
           (!user.owner
             ? '<p>Only the owner can change profiles and permissions.</p>'
-            : (!own
-                ? btn(
-                    'staff',
-                    u.staff ? 'Remove site admin' : 'Make site admin',
-                  )
-                : '') +
-              btn('editUser', 'Edit profile') +
+            : btn('editUser', 'Edit profile') +
               form(
                 'assign',
                 '<small>Roles</small><div class="rankGrid">' +
@@ -2340,10 +2351,6 @@ async function admin(section = 'members') {
 
       if (!user.owner) return
       on('resetLink', () => issueReset(u))
-      on('staff', () => {
-        if (confirm('Change site admin permissions for @' + u.id + '?'))
-          run('staff', { name: u.id, enabled: !u.staff })
-      })
       on('editUser', async () =>
         editProfile((await api('profile', { name: u.id })).person, () =>
           admin(section),
@@ -2364,7 +2371,8 @@ async function admin(section = 'members') {
     }
   } else {
     box.innerHTML =
-      '<p>Roles combine profile badges and permissions. Access from multiple roles adds up. Only the owner can manage roles and account security.</p>' +
+      '<p>Staff, Development Team and Verified appear beside names. Other roles appear below. OG goes to the first 100 members. Roles do not grant admin access.</p>' +
+      '<article><b>OG · '+d.pioneers+' / 100</b><progress aria-label="Founding members" value="'+d.pioneers+'" max="100"></progress></article>' +
       btn('createRank', '＋ Create role', 'primary') +
       d.ranks
         .map(
@@ -2372,7 +2380,7 @@ async function admin(section = 'members') {
             '<div class="row card rankItem">' +
             badge(r) +
             '<small>' + d.users.filter(u => JSON.parse(u.badges).includes(r.id)).length +
-            ' assigned · ' + JSON.parse(r.permissions || '[]').length + ' permissions</small>' +
+            ' assigned · ' + (nameRole(r)?'Beside name':'Profile') + '</small>' +
             btn('bulkRank' + i, 'Members', 'fit') + btn('editRank' + i, 'Edit', 'plain') +
             '</div>',
         )
@@ -2514,8 +2522,8 @@ async function badgeGuide(){
     const has=pos>0 && posterTier(pos)===i
     return row(r,['Rank first.','Rank second through fifth.','Rank sixth through tenth.'][i],has?'#'+pos:'Ranked',has)
   }).join('')
-  const roles=ranks.map(r=>row(r,r.title.toLowerCase()==='media'?'Apply with your social username from your profile. The owner reviews applications.':'Assigned by the owner. This role has no automatic unlock.',
-    active.includes(r.id)?'Assigned':'By owner',active.includes(r.id))).join('')
+  const roles=ranks.map(r=>row(r,r.title.trim().toLowerCase()==='og'?'Automatically awarded to the first 100 members.':r.title.toLowerCase()==='media'?'Apply with your social username from your profile. The owner reviews applications.':'Assigned by the owner. This role has no automatic unlock.',
+    active.includes(r.id)?'Assigned':r.title.trim().toLowerCase()==='og'?'First 100':'By owner',active.includes(r.id))).join('')
   panel('badges','<section class="badgeBook"><div class="bookHead"><small>YOUR COLLECTION</small><h1>Badges</h1><b>'+count+' of 7 achievements</b><progress value="'+count+'" max="7"></progress></div>'+
     '<h2>Achievements</h2>'+earned.map(([yes,title,symbol,color],i)=>row({title:title.split(' · ')[0],symbol,color},instructions[i],yes?'Earned':(progress[i]||0)+' / '+goals[i],yes)).join('')+
     '<h2>Forum rankings</h2><p>Ranked by current forum topics, excluding replies. Only your highest tier appears. Ties go to the earlier last topic, then username.</p>'+posterRows+
@@ -2635,7 +2643,7 @@ function previewAccount() {
   popup(
     '@' + u.id,
     '<div class="miniCover" ' +
-      (u.cover ? 'style="background-image:url(' + mediaBase + u.cover + ')"' : '') +
+      (u.id==='decayindex' && !u.cover ? 'style="background-image:url(/official.jpeg)"' : u.cover ? 'style="background-image:url(' + mediaBase + u.cover + ')"' : '') +
       '></div><div class="row">' +
       avatar(u, 58) +
       '<h3>' +
