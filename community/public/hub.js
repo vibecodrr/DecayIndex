@@ -2603,7 +2603,7 @@ async function badgeGuide(){
   const earned=achievementList(u)
   const count=earned.filter(([yes])=>yes).length
   const pos=posters.findIndex(x=>x.author===u.id)+1
-  const row=(r,text,status,done)=>'<article class="medal'+(done?' unlocked':'')+'">'+badge(r)+
+  const row=(r,text,status,done)=>'<article class="medal'+(done?' unlocked':'')+'">'+(nameRole(r)?roleMark(r):badge(r))+
     '<div><b>'+esc(r.title)+'</b><p>'+esc(text)+'</p></div><small>'+esc(status)+'</small></article>'
   const posterRows=posterRanks.map((r,i)=>{
     const has=pos>0 && posterTier(pos)===i

@@ -2719,3 +2719,6 @@ a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;borde
 #stylePreview .cover:active{cursor:grabbing}
 #cropControls{margin:0 0 14px;font-size:14px}
 #cropRange{width:100%;accent-color:var(--lime);padding:0;min-height:32px}
+
+.badgeBook .medal > .nameMark{width:44px;height:44px;justify-content:center;align-items:center;margin:0;align-self:start}
+.badgeBook .medal > .nameMark svg{width:26px;height:26px}
