@@ -466,13 +466,35 @@ document.addEventListener('click', (e) => {
   }
 })
 async function jpeg(file, limit) {
-  if (
-    !file ||
-    file.size > 22000000 ||
-    !['image/jpeg', 'image/webp', 'image/png', 'image/avif'].includes(file.type)
-  )
-    throw Error('Choose a JPEG, WebP, AVIF or PNG under 22 MB.')
-  const im = await createImageBitmap(file)
+  if (!file?.size || file.size > 22000000)
+    throw Error('Choose a non-empty photo under 22 MB.')
+  // Some Android providers return image/jpg, a generic MIME type or no type.
+  const header = new Uint8Array(await file.slice(0, 128).arrayBuffer())
+  const ascii = String.fromCharCode(...header)
+  let type
+  if (ascii.startsWith('\xff\xd8\xff')) type='image/jpeg'
+  else if (ascii.startsWith('\x89PNG\r\n\x1a\n')) type='image/png'
+  else if (ascii.startsWith('RIFF') && ascii.slice(8,12)==='WEBP') type='image/webp'
+  else if (ascii.slice(4,8)==='ftyp' && /avif|avis/.test(ascii.slice(8))) type='image/avif'
+  else throw Error('Choose a JPEG, WebP, AVIF or PNG photo.')
+  const blob = file.type === type ? file : file.slice(0,file.size,type)
+  let im
+  try {
+    im = await createImageBitmap(blob)
+  } catch {
+    try {
+      im = new Image()
+      im.src = await new Promise((resolve,reject)=>{
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = () => reject(reader.error)
+        reader.readAsDataURL(blob)
+      })
+      await im.decode()
+    } catch {
+      throw Error('Cannot read this photo. Try saving a new JPEG copy.')
+    }
+  }
   try {
     const canvas = document.createElement('canvas'),
       ctx = canvas.getContext('2d')
@@ -486,7 +508,7 @@ async function jpeg(file, limit) {
     }
     throw Error('Choose a smaller photo.')
   } finally {
-    im.close()
+    im.close?.()
   }
 }
 function picker(
@@ -519,7 +541,7 @@ function picker(
       values.length +
       '/' +
       limit +
-      '<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" ' +
+      '<input type="file" accept="image/jpeg,image/jpg,image/png,image/webp,image/avif,.jpg,.jpeg,.jfif,.png,.webp,.avif" ' +
       (limit > 1 ? 'multiple' : '') +
       '></label>'
     target.querySelectorAll('[data-remove]').forEach(
