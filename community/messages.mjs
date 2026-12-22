@@ -49,7 +49,11 @@ export function direct({q,one,p,who,ok,str,handle,tx,now,rate}) {
   }
   ok(p.action==='dmThread','Unknown action',400)
   const before=Number.isSafeInteger(p.before)?p.before:Number.MAX_SAFE_INTEGER
-  const rows=q('SELECT id,sender,body,sent FROM messages WHERE pair=? AND id<? ORDER BY id DESC LIMIT 50',pair,before)
-  if(!p.before)q('UPDATE threads SET unread=0 WHERE member=? AND peer=? AND unread>0',who,peer)
-  return {rows:rows.reverse(),blocked,disabled,unread:unread()}
+  const incremental = !p.before && Number.isSafeInteger(p.after) && p.after >= 0
+  const rows = incremental
+    ? q('SELECT id,sender,body,sent FROM messages WHERE pair=? AND id>? ORDER BY id LIMIT 50',pair,p.after)
+    : q('SELECT id,sender,body,sent FROM messages WHERE pair=? AND id<? ORDER BY id DESC LIMIT 50',pair,before).reverse()
+  if(!p.before && rows.length)
+    q('UPDATE threads SET unread=0 WHERE member=? AND peer=? AND unread>0 AND latest<=?',who,peer,rows.at(-1).id)
+  return {rows,blocked,disabled,unread:unread()}
 }

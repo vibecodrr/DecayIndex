@@ -5,32 +5,45 @@ async function placeLabels(view,gl=false){
     const {towns,counties}=await(ukNames ||= fetch('/uk-labels.json').then(r=>r.json()))
     const credit='<a href="https://www.geonames.org/">GeoNames</a>'
     if(!gl)view.attributionControl.addAttribution(credit)
-    let markers=[]
+    const markers = new Map(), major = towns.filter(t => t[3]===5)
+    let frame
     function paint(){
-      markers.forEach(m=>m.remove())
-      markers=[]
-      if(gl ? view!==reliefMap : reliefMap || $('map').classList.contains('streets'))return
+      frame = 0
+      const active = new Set()
+      if(gl ? view!==reliefMap : reliefMap || $('map').classList.contains('streets')){
+        markers.forEach(m=>m.remove())
+        markers.clear()
+        return
+      }
       const z=view.getZoom(),bounds=view.getBounds(),used=[]
-      function add([name,lat,lng,min],area){
-        if(markers.length>=65 || z<min || !bounds.contains(gl?[lng,lat]:[lat,lng]))return
+      function add(record,area){
+        const [name,lat,lng,min] = record
+        if(active.size>=65 || z<min || !bounds.contains(gl?[lng,lat]:[lat,lng]))return
         const {x,y}=gl?view.project([lng,lat]):view.latLngToContainerPoint([lat,lng])
         const half=name.length*(area?4.7:3.9)+10
         if(used.some(p=>Math.abs(p.x-x)<p.half+half && Math.abs(p.y-y)<27))return
         used.push({x,y,half})
+        active.add(record)
+        if(markers.has(record))return
         const el=document.createElement('span')
         el.className='ukName'+(area?' county':'')
         el.textContent=name
         const mark=gl?new maplibregl.Marker({element:el}).setLngLat([lng,lat]):
           L.marker([lat,lng],{interactive:false,keyboard:false,pane:'overlayPane',
             icon:L.divIcon({className:'nameAnchor',html:el,iconSize:[0,0]})})
-        markers.push(mark.addTo(view))
+        markers.set(record,mark.addTo(view))
       }
-      if(z<16)towns.filter(t=>t[3]===5).forEach(t=>add(t,false))
+      if(z<16)major.forEach(t=>add(t,false))
       if(z>=6&&z<11)counties.forEach(c=>add(c,true))
       if(z<16)towns.forEach(t=>{if(t[3]!==5)add(t,false)})
+      for(const [record,m] of markers) if(!active.has(record)){
+        m.remove()
+        markers.delete(record)
+      }
     }
-    if(gl)view.on('moveend',paint)
-    else view.on('moveend resize terrainopen terrainclose basemapchange',paint)
+    const schedule = () => { if(!frame) frame = requestAnimationFrame(paint) }
+    if(gl)view.on('moveend',schedule)
+    else view.on('moveend resize terrainopen terrainclose basemapchange',schedule)
     paint()
   }catch{ /* The map remains usable when the optional label file is unavailable. */ }
 }
@@ -50,6 +63,8 @@ function bindSheet(k){
     grip.setAttribute('aria-label',step===2?'Lower panel':'Raise panel or drag down to minimise')
     if(k==='maps')sessionStorage.setItem('mapSheet',modes[step])
   }
+  grip.addEventListener('expand',()=>snap(2))
+  grip.addEventListener('lower',()=>snap(1))
   snap(initial)
   let frame,offset,full,settling
   function draw(){

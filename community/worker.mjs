@@ -699,14 +699,6 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           (x) => x.id,
         )
       const gallery = (x) => ({ ...x, photos: mediaFor(x.id) })
-      const postRow = (x) => ({
-        ...gallery(x),
-        ...one(
-          'SELECT count(*) likes,coalesce(max(member=?),0) liked FROM likes WHERE post=?',
-          who,
-          x.id,
-        ),
-      })
       const photo = (data) => {
         ok(
           typeof data === 'string' &&
@@ -947,7 +939,33 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         earn(q,one,ok,who,2,'Daily login','daily:'+who+':'+Math.floor(now/86400000))
         user.coins=one('SELECT coins FROM accounts WHERE id=?',who).coins
       })
-      if (a === 'home')
+      const manages = (m) =>
+        m.owner === who ||
+        !!one(
+          'SELECT who FROM members WHERE who=? AND map=? AND accepted=1 AND manager=1',
+          who,
+          m.id,
+        )
+      const mapSnapshot = id => {
+        const m = map(id)
+        return {
+          id: m.id,
+          spots: q(
+            `SELECT s.*, (SELECT round(avg(stars),1) FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=s.id AND member<>s.author AND blocked=0) average, (SELECT json_group_array(id) FROM images WHERE parent=s.id) photos FROM spots s WHERE map=? ORDER BY updated DESC`,
+            m.id,
+          ).map((x) => ({ ...x, photos: JSON.parse(x.photos) })),
+          manage: manages(m),
+          members: manages(m)
+            ? q('SELECT who,accepted,manager FROM members WHERE map=?', m.id)
+            : [],
+        }
+      }
+      if (a === 'home') {
+        const maps = q(
+          "SELECT m.*, (SELECT COUNT(*) FROM spots WHERE map=m.id) AS count FROM maps m WHERE kind='public' OR owner=? OR id IN(SELECT map FROM members WHERE who=? AND accepted=1) ORDER BY kind='public' DESC,title",
+          who,
+          who,
+        )
         return reply({
           who,
           admin,
@@ -963,24 +981,17 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           recovery: user.recovery,
           ranks: ranks(),
           posters: posters(),
-          maps: q(
-            "SELECT m.*, (SELECT COUNT(*) FROM spots WHERE map=m.id) AS count FROM maps m WHERE kind='public' OR owner=? OR id IN(SELECT map FROM members WHERE who=? AND accepted=1) ORDER BY kind='public' DESC,title",
-            who,
-            who,
-          ),
+          maps,
+          ...(typeof p.includeMap === 'string' && maps.length ? {
+            snapshot: mapSnapshot((maps.find(m => m.id === p.includeMap) || maps[0]).id),
+          } : {}),
           inbox: q(
             'SELECT * FROM maps WHERE id IN (SELECT map FROM members WHERE who=? AND accepted=0)',
             who,
           ),
         })
+      }
 
-      const manages = (m) =>
-        m.owner === who ||
-        !!one(
-          'SELECT who FROM members WHERE who=? AND map=? AND accepted=1 AND manager=1',
-          who,
-          m.id,
-        )
       if (['placePage', 'comment', 'uncomment', 'rateSpot'].includes(a)) {
         const x = one('SELECT * FROM spots WHERE id=?', str(p.id, 64))
         ok(x, 'Place unavailable', 404)
@@ -1054,19 +1065,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           return reply({})
         })
       }
-      if (a === 'map') {
-        const m = map(p.map)
-        return reply({
-          spots: q(
-            `SELECT s.*, (SELECT round(avg(stars),1) FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=s.id AND member<>s.author AND blocked=0) average, (SELECT json_group_array(id) FROM images WHERE parent=s.id) photos FROM spots s WHERE map=? ORDER BY updated DESC`,
-            m.id,
-          ).map((x) => ({ ...x, photos: JSON.parse(x.photos) })),
-          manage: manages(m),
-          members: manages(m)
-            ? q('SELECT who,accepted,manager FROM members WHERE map=?', m.id)
-            : [],
-        })
-      }
+      if (a === 'map') return reply(mapSnapshot(p.map))
       if (['find', 'place', 'heights'].includes(a)) {
         this.rate(
           a + (a === 'heights' && p.live ? 'Live' : '') + who,
@@ -1075,21 +1074,28 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         )
         return reply(await search(p))
       }
-      if (a === 'forum')
-        return reply(
-          q(
-            "SELECT p.*, (SELECT COUNT(*) FROM posts WHERE parent=p.id) AS replies FROM posts p WHERE parent='' AND (kit!='')=? ORDER BY created DESC LIMIT 150",
-            p.kit===true ? 1 : 0,
-          ).map(postRow),
-        )
-      if (a === 'thread')
-        return reply(
-          q(
-            'SELECT * FROM posts WHERE id=? OR parent=? ORDER BY parent,created,rowid',
-            str(p.id, 64),
-            p.id,
-          ).map(postRow),
-        )
+      if (a === 'forum' || a === 'thread') {
+        // Fetch reactions and ordered gallery IDs alongside posts in a single query.
+        const details = `p.*,
+          (SELECT json_group_array(id ORDER BY rowid) FROM images WHERE parent=p.id) AS photos,
+          (SELECT count(*) FROM likes WHERE post=p.id) AS likes,
+          EXISTS(SELECT 1 FROM likes WHERE post=p.id AND member=?) AS liked`
+        const rows = (a === 'forum' ? q(
+          `SELECT ${details}, (SELECT count(*) FROM posts WHERE parent=p.id) AS replies
+           FROM posts p WHERE parent='' AND (kit!='')=? ORDER BY created DESC LIMIT 150`,
+          who, p.kit === true ? 1 : 0,
+        ) : q(
+          `SELECT ${details} FROM posts p WHERE id=? OR parent=? ORDER BY parent,created,p.rowid`,
+          who, str(p.id, 64), p.id,
+        )).map(x => ({...x,photos:JSON.parse(x.photos)}))
+        if (p.withAuthors !== true) return reply(rows)
+        const ids = [...new Set(rows.map(row => row.author))]
+        const users = ids.length ? q(
+          'SELECT ' + fields + ' FROM accounts WHERE blocked=0 AND id IN (SELECT value FROM json_each(?))',
+          JSON.stringify(ids),
+        ) : []
+        return reply({ rows, users, ranks: ranks(), posters: posters() })
+      }
       if (a === 'import') this.rate('import' + who, 150, 60000)
       else this.rate('write' + who, 45, 60000)
       if (a === 'newMap') {
@@ -1529,6 +1535,7 @@ export default {
       for(const [key,value] of Object.entries(cors)) response.headers.set(key,value)
       return response
     }
+    const memberPage = memberRoute.test(url.pathname) || url.origin === app
     if (
       req.method === 'GET' &&
       (memberRoute.test(url.pathname) || /^\/login\/?$/.test(url.pathname))
@@ -1555,6 +1562,10 @@ export default {
       /\.(?:css|js|html|apk)$/.test(url.pathname)
     )
       res.headers.set('Cache-Control', 'no-cache')
+    if (asset.ok && (
+      (/^\/[\w-]+\.(?:js|css)$/.test(url.pathname) && url.pathname !== '/sw.js' && url.searchParams.has('v')) ||
+      /^\/(?:[\w-]+\.woff2|mark\.svg|mill\.webp|uk-labels\.json)$/.test(url.pathname)
+    )) res.headers.set('Cache-Control', 'public, max-age=86400')
     res.headers.set(
       'Content-Security-Policy',
       "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; worker-src 'self' blob:; connect-src 'self' https://decayindex.co.uk https://challenges.cloudflare.com https://tiles.openfreemap.org https://server.arcgisonline.com https://s3.amazonaws.com/elevation-tiles-prod/; frame-src https://www.google.com https://challenges.cloudflare.com; img-src 'self' https://decayindex.co.uk data: https://tile.openstreetmap.org https://server.arcgisonline.com; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -1564,6 +1575,12 @@ export default {
     res.headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=(self)')
     res.headers.set('X-Frame-Options','DENY')
     res.headers.set('Strict-Transport-Security','max-age=31536000')
+    if (memberPage && req.method === 'GET' && url.pathname === '/' && asset.ok) {
+      return new HTMLRewriter()
+        .on('html', { element(el) { el.setAttribute('class', 'launching') } })
+        .on('link[as="image"]', { element(el) { el.remove() } })
+        .transform(res)
+    }
     return res
   },
 }

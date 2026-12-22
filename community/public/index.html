@@ -15,22 +15,26 @@
     <title>DecayIndex · UK Urban Exploration</title>
     <link rel="icon" href="/mark.svg" />
     <link rel="preload" as="image" href="/mill.webp" />
-    <link rel="stylesheet" href="/leaflet.css" />
-    <link rel="stylesheet" href="/hub.css?v=medals127" />
+    <link rel="stylesheet" href="/hub.css?v=ux128" />
     <!-- Remove this script to restore standard login and Maps immediately. -->
     <script defer src="/christmas.js"></script>
-    <script defer src="/leaflet.js"></script>
     <script defer src="/import.js?v=world106"></script>
 
-    <script defer src="/experience.js?v=roles124"></script>
+    <script defer src="/experience.js?v=ux128"></script>
     <script defer src="/wallet.js?v=rights105"></script>
     <script defer src="/install.js?v=rights105"></script>
-    <script defer src="/map-ui.js?v=dock115"></script>
-    <script defer src="/messages.js?v=reports120"></script>
+    <script defer src="/map-ui.js?v=ux128"></script>
+    <script defer src="/messages.js?v=ux128"></script>
     <script defer src="/support.js?v=reports120"></script>
-    <script defer src="/hub.js?v=medals127"></script>
+    <script defer src="/hub.js?v=ux128"></script>
   </head>
   <body>
+    <div id="launch" role="status">
+      <div class="wordmark"><img src="/mark.svg" alt="" />Decay<span>Index</span></div>
+      <p id="launchStatus">Opening your workspace…</p>
+      <button id="retryLaunch" class="primary" hidden>Try again</button>
+    </div>
+    <div id="activity" hidden role="status" aria-label="Loading"></div>
     <main id="gate">
       <a class="jump" href="#auth">Skip to account access</a>
       <div class="scene"></div>
@@ -97,13 +101,13 @@
       <nav class="glass" id="nav" aria-label="Features"></nav>
       <form id="search" class="glass">
         <input
-          aria-label="Search worldwide"
+          aria-label="Search worldwide or enter latitude, longitude" type="search" enterkeyhint="search" autocomplete="off" aria-controls="hits"
           name="q"
-          placeholder="City, postcode or landmark…"
+          placeholder="Place or coordinates…"
           required
           maxlength="130"
         /><button aria-label="Search">⌕</button>
-        <div id="hits"></div>
+        <div id="hits" aria-live="polite"></div>
       </form>
       <div id="mapTools" class="glass">
         <button id="locate" aria-label="My location" title="My location">
@@ -117,10 +121,12 @@
     </div>
     <dialog id="directoryMenu" class="glass" aria-labelledby="menuHeading">
       <div class="row"><h2 id="menuHeading">Features</h2><button id="dismissMenu" aria-label="Close menu">×</button></div>
+      <input type="search" id="featureSearch" aria-label="Search features" placeholder="Find a feature…" autocomplete="off" />
       <div id="destinations"></div>
+      <p id="noFeature" hidden>No matching features. Try “maps” or “photos”.</p>
     </dialog>
     <dialog id="modal" class="glass"></dialog>
-    <dialog id="viewer"></dialog>
+    <dialog id="viewer" aria-label="Photo viewer"></dialog>
     <div id="toast" role="status" hidden></div>
   </body>
 </html>

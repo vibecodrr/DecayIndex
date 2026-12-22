@@ -57,12 +57,20 @@ async function messages(peer){
       }
     }
     render(data.threads)
+    let checking=false, signature=JSON.stringify(data.threads)
     dmTimer=setInterval(async()=>{
-      if(!current()||document.hidden||$('modal').open||$('chatList').children.length>31)return
+      if(checking||!current()||document.hidden||$('modal').open||$('chatList').children.length>31)return
       try{
-        const d=await api('dmInbox')
-        if(current()){unreadIndicator(d.unread);render(d.threads)}
-      }catch{}
+        checking=true
+        const d=await api('dmInbox',{},true)
+        if(!current() || $('chatList').children.length>31)return
+        unreadIndicator(d.unread)
+        const next=JSON.stringify(d.threads)
+        if(signature!==next){
+          signature=next
+          render(d.threads)
+        }
+      }catch{}finally{checking=false}
     },15000)
     return
   }
@@ -88,10 +96,18 @@ async function messages(peer){
   prepend(data.rows)
   box.scrollTop=box.scrollHeight
   let latest=data.rows.at(-1)?.id||0
+  let checking=false, revision=0
   async function refresh(force=false){
-    if(!current()||document.hidden)return
-    const d=await api('dmThread',{name:peer})
-    if(!current())return
+    if(!current()||document.hidden||(!force && checking))return
+    const request=++revision
+    checking=true
+    let d
+    try{
+      d=await api('dmThread',{name:peer,after:latest},true)
+    }finally{
+      if(request===revision)checking=false
+    }
+    if(!current()||request!==revision)return
     if(data.disabled!==d.disabled)return messages(peer)
     unreadIndicator(d.unread)
     const rows=d.rows.filter(r=>r.id>latest)
@@ -103,6 +119,12 @@ async function messages(peer){
     if(force||bottom)box.scrollTop=box.scrollHeight
   }
   if(!data.disabled){
+    $('dmCompose').elements.body.onkeydown=e=>{
+      if(e.key==='Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing){
+        e.preventDefault()
+        $('dmCompose').requestSubmit()
+      }
+    }
     let pending
     submit('dmCompose',async p=>{
       if(!pending||pending.body!==p.body) pending={body:p.body,nonce:crypto.randomUUID()}

@@ -85,7 +85,7 @@ function exampleData(action, p) {
     case 'map': return { spots:[], members:[] }
     case 'profile': return { person:me, ranks:[], spots:[], posts:[], followers:0, counts:{spots:0,posts:0} }
     case 'directory': return { users:[me], following:[], ranks:[] }
-    case 'forum': return []
+    case 'forum': return p.withAuthors ? {rows:[],users:[],ranks:user.ranks,posters:[]} : []
     default: throw Error('Example Account is read-only. Exit preview to use live data.')
   }
 }
@@ -131,45 +131,135 @@ function pinColour(x,m) {
   return x.risk ? riskColors[x.risk] : m.kind === 'public' ? riskColors[0] : m.color || riskColors[0]
 }
 function filtersMarkup() {
-  return '<input id="filter" type="search" placeholder="Search spots or @member">' +
+  return '<div class="mapSummary"><h2 id="visibleTotal" aria-live="polite"></h2>' +
+    '<select id="sortPins" aria-label="Sort spots"><option value="recent">Latest</option><option value="rating">Top rated</option><option value="near">Nearest to centre</option></select></div>' +
+    '<input id="filter" type="search" aria-label="Filter pins" placeholder="Search spots or @member">' +
     '<div class="row"><select id="difficulty" aria-label="Difficulty"><option value="">All difficulties</option>' +
     riskNames.map((name,i) => '<option value="' + i + '">' + name + '</option>').join('') +
     '</select><select aria-label="Spot filters" id="spotType"><option value="">All pins</option>' +
     '<option value="photo">With photos</option><option value="mine">My pins</option><option value="rated">4+ stars</option></select></div>' +
-    '<div class="row"><small id="visibleTotal" aria-live="polite"></small>' + btn('clearFilters','Clear','plain') + '</div>'
+    '<div class="mapActions">' + btn('fitPins','Show matches on map') +
+    btn('clearFilters','Clear','plain') + '</div><div id="pinList"></div>' + btn('morePins','Show more spots')
 }
-function bindFilters(spots, pins, m) {
-  const search = $('filter'), difficulty = $('difficulty'), type = $('spotType')
-  const rows = spots.map((x,i) => {
-    const row = $('spot'+i)
-    row.style.borderLeft = '4px solid ' + pinColour(x,m)
-    row.querySelector('span').prepend((riskNames[x.risk || 0]) + ' · ')
-    return { row, text: [x.title,x.note,'@'+x.author].join(' ').toLowerCase() }
-  })
-  function draw() {
-    const q = search.value.trim().toLowerCase()
-    let count = 0
-    spots.forEach((x,i) => {
-      const visible = rows[i].text.includes(q) &&
-        (!difficulty.value || (x.risk || 0) === Number(difficulty.value)) &&
-        (!type.value || (type.value === 'photo' ? x.photos?.length : type.value === 'mine' ? x.author === user.who : x.average >= 4))
-      rows[i].row.hidden = !visible
-      if (visible) count++
-      if (!!visible !== layer.hasLayer(pins[i])) {
-        if (visible) layer.addLayer(pins[i])
-        else layer.removeLayer(pins[i])
+function bindFilters(spots, m) {
+  const search = $('filter'), difficulty = $('difficulty'), type = $('spotType'), order = $('sortPins')
+  const list = $('pinList'), pins = new Map()
+  const entries = spots.map(x => ({
+    x, colour:pinColour(x,m),
+    text:[x.title,x.note,'@'+x.author].join(' ').toLowerCase(),
+  }))
+  let results, shown, pending
+  // Cells are anchored to world pixels so groups stay together on a short pan.
+  function plot() {
+    const zoom = map.getZoom(), bounds = map.getBounds().pad(.45)
+    const groups = new Map(), visible = new Set()
+    const size = zoom < 14 ? 48 : zoom < 17 ? 32 : 16
+    for (const entry of results) {
+      const {lat,lon} = entry.x
+      if (!bounds.contains([lat,lon])) continue
+      const p = map.project([lat,lon], zoom)
+      const cell = Math.floor(p.x/size)+':'+Math.floor(p.y/size)
+      if (!groups.has(cell)) groups.set(cell,[])
+      groups.get(cell).push(entry)
+    }
+    for (const group of groups.values()) {
+      const {x,colour} = group[0]
+      const key = group.length === 1 ? x.id : group.map(e => e.x.id).join(':')
+      visible.add(key)
+      if (pins.has(key)) continue
+      if (group.length === 1) {
+        pins.set(key,marker(x, () => placePage(x.id), colour))
+        continue
       }
-    })
-    $('visibleTotal').textContent = count + ' of ' + spots.length + ' pins'
+      const centre = L.latLngBounds(group.map(e=>[e.x.lat,e.x.lon])).getCenter()
+      const pin = L.marker(centre, {
+        icon:L.divIcon({className:'cluster spotCluster',iconSize:[36,36],html:'<b>'+group.length+'</b>'}),
+        title:group.length+' spots', bubblingMouseEvents:false,
+      }).on('click', () => {
+        if (innerWidth <= 820) $('grip')?.dispatchEvent(new Event('lower'))
+        const z = map.getZoom()
+        if (z < 18) {
+          map.flyTo(centre, Math.min(z+3,18), {animate:!reduced(),duration:.48})
+          return
+        }
+        popup('Spots here',group.map(({x},i) =>
+          item('nearPin'+i,x.title,riskNames[x.risk || 0]+' · @'+x.author)).join(''))
+        group.forEach(({x},i)=>on('nearPin'+i,()=>{
+          $('modal').close()
+          placePage(x.id)
+        }))
+      }).addTo(layer)
+      pins.set(key,pin)
+    }
+    for (const [key,pin] of pins) if (!visible.has(key)) {
+      layer.removeLayer(pin)
+      pins.delete(key)
+    }
   }
-  let pending
+  function more() {
+    const batch = results.slice(shown,shown+40)
+    list.insertAdjacentHTML('beforeend',batch.map(({x},i) =>
+      item('spot'+(shown+i), x.title,
+        riskNames[x.risk || 0]+' · '+(x.average ? '★ '+x.average+' · ' : '')+'@'+x.author+' · '+ date(x.updated))
+    ).join(''))
+    for (const {x,colour} of batch) {
+      const row = $('spot'+shown++)
+      row.style.borderLeft = '4px solid '+colour
+      row.onclick = () => placePage(x.id)
+      if (x.photos?.length) {
+        const image = new Image()
+        image.loading = 'lazy'
+        image.decoding = 'async'
+        image.className = 'spotThumb'
+        image.alt = ''
+        image.src = mediaBase+x.photos[0]
+        row.prepend(image)
+      }
+    }
+    $('morePins').hidden = shown >= results.length
+  }
+  function draw() {
+    const q = search.value.trim().toLowerCase(), centre = map.getCenter()
+    results = entries.filter(({x,text}) => text.includes(q) &&
+      (!difficulty.value || (x.risk || 0) === Number(difficulty.value)) &&
+      (!type.value || (type.value === 'photo' ? x.photos?.length : type.value === 'mine' ? x.author === user.who : x.average >= 4)))
+    if (order.value === 'rating') results.sort((a,b) => b.x.average - a.x.average)
+    if (order.value === 'near') {
+      for (const r of results) r.distance = centre.distanceTo([r.x.lat,r.x.lon])
+      results.sort((a,b) => a.distance - b.distance)
+    }
+    const count = results.length
+    $('visibleTotal').textContent = (count === spots.length ? count : count+' of '+spots.length) +
+      (spots.length === 1 ? ' spot' : ' spots')
+    $('clearFilters').hidden = !(q || difficulty.value || type.value || order.value !== 'recent')
+    $('fitPins').hidden = !count
+    $('fitPins').textContent = count === spots.length ? 'Show all on map' : 'Show matches on map'
+    list.innerHTML = count ? '' : empty('No matching pins','Try another search or clear the filters.')
+    shown = 0
+    more()
+    plot()
+  }
   search.oninput = () => {
     cancelAnimationFrame(pending)
     pending = requestAnimationFrame(() => { if (search.isConnected) draw() })
   }
-  difficulty.onchange = type.onchange = draw
-  on('clearFilters', () => { search.value = difficulty.value = type.value = ''; draw() })
+  difficulty.onchange = type.onchange = order.onchange = draw
+  on('morePins', more)
+  on('fitPins', () => {
+    $('grip')?.dispatchEvent(new Event('lower'))
+    fitSpots(results.map(r => r.x))
+  })
+  on('clearFilters', () => {
+    search.value = difficulty.value = type.value = ''
+    order.value = 'recent'
+    draw()
+  })
   draw()
+  map.on('moveend',plot)
+  stopClusters = () => {
+    cancelAnimationFrame(pending)
+    map.off('moveend', plot)
+  }
 }
 
 let reliefMap, terrainLoad, terrainRequest = 0, reliefTimeout
@@ -216,6 +306,7 @@ function refreshRelief() {
     const bounds = reliefMap.getBounds()
     const visible = new Set()
     map.eachLayer(point => {
+      if (point.options?.icon?.options.className === 'nameAnchor') return
       if (!(point instanceof L.CircleMarker || point instanceof L.Marker)) return
       const {lng,lat} = point.getLatLng()
       if (!bounds.contains([lng,lat])) return
@@ -231,7 +322,7 @@ function refreshRelief() {
       const label = point.options.title || point.getTooltip()?.getContent()?.textContent || 'My location'
       button.title = label
       button.setAttribute('aria-label', label)
-      if (point instanceof L.Marker) button.textContent = parseInt(label,10) || ''
+      if (point instanceof L.Marker && !point.options.fillColor) button.textContent = parseInt(label,10) || ''
       button.onclick = e => {
         e.stopPropagation()
         clearTimeout(pendingPick)

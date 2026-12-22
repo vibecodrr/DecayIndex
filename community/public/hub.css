@@ -2394,7 +2394,10 @@ dialog[open]::backdrop { animation: veil .28s ease-out; }
 #app #basemap { display:flex; align-items:center; gap:6px; }
 .tileSample {
   display:block; border-radius:11px; box-shadow:inset 0 0 0 1px #fff4;
-  background:center/cover url('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/13/2650/4045');
+  background-position:center; background-size:cover;
+}
+#app:not(.full) #mapTools:not([hidden]) #basemap:not(.road) .tileSample, .layers .tileSample.air {
+  background-image:url('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/13/2650/4045');
 }
 #basemap .tileSample { width:33px; height:33px; }
 .road .tileSample,.tileSample.road { background-image:url('/streets.svg'); }
@@ -2583,7 +2586,7 @@ a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;borde
 .nameAnchor .ukName{display:block;width:max-content;transform:translate(-50%,-50%)}
 .ukName.county{color:#ffedbd;letter-spacing:1.5px;font-size:11px;text-transform:uppercase}
 @media(max-width:820px){
- #app:not(.full) #panel:not(.expanded){max-height:24dvh}
+ #app:not(.full) #panel:not(.expanded){max-height:max(154px,24dvh)}
  #app:not(.full) #panel{transition:none;overscroll-behavior:contain;padding-top:0}
  #app:not(.full) #panel .grip{position:sticky;top:0;z-index:4;height:34px;min-height:34px;margin:0;cursor:grab;background:transparent!important;border:none!important;box-shadow:none!important;transform:none!important;touch-action:none}
  #app:not(.full) #panel .grip:after{width:52px;background:#ffffff90}
@@ -2722,3 +2725,111 @@ a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;borde
 
 .badgeBook .medal > .nameMark{width:44px;height:44px;justify-content:center;align-items:center;margin:0;align-self:start}
 .badgeBook .medal > .nameMark svg{width:26px;height:26px}
+
+/* Navigation and first paint */
+#launch, .launching #gate, .launching #learn { display:none }
+.launching #launch {
+  min-height:100vh; min-height:100dvh; display:grid; justify-items:center;
+  align-content:center; text-align:center; padding:24px;
+  background:radial-gradient(ellipse at 50% 44%,#18352d 0%,transparent 60%);
+}
+#launch .primary { width:auto; padding-inline:28px }
+#activity {
+  position:fixed; inset:0 0 auto; height:3px; pointer-events:none;
+  z-index:12000; overflow:hidden; background:#17211b;
+}
+#activity::before {
+  content:''; display:block; height:100%; background:var(--lime);
+  width:40%; animation:travelling 1.15s ease-in-out infinite;
+}
+@keyframes travelling { from {transform:translateX(-100%)} to {transform:translateX(250%)} }
+form[aria-busy] button:disabled {cursor:progress;opacity:.72}
+#search[aria-busy] > button {color:var(--lime)}
+#search input {min-width:0}
+#search input::-webkit-search-cancel-button {cursor:pointer}
+#hits p {font-size:13px;margin:7px 10px;color:#edf6ef}
+#hits:empty {display:none}
+#app .mapPicker, #app .mapActions, #app .mapSummary {
+  display:flex; align-items:center; gap:8px; margin-block:8px;
+}
+#app .mapPicker {margin-top:0}
+#app .mapPicker > *, #app .mapActions > *, #app .mapSummary > * {
+  min-width:0; width:auto; margin:0; min-height:40px; padding:8px 12px;
+  font-size:13px; line-height:1.35;
+}
+#app .mapPicker #choose, #app .mapActions > :first-child {flex:1; font-weight:800}
+#app .mapPicker #choose {font-size:15px}
+#app .mapSummary {justify-content:space-between; margin:16px 0 4px; border-top:1px solid var(--line);padding-top:12px}
+#app .mapSummary h2 {font:700 20px/1.15 Space,system-ui; min-height:0; padding:0}
+#app .mapSummary select {max-width:50%}
+#app .mapHint {font-size:12px; color:#c6d2cb; line-height:1.45; margin:10px 2px}
+#app #filter {margin-bottom:0}
+#app #fitPins {color:var(--lime)}
+#app #pinList .item {margin:7px 0;padding:13px 14px; min-height:70px}
+#app #pinList .item span {margin-top:4px}
+#app #pinList .item .spotThumb {border-radius:11px}
+#feed article, .memberGrid .memberCard {content-visibility:auto; contain-intrinsic-size:auto 154px}
+:where(button,a,input,select,textarea,summary):focus-visible {
+  outline:2px solid var(--lime); outline-offset:2px;
+}
+@media(max-width:360px){
+  #app .mapActions {gap:5px}
+  #app .mapActions button {font-size:12px;padding-inline:7px}
+}
+@supports (-webkit-touch-callout:none) {
+  #app input, #app textarea, #gate input, #gate textarea, dialog input, dialog textarea {font-size:16px}
+}
+
+#directoryMenu #featureSearch {margin:14px 0 0}
+#directoryMenu #destinations button {transition:background-color .2s,transform .2s,border-color .2s}
+#viewer #dismiss {top:calc(14px + env(safe-area-inset-top,0px));right:max(12px,env(safe-area-inset-right));min-height:44px}
+#viewer .photoNav {
+  position:absolute; top:calc(14px + env(safe-area-inset-top,0px));
+  left:max(12px,env(safe-area-inset-left)); display:flex; align-items:center;
+  background:#0b1513e6; border:1px solid var(--line); border-radius:30px;
+  font:700 14px/1 Space,system-ui; font-variant-numeric:tabular-nums;
+}
+#viewer .photoNav button {width:44px; height:44px; margin:0; background:none; border:none; padding:0; font-size:25px}
+#viewer .photoNav span {min-width:48px;text-align:center}
+#viewer .photoNav button:active {background:#ffffff25}
+#viewer img {touch-action:pan-y pinch-zoom}
+
+#app .spotCluster {color:var(--lime);border-color:var(--lime);font-size:13px}
+#app .spotCluster b {pointer-events:none}
+#app .spotCluster:focus-visible {outline:2px solid white;outline-offset:3px}
+#app:not(.full) #panel .mapSummary h2 {margin:0}
+#app #panel .mapActions button {min-height:40px}
+#app #panel .mapPicker select {text-overflow:ellipsis}
+#app.full #panel {scroll-padding-top:108px; scroll-padding-bottom:var(--dock-space)}
+#app.full #panel .content {padding-bottom:8px}
+#app #panel .mapHint {font-size:12px; margin:8px 1px}
+#app .mapActions button, #app .mapPicker button {white-space:nowrap}
+@media(max-width:820px) {
+  #app.full #panel {scroll-padding-top:75px}
+  #app #panel .mapActions button {padding:7px 9px}
+  #app #panel .mapPicker select {padding:8px 7px}
+  #app #panel .mapPicker button {padding:7px 5px}
+  #app #panel .mapActions, #app #panel .mapPicker {gap:6px}
+}
+@media(max-width:365px) {
+  #app #panel .mapActions button {padding:6px 5px;font-size:12px}
+  #app #panel .mapActions #add {white-space:normal}
+}
+@media(min-width:620px) and (max-width:820px) and (max-height:500px) {
+  #app:not(.full) #panel:not([hidden]):not(.dragging) {
+    left:max(9px,env(safe-area-inset-left)); width:40vw;
+    top:calc(116px + var(--cutout-extra,0px)); bottom:var(--dock-space);
+    height:auto; max-height:none; padding-top:10px;
+  }
+  #app:not(.full) #panel.peek:not(.dragging) .content {display:block;visibility:visible}
+  #app:not(.full) #panel .grip {display:none}
+  #app #search {width:40vw;left:max(9px,env(safe-area-inset-left))}
+  #app #mapTools {top:calc(65px + var(--cutout-extra,0px));right:98px}
+  #app #locate span {display:none}
+  #app #panel .mapActions #add {white-space:normal}
+}
+
+.memberGrid .miniCover img {display:block;width:100%;height:100%;object-fit:cover}
+.memberGrid .memberCard {contain-intrinsic-size:auto 244px}
+#moreMembers,#morePins {width:100%; margin-block:12px}
+#moreMembers:focus-visible,#morePins:focus-visible {outline:2px solid var(--lime)}

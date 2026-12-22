@@ -51,7 +51,7 @@ if (sessionEvents)
 document.addEventListener('visibilitychange',async()=>{
   if((!appHost&&!installed)||document.hidden||!user||exampleMode)return
   try {
-    const result=await api('check')
+    const result=await api('check', {}, true)
     if(result.who!==user.who){sessionStorage.clear();signInPage()}
   } catch {
     if(navigator.onLine && !document.hidden) notify('Could not verify this session. Refresh to retry.')
@@ -65,7 +65,6 @@ let user,
   layer,
   page,
   active = 'public',
-  mapEntries = [],
   timer,
   sequence = 0
 function notify(s) {
@@ -83,23 +82,41 @@ function notify(s) {
     if ($('toast')) $('toast').hidden = true
   }, 4500)
 }
-async function api(action, p = {}) {
+let pendingActions = 0, activityDelay
+async function api(action, p = {}, quiet = false) {
   if (exampleMode) return exampleData(action, p)
-  const res = await fetch(location.hostname==='app.decayindex.co.uk'?'https://decayindex.co.uk/api':'/api', {
-    credentials:'include',
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...p, action, acting: user?.who }),
-  })
-  if (res.status === 401 && user) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(),
+    ['heights','find','import'].includes(action) ? 120000 : 35000)
+  if (!quiet && ++pendingActions === 1)
+    activityDelay = setTimeout(() => { $('activity').hidden = false }, 240)
+  let res, data
+  try {
+    res = await fetch(appHost ? 'https://decayindex.co.uk/api' : '/api', {
+      signal: controller.signal,
+      credentials: 'include',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...p, action, acting: user?.who }),
+    })
+    data = await res.json()
+  } catch (e) {
+    if (controller.signal.aborted) throw Error('Request timed out. Check for changes before retrying.')
+    if (!navigator.onLine) throw Error('You’re offline. Reconnect to continue.')
+    throw Error('Couldn’t reach DecayIndex. Please try again shortly.')
+  } finally {
+    clearTimeout(timeout)
+    if (!quiet && --pendingActions === 0) {
+      clearTimeout(activityDelay)
+      $('activity').hidden = true
+    }
+  }
+  if (res.status === 401 && (user || appHost)) {
     sessionStorage.clear()
     signInPage()
     throw Error('Please sign in')
   }
-  const data = await res
-    .json()
-    .catch(() => ({ error: 'Service unavailable. Try again shortly.' }))
-  if (!res.ok) throw Error(data.error)
+  if (!res.ok) throw Error(data?.error || 'Service unavailable. Please try again.')
   if (
     [
       'login',
@@ -174,17 +191,21 @@ function submit(id, fn) {
       b =
         e.submitter ||
         f.querySelector('button.primary,button[type=submit],button:not([type])')
-    if (b.disabled) return
-    b.disabled = true
+    if (b?.disabled || f.hasAttribute('aria-busy')) return
+    f.setAttribute('aria-busy','true')
+    if (b) b.disabled = true
     try {
       await fn(Object.fromEntries(new FormData(f)))
     } catch (err) {
       notify(err.message)
     } finally {
-      b.disabled = false
+      f.removeAttribute('aria-busy')
+      if (b) b.disabled = false
     }
   }
 }
+window.addEventListener('offline', () => notify('You’re offline. Reconnect to load or save changes.'))
+window.addEventListener('online', () => notify('Back online'))
 window.addEventListener('unhandledrejection', (e) => {
   notify(e.reason.message || 'Please try again')
 })
@@ -235,7 +256,7 @@ const avatar = (u, size = 34) =>
   (u.accent || '#c7fc77') +
   '">' +
   (!u.avatar && u.id==='decayindex' ? '<img src="/icon-512.png" alt="">' : u.avatar
-    ? '<img src="' + mediaBase + u.avatar + '" alt="">'
+    ? '<img loading="lazy" decoding="async" src="' + mediaBase + u.avatar + '" alt="">'
     : esc((u.display || u.id).slice(0, 1).toUpperCase())) +
   '</span>'
 function gradientInk(a,b) {
@@ -423,7 +444,7 @@ function photoGrid(ids = [],subject='Member photograph') {
             (id,i) =>
               '<button type="button" class="zoom" data-img="' +
               id +
-              '"><img loading="lazy" alt="'+esc(subject)+' · photo '+(i+1)+' of '+ids.length+'" src="' + mediaBase +
+              '"><img loading="lazy" decoding="async" alt="'+esc(subject)+' · photo '+(i+1)+' of '+ids.length+'" src="' + mediaBase +
               id +
               '"></button>',
           )
@@ -435,11 +456,14 @@ document.addEventListener('click', (e) => {
   const image = e.target.closest('[data-img]')
   if (image) {
     const viewer = $('viewer')
+    const gallery = [...(image.closest('.gallery') || image.parentElement).querySelectorAll('[data-img]')]
+    let index = gallery.indexOf(image)
     viewer.innerHTML =
       '<img alt="'+esc(image.querySelector('img')?.alt||'Member photograph')+'" src="' + mediaBase +
       image.dataset.img +
       '">' +
       btn('dismiss', 'Close', 'plain') +
+      (gallery.length > 1 ? '<div class="photoNav"><button aria-label="Previous photo" id="prevPhoto">‹</button><span id="photoCount" aria-live="polite"></span><button aria-label="Next photo" id="nextPhoto">›</button></div>' : '') +
       '<select id="photoFit" aria-label="Correct stretched photo"><option value="">Original size</option><option value="0.5625">Portrait 9:16</option><option value="0.75">Portrait 3:4</option><option value="1">Square</option><option value="1.333333">Landscape 4:3</option><option value="1.777778">Landscape 16:9</option></select>'
     viewer.showModal()
     const photo = viewer.querySelector('img'), fit = $('photoFit')
@@ -457,7 +481,33 @@ document.addEventListener('click', (e) => {
     }
     photo.onload=adjust
     if(photo.complete)adjust()
-    viewer.onclick = e => {if (!e.target.closest('select')) viewer.close()}
+    function changePhoto(delta) {
+      index = (index + delta + gallery.length) % gallery.length
+      const next = gallery[index]
+      fit.value = ''
+      fit.onchange()
+      photo.alt = next.querySelector('img')?.alt || 'Member photograph'
+      photo.src = mediaBase + next.dataset.img
+      $('photoCount').textContent = (index+1)+' / '+gallery.length
+      if (!reduced()) photo.animate([{opacity:.6,translate:delta*12+'px 0'},{opacity:1,translate:'0 0'}],{duration:190,easing:'ease-out'})
+    }
+    on('prevPhoto',()=>changePhoto(-1))
+    on('nextPhoto',()=>changePhoto(1))
+    if ($('photoCount')) $('photoCount').textContent = (index+1)+' / '+gallery.length
+    viewer.onkeydown = e => {
+      if (gallery.length < 2 || e.target === fit || !['ArrowLeft','ArrowRight'].includes(e.key)) return
+      e.preventDefault()
+      changePhoto(e.key === 'ArrowLeft' ? -1 : 1)
+    }
+    let touch
+    photo.ontouchstart = e => {touch = e.touches.length === 1 ? e.touches[0] : null}
+    photo.ontouchend = e => {
+      if (!touch || gallery.length < 2 || window.visualViewport?.scale > 1) return
+      const end = e.changedTouches[0], dx = end.clientX - touch.clientX
+      if (Math.abs(dx) > 48 && Math.abs(dx) > 1.5*Math.abs(end.clientY-touch.clientY)) changePhoto(dx < 0 ? 1 : -1)
+      touch = null
+    }
+    viewer.onclick = e => {if (e.target === viewer || e.target.id === 'dismiss' || (gallery.length === 1 && e.target === photo)) viewer.close()}
   }
   const u = e.target.closest('[data-profile]')
   if (u) {
@@ -632,8 +682,27 @@ function navigation() {
       '>' + icon(symbol || key) + '<span><b>' + esc(name) +
       '</b><span>' + esc(text) + '</span></span></button>'
     ).join('')
+    const filter = $('featureSearch')
+    filter.value = ''
+    $('noFeature').hidden = true
     menu.showModal()
+    menu.scrollTop = 0
+    if (matchMedia('(pointer:fine)').matches) filter.focus({preventScroll:true})
   })
+  $('featureSearch').oninput = e => {
+    const q = e.target.value.trim().toLowerCase()
+    let count = 0
+    for (const button of $('destinations').children) {
+      button.hidden = !button.textContent.toLowerCase().includes(q)
+      if (!button.hidden) count++
+    }
+    $('noFeature').hidden = !!count
+  }
+  $('featureSearch').onkeydown = e => {
+    const first = $('destinations').querySelector('button:not([hidden])')
+    if (e.key === 'Enter') {e.preventDefault(); first?.click()}
+    if (e.key === 'ArrowDown') {e.preventDefault(); first?.focus()}
+  }
   on('dismissMenu', () => menu.close())
   on('directoryMenu', (e) => {
     const target = e.target.closest('[data-go]')
@@ -649,12 +718,38 @@ function navigation() {
   })
 }
 
+// Load the map engine alongside the signed-in request, never on the login page.
+let mapEngine
+function loadMapEngine() {
+  if (mapEngine) return mapEngine
+  function asset(style) {
+    return new Promise((resolve, reject) => {
+      const el = document.createElement(style ? 'link' : 'script')
+      el.onload = resolve
+      el.onerror = () => reject(Error('Map tools couldn’t load. Refresh to retry.'))
+      if (style) {
+        el.rel = 'stylesheet'
+        el.href = '/leaflet.css?v=ux128'
+        document.head.insertBefore(el,document.querySelector('link[rel=stylesheet]'))
+      } else {
+        el.src = '/leaflet.js?v=ux128'
+        document.head.append(el)
+      }
+    })
+  }
+  return mapEngine = Promise.all([asset(true),asset(false)])
+}
 async function start() {
   if(needsApp){
     const next=new URLSearchParams(location.search).get('next')
     return location.replace('https://app.decayindex.co.uk'+(/^\/[a-z-]+(\/[-\w]+)?\/?$/.test(next||'') && next!='/login'?next:'/'))
   }
-  user = await api('home')
+  const [, section, selected] = location.pathname.split('/')
+  const includeMap = section === 'maps' ? selected || active :
+    ['', 'login', 'invites', 'wallet'].includes(section) ? active : undefined
+  const [home] = await Promise.all([api('home', {includeMap}), loadMapEngine()])
+  user = home
+  document.documentElement.classList.remove('launching')
   if(user.needsAgreement)return ageQuestion(true)
   $('gate').hidden = true
   $('learn').hidden = true
@@ -663,9 +758,13 @@ async function start() {
   $('auth').replaceChildren()
   document.body.classList.add('signed')
   localStorage.removeItem('ticket')
+  // Wait until the destination is known before loading a map preview.
+  $('mapTools').hidden = true
   $('app').hidden = false
   if (!map) {
     map = L.map('map', {
+      minZoom: 1,
+      maxZoom: 19,
       zoomControl: false,
       preferCanvas: true,
       worldCopyJump: true,
@@ -688,8 +787,11 @@ async function start() {
         maxNativeZoom: 18,
         attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
       },
-    ).addTo(map)
-    placeLabels(map)
+    )
+    map.once('showbase', () => {
+      if (!reliefMap) (aerial ? satellite : streets).addTo(map)
+      placeLabels(map)
+    })
     let aerial = true
     const streets = L.tileLayer(
       'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -796,30 +898,58 @@ async function start() {
   $('search').querySelector('button').innerHTML = icon('finder')
   let queryVersion=0
   const dismiss=()=>{queryVersion++;$('hits').replaceChildren()}
-  $('search').elements.q.oninput=dismiss
-  $('search').onkeydown=e=>{if(e.key==='Escape')dismiss()}
+  const query = $('search').elements.q
+  query.oninput = dismiss
+  $('search').onkeydown = e => {
+    if (e.key === 'Escape') {
+      if ($('hits').childElementCount) e.preventDefault()
+      dismiss()
+      query.focus()
+    }
+    if (!['ArrowDown','ArrowUp'].includes(e.key)) return
+    const choices = [...$('hits').querySelectorAll('button')]
+    if (!choices.length) return
+    e.preventDefault()
+    const at = choices.indexOf(document.activeElement)
+    const next = at < 0 ? (e.key === 'ArrowDown' ? 0 : choices.length - 1) : at + (e.key === 'ArrowDown' ? 1 : -1)
+    ;(choices[next] || query).focus()
+  }
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='/' || e.metaKey || e.ctrlKey || e.altKey || $('app').hidden || $('app').classList.contains('full') ||
+      document.querySelector('dialog[open]') || e.target.closest('input,textarea,select,[contenteditable]')) return
+    e.preventDefault()
+    query.focus()
+    query.select()
+  })
   document.addEventListener('pointerdown',e=>{if(!$('search').contains(e.target))dismiss()})
   submit('search', async (p) => {
     const version=++queryVersion
     $('hits').replaceChildren()
-    const hits = await api('place', { query: p.q })
+    const term = p.q.trim()
+    if (!term) return
+    const pair = /^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/.exec(term)
+    if (pair && (Math.abs(pair[1]) > 90 || Math.abs(pair[2]) > 180))
+      throw Error('Enter a latitude from −90 to 90 and a longitude from −180 to 180.')
+    const hits = pair ? [{name:term,lat:+pair[1],lon:+pair[2]}] : await api('place', {query:term})
     if(version!==queryVersion)return
     $('hits').innerHTML=hits.map((x,i)=>{
       const [name,...rest]=x.name.split(', ')
       return '<button type="button" id="place'+i+'" class="placeHit"><b>'+esc(name)+'</b><small>'+esc(rest.join(', '))+'</small></button>'
     }).join('')
     $('hits').scrollTop=0
-    $('search').elements.q.blur()
-    if (!hits.length) notify('No places found')
+    if (matchMedia('(pointer:coarse)').matches) query.blur()
+    if (!hits.length) $('hits').innerHTML = '<p>No matches. Try a town, postcode or coordinates.</p>'
     hits.forEach((x, i) =>
       on('place' + i, () => {
         $('search').elements.q.value = x.name
         if (reliefMap) reliefMap.easeTo({center:[+x.lon,+x.lat],zoom:16,duration:reduced()?0:500})
         else map.setView([x.lat, x.lon], 15)
-        $('hits').innerHTML = ''
+        dismiss()
+        query.blur()
         if (page === 'high' || page === 'finder') research(page === 'high')
       }),
     )
+    if (pair) $('place0').click()
   })
   await route(user)
   if (user.welcome) tour(true)
@@ -952,7 +1082,11 @@ function panel(k, html, clear = true, path) {
     ['forum','kit', 'profile', 'people', 'admin', 'places','badges','messages'].includes(k),
   )
   if (!document.querySelector('#app.full'))
-    requestAnimationFrame(() => map.invalidateSize({ pan: false, debounceMoveend: true }))
+    requestAnimationFrame(() => {
+      if ($('app').classList.contains('full')) return
+      map.invalidateSize({ pan: false, debounceMoveend: true })
+      map.fire('showbase')
+    })
   sequence++
   if (clear) layer.clearLayers()
   $('cross').hidden = !(k === 'finder' || k === 'high')
@@ -968,7 +1102,8 @@ function panel(k, html, clear = true, path) {
     bindSheet(k)
   }
   $('panel').scrollTop = 0
-  if (!reduced())
+  $('toTop').hidden = true
+  if (!reduced() && !liteMode())
     $('panel')
       .querySelectorAll('article,.memberCard,.stats,.cover,.tabs')
       .forEach((el, i) => {
@@ -979,8 +1114,8 @@ function panel(k, html, clear = true, path) {
               { opacity: 1, translate: '0 0' },
             ],
             {
-              duration: 620,
-              delay: Math.min(i * 42, 225),
+              duration: 340,
+              delay: Math.min(i * 26, 110),
               fill: 'backwards',
               easing: 'cubic-bezier(.2,.85,.25,1)',
             },
@@ -1035,6 +1170,7 @@ function marker(x, fn, color = '#c3ef87') {
   title.textContent = x.title || x.name
   return L.marker([x.lat, x.lon], {
     icon: pinIcon(color),
+    fillColor: color,
     alt: title.textContent,
     bubblingMouseEvents: false,
   })
@@ -1083,65 +1219,32 @@ function mapChoices(current, excludePublic = false) {
 }
 async function maps(id = active, fit = true, initialHome) {
   const n = ++sequence
-  const me = initialHome || await api('home')
+  const me = initialHome || await api('home', {includeMap:id})
   if (n !== sequence) return
   user = me
   unreadIndicator(user.unread||0)
   const m = user.maps.find((m) => m.id === id) || user.maps[0]
-  const d = await api('map', { map: m.id })
+  const d = me.snapshot?.id === m.id ? me.snapshot : await api('map', {map:m.id})
+  delete me.snapshot
   if (n !== sequence) return
   const changedMap = active !== m.id
   active = m.id
-  mapEntries = d.spots
   panel(
     'maps',
-    '<div class="row"><small class="accent">' +
-      esc(
-        m.kind === 'public'
-          ? 'All members'
-          : m.kind + ' · @' + m.owner,
-      ) +
-      '</small>' +
-      btn('new', '+ Map', 'plain') +
-      '</div><select id="choose" aria-label="Select map">' +
-      mapChoices(active) +
-      '</select>' +
-      (m.description ? '<p>' + esc(m.description) + '</p>' : '') +
-      (user.inbox.length
-        ? btn('inbox', 'Map invitations · ' + user.inbox.length)
-        : '') +
-      '<div class="row"><h2>Spots · ' +
-      d.spots.length +
-      '</h2>' +
-      (m.kind !== 'public'
-        ? btn('manage', d.manage ? 'Manage' : 'Leave map', 'plain')
-        : '') +
+    '<div class="mapPicker"><select id="choose" aria-label="Select map">' +
+      mapChoices(active) + '</select>' + btn('new', '+ Map', 'plain') + '</div>' +
+      '<div class="mapActions">' + btn('add','＋ Pin map centre','primary') +
+      btn('import','Import') +
+      (m.kind === 'public' ? '' : btn('manage', d.manage ? 'Manage' : 'Leave map')) +
       '</div>' +
-      btn('add', '＋ Pin map centre', 'primary') +
-      btn('import', 'Import markers from a file') +
-      '<p>Tap the map to pin a precise location. ' +
-      (m.kind === 'public'
-        ? 'Only publish places suitable for the whole community.'
-        : 'Only map members can see these pins.') +
+      (user.inbox.length ? btn('inbox', 'Map invitations · ' + user.inbox.length) : '') +
+      (m.description ? '<p>' + esc(m.description) + '</p>' : '') +
+      '<p class="mapHint">Tap the map to preview a pin. ' +
+      (m.kind === 'public' ? 'Public map.' : 'Members only · @'+esc(m.owner)) +
       '</p>' +
-      (d.spots.length
-        ? filtersMarkup() +
-          d.spots
-            .map((x, i) =>
-              item(
-                'spot' + i,
-                x.title,
-                (x.average ? '★ ' + x.average + ' · ' : '') +
-                  '@' +
-                  x.author +
-                  ' · ' +
-                  date(x.updated),
-              ),
-            )
-            .join('')
-        : '<div class="card"><small>Start your atlas</small><p>Search a town above or use Finder to research a site and save it here.</p>' +
-          btn('discover', 'Explore nearby →') +
-          '</div>'),
+      (d.spots.length ? filtersMarkup() :
+        empty('No pins yet', 'Select a location on the map or import your saved places.') +
+        btn('discover', 'Explore nearby →')),
   )
   $('choose').onchange = (e) => maps(e.target.value)
   on('discover', () => research(false))
@@ -1277,28 +1380,20 @@ async function maps(id = active, fit = true, initialHome) {
     const c = reliefMap?.getCenter() || map.getCenter()
     editSpot({ lat: c.lat, lon: L.Util.wrapNum(c.lng, [-180,180], true) })
   })
-  const pins = d.spots.map((x, i) => {
-    if (x.photos?.length) {
-      const image = new Image()
-      image.src = mediaBase + x.photos[0]
-      image.className = 'spotThumb'
-      image.loading = 'lazy'
-      $('spot' + i).prepend(image)
-    }
-    const open = () => placePage(x.id)
-    on('spot' + i, open)
-    return marker(x, open, pinColour(x, m))
+  if (fit && d.spots.length && (!reliefMap || changedMap)) fitSpots(d.spots, false)
+  if (d.spots.length) bindFilters(d.spots, m)
+}
+const compactLandscape = () => matchMedia('(min-width:620px) and (max-width:820px) and (max-height:500px)').matches
+function fitSpots(spots, animate = true) {
+  const mobile = innerWidth <= 820
+  const wide = compactLandscape()
+  const available = Math.max(0, innerHeight - 275)
+  map.fitBounds(spots.map(x => [x.lat,x.lon]), {
+    animate: animate && !reduced(),
+    maxZoom: 15,
+    paddingTopLeft: [wide ? innerWidth*.43 : mobile ? 22 : 415, Math.min(164,innerHeight*.30)],
+    paddingBottomRight: [30, wide ? 80 : mobile ? Math.min(available,Math.max(152,innerHeight*.24) + 96) : 100],
   })
-  if ($('filter')) bindFilters(d.spots, pins, m)
-  if (fit && pins.length && (!reliefMap || changedMap))
-    map.fitBounds(
-      pins.map((x) => x.getLatLng()),
-      {
-        maxZoom: 15,
-        paddingTopLeft: [innerWidth > 800 ? 420 : 25, 165],
-        paddingBottomRight: [36, innerWidth > 820 ? 100 : innerHeight * 0.31 + 100],
-      },
-    )
 }
 function newMap() {
   popup(
@@ -1477,6 +1572,25 @@ function editSpot(x) {
   })
 }
 
+function panelScroll() {
+  return innerWidth <= 820 && !$('app').classList.contains('full')
+    ? $('panel').querySelector('.content') || $('panel') : $('panel')
+}
+function revealResults(results) {
+  if (!results.isConnected || $('panel').hidden) return
+  const scroller = panelScroll()
+  if (scroller !== $('panel') && !compactLandscape()) {
+    if ($('panel').classList.contains('peek')) return
+    $('grip')?.dispatchEvent(new Event('expand'))
+  }
+  requestAnimationFrame(() => {
+    if (!results.isConnected) return
+    scroller.scrollTo({
+      top: scroller.scrollTop + results.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 10,
+      behavior: reduced() ? 'auto' : 'smooth',
+    })
+  })
+}
 function research(high) {
   const k = high ? 'high' : 'finder'
   panel(
@@ -1602,6 +1716,7 @@ function research(high) {
         on('lead' + i, () => view(x))
         marker(x, () => view(x), high ? '#f3c577' : '#c3ef87')
       })
+      revealResults(r)
       if (rows.length)
         map.fitBounds(
           rows.map((x) => [x.lat, x.lon]),
@@ -1616,6 +1731,7 @@ function research(high) {
         )
     } catch (e) {
       r.textContent = e.message
+      revealResults(r)
     } finally {
       if (n === sequence) $('run').disabled = false
     }
@@ -1752,12 +1868,7 @@ async function profile(id = user.who) {
         .map((x, i) => item('entry' + i, x.title, date(x.updated)))
         .join(''),
     )
-    d.spots.forEach((x, i) =>
-      on('entry' + i, async () => {
-        await maps('public', false)
-        $('spot' + mapEntries.findIndex((s) => s.id === x.id))?.click()
-      }),
-    )
+    d.spots.forEach((x, i) => on('entry' + i, () => placePage(x.id)))
   })
   $(style.tab).click()
   on('guide',badgeGuide)
@@ -1981,44 +2092,40 @@ async function people() {
   user.posters = d.posters
   panel(
     'people',
-    '<small class="eyebrow">Community</small><h2>Explorers</h2><input id="memberSearch" type="search" placeholder="Search members"><div class="tabs">' +
+    '<small class="eyebrow">Community</small><h2>Explorers</h2><input id="memberSearch" type="search" aria-label="Search members" placeholder="Name, @username or region"><div class="tabs">' +
       btn('everyone', 'All members', 'active') +
       btn('following', 'Following · ' + d.following.length, '') +
-      '</div><div class="memberGrid" id="directory"></div>',
+      '</div><div class="memberGrid" id="directory"></div>' + btn('moreMembers','Show more members'),
   )
-  let onlyFollowing = false
-  const draw = () => {
-    $('directory').innerHTML =
-      d.users
-        .filter((u) => !onlyFollowing || d.following.includes(u.id))
-        .filter((u) =>
-          (u.id + ' ' + u.display + ' ' + u.region)
-            .toLowerCase()
-            .includes($('memberSearch').value.trim().toLowerCase()),
-        )
-        .map(
-          (u) =>
-            '<button data-profile="' +
-            u.id +
-            '" class="memberCard" style="--tint:' +
-            u.accent +
-            '"><div class="miniCover" ' +
-            (u.id==='decayindex' && !u.cover ? 'style="background-image:url(/official.jpeg)"' : u.cover
-              ? 'style="background-image:url(' + mediaBase + u.cover + ');background-position:'+coverFocus(appearance(u).position)+'"'
-              : '') +
-            '></div>' +
-            avatar(u, 66) +
-            '<strong>' +
-            handleName(u) +
-            '</strong><p>@' +
-            u.id +
-            '</p>' +
-            badges(u) +
-            '</button>',
-        )
-        .join('') || '<p>No members found.</p>'
+  const following = new Set(d.following)
+  const index = d.users.map(u => (u.id+' '+u.display+' '+u.region).toLowerCase())
+  let onlyFollowing = false, matches, shown, frame
+  function more() {
+    const batch = matches.slice(shown, shown+24)
+    $('directory').insertAdjacentHTML('beforeend', batch.map(u => {
+      const cover = u.cover ? mediaBase+u.cover : u.id==='decayindex' ? '/official.jpeg' : ''
+      return '<button data-profile="'+u.id+'" class="memberCard" style="--tint:'+u.accent+'">' +
+        '<div class="miniCover">' + (cover ? '<img alt="" loading="lazy" decoding="async" src="'+cover+
+          '" style="object-position:'+coverFocus(appearance(u).position)+'">' : '') + '</div>' +
+        avatar(u,66)+'<strong>'+handleName(u)+'</strong><p>@'+u.id+'</p>'+badges(u)+'</button>'
+    }).join(''))
+    shown += batch.length
+    $('moreMembers').hidden = shown >= matches.length
+    $('moreMembers').textContent = 'Show more members · '+(matches.length-shown)+' left'
   }
-  $('memberSearch').oninput = draw
+  function draw() {
+    const term = $('memberSearch').value.trim().replace(/^@/,'').toLowerCase()
+    matches = d.users.filter((u,i) => (!onlyFollowing || following.has(u.id)) && index[i].includes(term))
+    shown = 0
+    $('directory').innerHTML = matches.length ? '' : '<p>No matching members.</p>'
+    more()
+  }
+  on('moreMembers', more)
+  $('memberSearch').oninput = e => {
+    const input = e.target
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => { if(input.isConnected) draw() })
+  }
   draw()
   for (const k of ['everyone', 'following'])
     on(k, () => {
@@ -2054,9 +2161,35 @@ function addGear(){
   item.querySelector('button').onclick=()=>{item.remove();$('moreGear').hidden=false}
   if(list.children.length>1)item.querySelector('input').focus()
 }
+// Preserve loaded photos, likes and keyboard focus while refining a feed.
+function filterFeed(rows, input, category) {
+  if (!rows.length) return
+  const feed = $('feed'), cards = [...feed.children]
+  const haystacks = rows.map(x => [x.title,x.body,'@'+x.author,x.kit,x.gear].join(' ').toLowerCase())
+  feed.insertAdjacentHTML('afterend','<div id="noPosts" hidden role="status">'+
+    empty('No matches','Try a different search or clear your filters.')+btn('resetFeed','Clear filters')+'</div>')
+  function draw() {
+    const q = input.value.trim().toLowerCase()
+    let visible = 0
+    cards.forEach((card,i) => {
+      const hide = !!((category?.value && category.value !== rows[i].kit) || !haystacks[i].includes(q))
+      if (card.hidden !== hide) card.hidden = hide
+      if (!hide) visible++
+    })
+    $('noPosts').hidden = visible > 0
+  }
+  input.oninput = draw
+  if (category) category.onchange = draw
+  on('resetFeed',()=>{
+    input.value = ''
+    if (category) category.value = ''
+    draw()
+    input.focus()
+  })
+}
 async function kitFeed(){
   const n=++sequence
-  const [rows,d]=await Promise.all([api('forum',{kit:true}),api('directory')])
+  const d = await api('forum',{kit:true,withAuthors:true}), rows = d.rows
   if(n!==sequence)return
   user.ranks=d.ranks
   user.posters=d.posters
@@ -2064,22 +2197,15 @@ async function kitFeed(){
     btn('newKit','＋ Share kit','primary fit')+'</div><p>What’s in your bag? Share a full kit or recommend one useful product.</p></section>'+
     '<div class="kitFilters"><input id="gearSearch" type="search" aria-label="Search kit" placeholder="Search gear or members"><select id="kitType" aria-label="Filter kit category"><option value="">All categories</option>'+
     kitTypes.map(t=>'<option>'+t+'</option>').join('')+'</select></div><div id="feed"></div>')
-  function draw(){
-    const query=$('gearSearch').value.trim().toLowerCase()
-    const type=$('kitType').value
-    const visible=rows.filter(x=>(!type||x.kit===type)&&[x.title,x.body,x.author,x.kit,x.gear].join(' ').toLowerCase().includes(query))
-    $('feed').innerHTML=visible.map((x,i)=>'<article class="kitCard">'+
+  $('feed').innerHTML=rows.map((x,i)=>'<article class="kitCard">'+
       '<div class="row">'+byline(author(d.users,x.author))+'<small class="accent">'+esc(x.kit)+'</small></div>'+
       '<small>'+date(x.created)+'</small><h3>'+esc(x.title)+'</h3>'+photoGrid(x.photos,x.title)+
       kitItems(x)+'<p>'+esc(x.body.slice(0,340))+(x.body.length>340?'…':'')+'</p>'+
       likeButton(x)+btn('kitPost'+i,x.replies+(x.replies===1?' reply':' replies')+' · Open kit →','plain')+'</article>').join('')||
-      (rows.length?empty('No matches','Try a different item or category.'):empty('Share the first kit','Add your gear, photos and what you like about each item.'))
-    visible.forEach((x,i)=>on('kitPost'+i,()=>thread(x.id,true)))
-  }
+    empty('Share the first kit','Add your gear, photos and what you like about each item.')
+  rows.forEach((x,i)=>on('kitPost'+i,()=>thread(x.id,true)))
   on('newKit',()=>compose('',true))
-  $('gearSearch').oninput=draw
-  $('kitType').onchange=draw
-  draw()
+  filterFeed(rows, $('gearSearch'), $('kitType'))
 }
 function compose(parent = '',kit=false) {
   popup(
@@ -2136,7 +2262,7 @@ document.addEventListener('click', async (e) => {
 })
 async function forum() {
   const n = ++sequence,
-    [rows, d] = await Promise.all([api('forum'), api('directory')])
+    d = await api('forum', {withAuthors:true}), rows = d.rows
   if (n !== sequence) return
   user.ranks = d.ranks
   user.posters = d.posters
@@ -2144,48 +2270,22 @@ async function forum() {
     'forum',
     '<div class="row"><div><small class="eyebrow">Community</small><h2>Field notes</h2></div>' +
       btn('newPost', '＋ New post', 'primary fit') +
-      '</div><input type="search" id="filterTopics" placeholder="Find a discussion"><div id="feed"></div>',
+      '</div><input type="search" id="filterTopics" aria-label="Search discussions" placeholder="Find a discussion"><div id="feed"></div>',
   )
-  const draw = () => {
-    $('feed').innerHTML =
-      rows
-        .map((x, i) =>
-          (x.title + ' ' + x.body + ' ' + x.author)
-            .toLowerCase()
-            .includes($('filterTopics').value.toLowerCase())
-            ? '<article>' +
-              byline(author(d.users, x.author)) +
-              '<small>' +
-              date(x.created) +
-              '</small><h3>' +
-              esc(x.title) +
-              '</h3><p>' +
-              esc(x.body.slice(0, 340)) +
-              '</p>' +
-              photoGrid(x.photos,x.title||"Member contribution") +
-              likeButton(x) +
-              btn(
-                'post' + i,
-                x.replies + ' replies · Open discussion →',
-                'plain',
-              ) +
-              '</article>'
-            : '',
-        )
-        .join('') ||
-      empty(
-        'No posts here yet',
-        'Start a discussion or share your first photo.',
-      )
-    rows.forEach((x, i) => on('post' + i, () => thread(x.id)))
-  }
-  $('filterTopics').oninput = draw
-  draw()
+  $('feed').innerHTML = rows.map((x,i) =>
+    '<article>' + byline(author(d.users,x.author)) +
+    '<small>' + date(x.created) + '</small><h3>' + esc(x.title) +
+    '</h3><p>' + esc(x.body.slice(0,340)) + (x.body.length>340?'…':'') + '</p>' +
+    photoGrid(x.photos,x.title || 'Member contribution') + likeButton(x) +
+    btn('post'+i, x.replies + (x.replies===1?' reply':' replies')+' · Open discussion →','plain') +
+    '</article>').join('') || empty('No posts here yet','Start a discussion or share your first photo.')
+  rows.forEach((x,i)=>on('post'+i,()=>thread(x.id)))
+  filterFeed(rows, $('filterTopics'))
   on('newPost', () => compose())
 }
 async function thread(id,fromKit=false) {
   const n = ++sequence,
-    [rows, d] = await Promise.all([api('thread', { id }), api('directory')])
+    d = await api('thread', { id, withAuthors:true }), rows = d.rows
   if (n !== sequence) return
   if (!rows.length) return fromKit?kitFeed():forum()
   const kit=rows[0].kit
@@ -2510,7 +2610,7 @@ if (
   document.addEventListener(
     'pointermove',
     (e) => {
-      if (reduced() || liteMode()) return
+      if (e.buttons || document.documentElement.matches('.motionOff,.lite')) return
       event = e
       if (frame) return
       frame = requestAnimationFrame(() => {
@@ -2652,13 +2752,9 @@ async function boot() {
     history.replaceState({}, '', '/login')
     return recoveryForm(reset)
   }
-  let devices = []
-  try {
-    devices = await api('devices')
-  } catch {
-    if(appHost) return signInPage()
-    return auth()
-  }
+  if (appHost && !incoming) return start()
+  const devices = await api('devices')
+  if (!devices.length || incoming) document.documentElement.classList.remove('launching')
   if (!devices.length) {
     if(appHost) return signInPage()
     if(location.pathname!=='/login') history.replaceState({}, '', '/login')
@@ -2669,10 +2765,9 @@ async function boot() {
     try {
       return await start()
     } catch (e) {
-      if (user) {
-        notify(e.message)
-        return maps('public')
-      }
+      if (!user) throw e
+      notify(e.message)
+      return maps('public')
     }
   }
   if(appHost) return signInPage()
@@ -3092,9 +3187,22 @@ function recoveryForm(token) {
     auth('login', 'Password reset. Sign in with your new password.')
   })
 }
-boot()
+boot().catch(error => {
+  if (!$('app').hidden) {
+    notify(error.message)
+    if (!$('panel').querySelector('.content')) {
+      panel('maps', '<h2>Unable to open this page</h2><p>'+esc(error.message)+'</p>'+btn('reloadPage','Try again','primary'))
+      on('reloadPage', () => location.reload())
+    }
+    return
+  }
+  document.documentElement.classList.add('launching')
+  $('launchStatus').textContent = error.message
+  $('retryLaunch').hidden = false
+  on('retryLaunch', () => location.reload())
+})
 
-const topScroll = () => ($('gate').hidden ? $('panel') : window)
+const topScroll = () => ($('gate').hidden ? panelScroll() : window)
 function backTop() {
   topScroll().scrollTo({ top: 0, behavior: reduced() ? 'instant' : 'smooth' })
 }
@@ -3104,10 +3212,10 @@ on('exploreBelow', () =>
   $('learn').scrollIntoView({ behavior: reduced() ? 'instant' : 'smooth' }),
 )
 function topVisibility() {
-  $('toTop').hidden = ($('gate').hidden ? $('panel').scrollTop : scrollY) < 480
+  $('toTop').hidden = ($('gate').hidden ? panelScroll().scrollTop : scrollY) < 480
 }
 window.addEventListener('scroll', topVisibility, { passive: true })
-$('panel').addEventListener('scroll', topVisibility, { passive: true })
+$('panel').addEventListener('scroll', topVisibility, { passive:true, capture:true })
 const reveal = new IntersectionObserver(
   (entries) =>
     entries.forEach((entry) => {
@@ -3138,7 +3246,7 @@ if (
   document.addEventListener(
     'pointermove',
     (e) => {
-      if (reduced() || liteMode()) return clear()
+      if (e.buttons || document.documentElement.matches('.motionOff,.lite')) return clear()
       ev = e
       if (frame) return
       frame = requestAnimationFrame(() => {
@@ -3334,10 +3442,7 @@ function renderStructures(box, d, params, view, n) {
   map.on('moveend', plot)
   stopClusters = () => map.off('moveend', plot)
   draw(true)
-  $('panel').scrollTo({
-    top: box.offsetTop - 50,
-    behavior: reduced() ? 'instant' : 'smooth',
-  })
+  revealResults(box)
   const status = $('coverage'),
     base = status.textContent
   status.textContent = base + ' · Checking live records…'
