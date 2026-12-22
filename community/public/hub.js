@@ -1668,8 +1668,8 @@ async function profile(id = user.who) {
       (u.id==='decayindex' && !u.cover ? 'style="background-image:url(/official.jpeg)"' : u.cover
         ? 'style="background-image:url(' + mediaBase +
           u.cover +
-          ');background-position:center ' +
-          style.position +
+          ');background-position:' +
+          coverFocus(style.position) +
           '"'
         : '') +
       '><div class="coverLabel">' +
@@ -1842,7 +1842,7 @@ function editProfile(u, back) {
     'Edit @' + u.id,
     form(
       'update',
-      '<div id="stylePreview"></div><div class="row choices"><div id="uploadAvatar"></div><div id="uploadCover"></div></div>' +
+      '<div id="stylePreview"></div><input type="hidden" name="position"><div id="cropControls" hidden><div class="row"><b>Drag the banner to reposition</b><button type="button" id="centreCover" class="plain">Reset</button></div><label><span id="cropAxis">Vertical position</span><input id="cropRange" type="range" min="0" max="100"></label></div><div class="row choices"><div id="uploadAvatar"></div><div id="uploadCover"></div></div>' +
         field('display', 'Display name', 36, u.display || u.id) +
         styleFields(u) +
         field('region', 'Region · optional', 60, u.region, 'text', false) +
@@ -1865,6 +1865,23 @@ function editProfile(u, back) {
     cover = picker('uploadCover', u.cover ? [u.cover] : [], 1, 'Cover', 1600)
   const preview = $('stylePreview'),
     editor = $('update')
+  const position = editor.elements.position, slider = $('cropRange')
+  position.value = coverFocus(appearance(u).position)
+  let axis = 1, lastCover
+  function reposition(x,y) {
+    const values = [x,y].map(v=>Math.round(Math.max(0,Math.min(100,v))))
+    position.value = values.join('% ')+'%'
+    slider.value = values[axis]
+    preview.querySelector('.cover').style.backgroundPosition = position.value
+  }
+  const coords = () => position.value.split(' ').map(parseFloat)
+  slider.oninput = e => {
+    e.stopPropagation()
+    const values=coords()
+    values[axis]=+slider.value
+    reposition(...values)
+  }
+  on('centreCover',()=>reposition(50,50))
   function renderStyle() {
     const p = Object.fromEntries(new FormData(editor))
     const img = (id) =>
@@ -1884,8 +1901,44 @@ function editProfile(u, back) {
       esc(p.tagline || '@' + u.id) +
       '</p>'
     const card = preview.querySelector('.cover')
-    if (coverSrc) card.style.backgroundImage = 'url("' + coverSrc + '")'
-    card.style.backgroundPosition = 'center ' + p.position
+    $('cropControls').hidden = !coverSrc
+    if (!coverSrc) return
+    if (coverSrc !== lastCover && coverSrc.startsWith('data:')) position.value='50% 50%'
+    lastCover=coverSrc
+    card.style.backgroundImage = 'url("' + coverSrc + '")'
+    const photo = $('uploadCover').querySelector('.thumbs img')
+    const actual = document.querySelector('#panel .profilePage .cover')
+    if (actual?.clientWidth) {
+      card.style.height='auto'
+      card.style.aspectRatio=actual.clientWidth+' / '+actual.clientHeight
+    }
+    function geometry(){
+      const scale = Math.max(card.clientWidth/photo.naturalWidth,card.clientHeight/photo.naturalHeight)
+      return [photo.naturalWidth*scale-card.clientWidth,photo.naturalHeight*scale-card.clientHeight]
+    }
+    function refresh(){
+      if(!card.isConnected || !photo.naturalWidth)return
+      const [w,h]=geometry()
+      axis=w>h?0:1
+      $('cropAxis').textContent=axis?'Vertical position':'Horizontal position'
+      reposition(...coords())
+    }
+    photo.onload=refresh
+    refresh()
+    card.style.backgroundPosition=position.value
+    let drag
+    card.onpointerdown=e=>{
+      if(!photo.naturalWidth || !e.isPrimary)return
+      card.setPointerCapture(e.pointerId)
+      drag={x:e.clientX,y:e.clientY,start:coords(),extra:geometry()}
+    }
+    card.onpointermove=e=>{
+      if(!drag || !e.isPrimary)return
+      const {x,y,start,extra}=drag
+      reposition(start[0]-(extra[0]>1?(e.clientX-x)*100/extra[0]:0),
+        start[1]-(extra[1]>1?(e.clientY-y)*100/extra[1]:0))
+    }
+    card.onlostpointercapture=()=>{drag=null}
   }
   editor.addEventListener('input', renderStyle)
   for (const id of ['uploadAvatar', 'uploadCover'])
@@ -1951,7 +2004,7 @@ async function people() {
             u.accent +
             '"><div class="miniCover" ' +
             (u.id==='decayindex' && !u.cover ? 'style="background-image:url(/official.jpeg)"' : u.cover
-              ? 'style="background-image:url(' + mediaBase + u.cover + ')"'
+              ? 'style="background-image:url(' + mediaBase + u.cover + ');background-position:'+coverFocus(appearance(u).position)+'"'
               : '') +
             '></div>' +
             avatar(u, 66) +
@@ -2677,7 +2730,7 @@ function previewAccount() {
   popup(
     '@' + u.id,
     '<div class="miniCover" ' +
-      (u.id==='decayindex' && !u.cover ? 'style="background-image:url(/official.jpeg)"' : u.cover ? 'style="background-image:url(' + mediaBase + u.cover + ')"' : '') +
+      (u.id==='decayindex' && !u.cover ? 'style="background-image:url(/official.jpeg)"' : u.cover ? 'style="background-image:url(' + mediaBase + u.cover + ');background-position:'+coverFocus(appearance(u).position)+'"' : '') +
       '></div><div class="row">' +
       avatar(u, 58) +
       '<h3>' +
@@ -2840,6 +2893,10 @@ async function placePage(id) {
   on('copySpot', () => editSpot({ ...x, id: null, photos: [] }))
 }
 
+function coverFocus(position) {
+  if (/^(100|[0-9]{1,2})% (100|[0-9]{1,2})%$/.test(position)) return position
+  return '50% '+(position==='top'?0:position==='bottom'?100:50)+'%'
+}
 function appearance(u) {
   return {
     theme: 'graphite',
@@ -2892,11 +2949,6 @@ function styleFields(u) {
     choice('shape', 'Avatar shape', {
       round: 'Circle',
       square: 'Rounded square',
-    }) +
-    choice('position', 'Cover focus', {
-      top: 'Top',
-      center: 'Centre',
-      bottom: 'Bottom',
     }) +
     choice('tab', 'Show first', {
       portfolio: 'Photos',

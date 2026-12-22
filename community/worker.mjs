@@ -865,7 +865,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               ['graphite', 'pine', 'ink', 'plum'].includes(theme) &&
                 ['round', 'square'].includes(shape) &&
                 ['portfolio', 'activity', 'places'].includes(tab) &&
-                ['top', 'center', 'bottom'].includes(position),
+                (['top', 'center', 'bottom'].includes(position) || (typeof position==='string' && /^(100|[0-9]{1,2})% (100|[0-9]{1,2})%$/.test(position))),
               'Choose valid profile options',
               400,
             )

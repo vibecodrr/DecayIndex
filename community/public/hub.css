@@ -2714,3 +2714,8 @@ a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;borde
 .roleMarkLabel .nameMark{margin:0}
 .roleMarkLabel .nameMark svg{width:21px;height:21px}
 #rankPreview .roleMarkLabel{padding:10px}
+
+#stylePreview .cover[style*="background-image"]{touch-action:none;cursor:grab;user-select:none}
+#stylePreview .cover:active{cursor:grabbing}
+#cropControls{margin:0 0 14px;font-size:14px}
+#cropRange{width:100%;accent-color:var(--lime);padding:0;min-height:32px}
