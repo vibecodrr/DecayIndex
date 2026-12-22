@@ -243,7 +243,8 @@ function gradientInk(a,b) {
     sum + parseInt(colour.slice(index,index+2),16) * [.299,.587,.114][i], 0)
   return brightness(a) + brightness(b) > 270 ? '#0b100f' : '#fff'
 }
-const badge = (r) =>
+const badge = (r) => nameRole(r)
+  ? '<span class="roleMarkLabel">'+roleMark(r)+'<span>'+esc(r.title)+'</span></span>' :
   '<span class="badge' + (r.gradient ? ' blend' : '') + '" style="--tone:' +
   r.color + (r.gradient ? ';--end:' + r.gradient + ';--ink:' + gradientInk(r.color,r.gradient) : '') +
   '" data-badge="'+esc(r.title)+'" tabindex="0" role="button" aria-label="'+esc(r.title)+'">' +
@@ -283,22 +284,26 @@ function badgeHint(e){
 }
 for(const event of ['mouseover','click','keydown','focusin']) document.addEventListener(event,badgeHint,true)
 function nameRole(r){
-  const key=r.title.toLowerCase().replace(/[^a-z]/g,'')
-  if(['staff','moderator','admin','administrator','staffteam','owner','decayindexstaff'].includes(key))return 'staff'
-  if(['developer','dev','devteam','development','developmentteam','developers','developerteam'].includes(key))return 'dev'
-  if(['verified','verifiedmember','verifieduser'].includes(key))return 'verified'
+  return Object.hasOwn(marks,r.symbol) ? r.symbol : null
 }
 const marks={
   staff:['Staff','#ffb760','<path fill="currentColor" d="M12 1 22 5v6q0 7-10 12Q2 18 2 11V5z"/><path fill="#22180b" d="m12 5 2 4 4 .5-3 3 .6 4.5-3.6-2-3.6 2 .6-4.5-3-3L10 9z"/>'],
   dev:['Development team','#c9a7ff','<path stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none" d="m7 7-5 5 5 5m10-10 5 5-5 5M14 3 10 21"/>'],
   verified:['Verified','#54baff','<path fill="currentColor" d="M12 0l3.1 2.4 4-.1 1.1 3.9 3.3 2.3-1.3 3.6 1.3 3.8-3.3 2.2-1.2 3.8-4-.2-3 2.3-3-2.3-4 .2-1.2-3.8-3.3-2.2 1.3-3.8L.5 8.5l3.3-2.3L5 2.3l4 .1z"/><path d="m6.6 12 3.6 3.6 7-7" stroke="#071623" stroke-width="2.6" fill="none"/>']
 }
+function markIcon(key,color){
+  return '<svg aria-hidden="true" viewBox="0 0 24 24" style="color:'+color+'">'+marks[key][2]+'</svg>'
+}
+function roleMark(r){
+  const label=esc(r.title)
+  return '<span class="nameMark" tabindex="0" role="button" aria-label="'+label+'" data-badge="'+label+'">'+markIcon(r.symbol,r.color)+'</span>'
+}
 function identityMarks(u){
   const ids=JSON.parse(u.badges||'[]')
-  const keys=new Set((user?.ranks||[]).filter(r=>ids.includes(r.id)).map(nameRole))
-  if(u.id==='decayindex'){keys.add('staff');keys.add('verified')}
-  return Object.entries(marks).filter(([k])=>keys.has(k)).map(([k,[label,color,svg]])=>
-    '<span class="nameMark" tabindex="0" role="button" aria-label="'+label+'" data-badge="'+label+'" style="color:'+color+'"><svg aria-hidden="true" viewBox="0 0 24 24">'+svg+'</svg></span>').join('')
+  return Object.keys(marks).map(key=>{
+    const role=(user?.ranks||[]).find(r=>r.symbol===key && ids.includes(r.id))
+    return role ? roleMark(role) : ''
+  }).join('')
 }
 function badges(u, ranks = user.ranks) {
   const ids = JSON.parse(u.badges || '[]')
@@ -2371,7 +2376,7 @@ async function admin(section = 'members') {
     }
   } else {
     box.innerHTML =
-      '<p>Staff, Development Team and Verified appear beside names. Other roles appear below. OG goes to the first 100 members. Roles do not grant admin access.</p>' +
+      '<p>Choose a name icon to show a role beside the username. Regular icons appear below. OG goes to the first 100 members. Roles do not grant admin access.</p>' +
       '<article><b>OG · '+d.pioneers+' / 100</b><progress aria-label="Founding members" value="'+d.pioneers+'" max="100"></progress></article>' +
       btn('createRank', '＋ Create role', 'primary') +
       d.ranks
@@ -2399,9 +2404,16 @@ async function admin(section = 'members') {
       const preview = () => {
         const data = Object.fromEntries(new FormData($('rank')))
         $('rankPreview').innerHTML = badge({...data,title:data.title || 'Preview', gradient:data.blend ? data.gradient : ''})
-        $('endColour').hidden = !data.blend
+        const special=!!nameRole(data)
+        $('endColour').hidden = special || !data.blend
+        $('rank').elements.blend.closest('label').hidden=special
+        if(special)$('rank').elements.blend.checked=false
       }
-      $('rank').oninput = preview
+      $('rank').oninput = e=>{
+        if(e.target.name==='symbol' && Object.hasOwn(marks,e.target.value))
+          $('rank').elements.color.value=marks[e.target.value][1]
+        preview()
+      }
       preview()
       submit('rank', (p) => run('rank', {
         id: r.id, ...p, gradient: p.blend ? p.gradient : '', permissions: new FormData($('rank')).getAll('permissions'),

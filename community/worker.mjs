@@ -268,6 +268,25 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         AND NOT EXISTS(SELECT 1 FROM json_each(accounts.badges) WHERE value=?1)`,og)
       this.q("INSERT INTO releases VALUES('first100')")
     })
+    if (!this.one("SELECT version FROM releases WHERE version='role-marks'")) ctx.storage.transactionSync(()=>{
+      // Convert the former name-based presentation once. Membership stays on the same IDs.
+      const rows=this.q('SELECT id,title FROM ranks ORDER BY rowid')
+      for(const [symbol,title,color,aliases] of [
+        ['staff','Staff','#ffb760',['staff','staffteam','decayindexstaff','moderator','admin','administrator','owner']],
+        ['dev','Development Team','#c9a7ff',['developmentteam','devteam','developer','dev','development','developers','developerteam']],
+        ['verified','Verified','#54baff',['verified','verifiedmember','verifieduser']]
+      ]){
+        const matches=rows.map(r=>({...r,order:aliases.indexOf(r.title.toLowerCase().replace(/[^a-z]/g,''))}))
+          .filter(r=>r.order>=0).sort((a,b)=>a.order-b.order)
+        for(const r of matches)
+          this.q("UPDATE ranks SET symbol=?,color=?,gradient='' WHERE id=?",symbol,color,r.id)
+        const id=matches[0]?.id || random()
+        if(!matches.length)this.q('INSERT INTO ranks(id,title,color,symbol,fixed) VALUES(?,?,?,?,0)',id,title,color,symbol)
+        if(symbol!=='dev')this.q(`UPDATE accounts SET badges=json_insert(badges,'$[#]',?1)
+          WHERE id='decayindex' AND NOT EXISTS(SELECT 1 FROM json_each(accounts.badges) b JOIN ranks r ON b.value=r.id WHERE r.symbol=?2)`,id,symbol)
+      }
+      this.q("INSERT INTO releases VALUES('role-marks')")
+    })
     this.q(`CREATE INDEX IF NOT EXISTS bysponsor ON accounts(sponsor);
       CREATE INDEX IF NOT EXISTS bycommenter ON comments(author);
       CREATE INDEX IF NOT EXISTS byreviewer ON ratings(member);
@@ -1356,7 +1375,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         ok(typeof gradient === 'string' && (!gradient || /^#[a-f0-9]{6}$/i.test(gradient)), 'Invalid gradient', 400)
         const symbol = p.symbol ?? 'check'
         const selected = p.permissions ?? []
-        ok(['check','camera','admin','maps','forum','high','star','bolt','crown','compass','layers','people','film','heart','gem','flag','eye','moon','flame','globe','music','trophy','key','aperture'].includes(symbol) &&
+        ok(['check','camera','admin','maps','forum','high','star','bolt','crown','compass','layers','people','film','heart','gem','flag','eye','moon','flame','globe','music','trophy','key','aperture','staff','dev','verified'].includes(symbol) &&
           Array.isArray(selected) && selected.length === 0, 'Invalid icon or permissions', 400)
         const rights = JSON.stringify([...new Set(selected)])
         ok(

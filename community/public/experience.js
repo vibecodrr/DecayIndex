@@ -66,7 +66,9 @@ function adminSummary(d) {
 }
 function roleOptions(r) {
   const rights = JSON.parse(r.permissions || '[]').filter(key => key in roleGrants)
-  return '<fieldset class="preferences"><legend>Badge icon</legend><div class="symbols">' +
+  return '<fieldset class="preferences"><legend>Beside the name</legend><div class="symbols">' +
+    Object.entries(marks).map(([key,[title,color]])=>'<label title="'+title+'"><input type="radio" name="symbol" value="'+key+'" aria-label="'+title+'" '+(r.symbol===key?'checked':'')+'>'+markIcon(key,color)+'</label>').join('')+
+    '</div></fieldset><fieldset class="preferences"><legend>Below the name</legend><div class="symbols">' +
     ['check','camera','admin','maps','forum','high','star','bolt','crown','compass','layers','people','film','heart','gem','flag','eye','moon','flame','globe','music','trophy','key','aperture']
       .map(key => '<label title="' + key + '"><input type="radio" aria-label="' + key +
         '" name="symbol" value="' + key + '" ' + ((r.symbol || 'check') === key ? 'checked' : '') +

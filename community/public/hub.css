@@ -2709,3 +2709,8 @@ a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;borde
 .bio .badges .badge:has(.rankTitle){width:auto;height:30px;max-width:100%;padding:0 10px;gap:6px;border-radius:12px}
 .bio .badges .rankTitle{display:inline;font-size:12px;letter-spacing:0;text-transform:none}
 .bio .badges .badge svg{flex:none}
+
+.roleMarkLabel{display:inline-flex;align-items:center;gap:7px;font-weight:700;font-size:14px}
+.roleMarkLabel .nameMark{margin:0}
+.roleMarkLabel .nameMark svg{width:21px;height:21px}
+#rankPreview .roleMarkLabel{padding:10px}
