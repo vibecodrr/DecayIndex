@@ -1925,9 +1925,31 @@ async function profile(id = user.who) {
   })
   on('editProfile', () => editProfile(u, () => profile(u.id)))
 }
+// Public receiving details only. Never put wallet secrets here.
+const donationWallets = [
+  { coin:'BTC', network:'Bitcoin', address:'bc1qtfm7ghvp3hewnts8h9542scd7svrrpzl4ntjxw' },
+  { coin:'ETH', network:'Ethereum', address:'0x0852fed810fF7DC868caF0e43EdaAb132e071Dc8' },
+  { coin:'USDT', network:'Ethereum (ERC-20)', address:'0x0852fed810fF7DC868caF0e43EdaAb132e071Dc8' },
+  { coin:'SOL', network:'Solana', address:'uDb6b4kLX8ypKX6VFVb2AQfKQFE9LRNCanHdoVtyS88' },
+  { coin:'LTC', network:'Litecoin', address:'LXVmNiyRCCskveT9BnBSWseKtAzCR3njFb' },
+  { coin:'XRP', network:'XRP Ledger', address:'rUCT25ajas4fD7nP7ZHQcH4siro3HuE5Cv' },
+]
+const donationCheckout = ''
 function donationDetails() {
+  const checkout = /^https:\/\/link\.depay\.com\/[a-zA-Z0-9]+$/.test(donationCheckout)
+    ? ext(donationCheckout, 'Donate with DePay ↗') : ''
+  const wallets = donationWallets.map(({coin, network, address, memo}, i) =>
+    '<details><summary>' + esc(coin) + ' · ' + esc(network) + '</summary>' +
+    '<img loading="lazy" width="185" height="185" style="display:block;margin:14px auto" src="/donate/' + address + '.png" alt="' + esc(coin) + ' receiving address QR code">' +
+    '<p>Send ' + esc(coin) + ' on ' + esc(network) + ' only.' + (coin === 'XRP' && !memo ? ' No destination tag needed.' : '') + '</p>' +
+    '<code style="overflow-wrap:anywhere;user-select:all">' + esc(address) + '</code>' +
+    (memo ? '<p>Required memo or tag · <strong>' + esc(memo) + '</strong></p>' : '') +
+    btn('walletCopy' + i, 'Copy address') + '</details>'
+  ).join('')
   return '<details class="wide"><summary>Support DecayIndex</summary>' +
     '<p>Optional donations help cover hosting and keep the maps free for everyone. You get the same features either way.</p>' +
+    (checkout || wallets ? '<strong>Crypto preferred</strong><p>Check the network and address before sending. Transfers can’t be reversed.</p>' +
+      checkout + wallets + '<hr>' : '') +
     ext('https://buymeacoffee.com/decayindex', 'Donate on Buy Me a Coffee ↗') + '</details>'
 }
 function account() {
@@ -1956,6 +1978,7 @@ function account() {
       '<a class="download androidDownload" href="/android.apk" download="DecayIndex-Android.apk" aria-label="Download for Android (APK)"><span>Download for </span>Android<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v10m-4-4 4 4 4-4M3 13v3h14v-3"/></svg></a></footer>',
   )
   adaptDownload()
+  donationWallets.forEach(({address}, i) => on('walletCopy' + i, () => copyText(address)))
   on('accountMedia', () => mediaForm(false))
   bindPreferences()
   on('tourAgain', () => tour(false))
