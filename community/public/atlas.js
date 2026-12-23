@@ -1,3 +1,15 @@
+async function pylonOverview(bounds,centre){
+  const data=await atlasFile('grid/overview140.bin'),rows=[]
+  const west=bounds.getWest(),east=bounds.getEast(),south=bounds.getSouth(),north=bounds.getNorth()
+  for(let i=0;i<data.byteLength;i+=8){
+    const lat=data.getInt32(i+4,true)/1e5
+    if(lat<south||lat>north)continue
+    let lon=data.getInt32(i,true)/1e5
+    lon+=360*Math.round((centre.lng-lon)/360)
+    if(lon>=west&&lon<=east)rows.push({lat,lon})
+  }
+  return rows
+}
 async function pylonView(bounds,centre,minZoom=9){
   const west=bounds.getWest(),east=bounds.getEast()
   const intersects=(w,e)=>w<=east && e>=west
