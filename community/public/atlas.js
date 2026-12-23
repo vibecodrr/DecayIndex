@@ -15,6 +15,7 @@ function openAtlas(open) {
     '<div id="totalHigh" aria-live="polite">Loading structures…</div>'+
     '<select id="highType" aria-label="Structure type"></select>'+
     '<div class="row"><input type="search" placeholder="Filter this view" id="highFilter" aria-label="Filter structures"><select id="highOrder" aria-label="Sort"><option value="distance">Nearest</option><option value="height">Tallest</option></select></div>'+
+    '<select id="heightBand" aria-label="Minimum reported height"><option value="-1">All heights</option><option value="0">Reported heights only</option><option value="30">30 m and taller</option><option value="100">100 m and taller</option><option value="200">200 m and taller</option><option value="400">400 m and taller</option></select>'+
     '<small id="coverage"></small><div class="sourceLinks">'+
     ext('https://www.openstreetmap.org/copyright','© OpenStreetMap contributors · ODbL')+' · '+
     ext('https://www.wikidata.org/','Wikidata')+' · '+
@@ -41,13 +42,14 @@ function openAtlas(open) {
   canvas.className='atlasCanvas leaflet-zoom-hide'
   const context=canvas.getContext('2d')
   let hits=new Map()
-  function detail([y,x,k,id,height,title]) {
+  function detail([y,x,k,id,height,title,extra]) {
     const kind=index.kinds[k], label=kindName(kind)
     const source=id[0]==='Q'?'Wikidata':id[0]==='F'?'FAA · '+id.slice(1):'OpenStreetMap'
     const url=id[0]==='Q'?'https://www.wikidata.org/wiki/'+id:id[0]==='F'?
       'https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dailydof/':
       'https://www.openstreetmap.org/'+({n:'node',w:'way',r:'relation'})[id[0]]+'/'+id.slice(1)
     return {lat:y/1e5,lon:x/1e5,name:title||label,category:category(kind),height,url,
+      kind:label, source, recordId:id, extra,
       info:[title?label:'',height?height+' m':'',source].filter(Boolean).join(' · ')}
   }
   function renderList() {
@@ -124,7 +126,7 @@ function openAtlas(open) {
     if(!drawing || !list.isConnected)return
     const {chunks,overview,rows,centre}=drawing
     const summary=!!overview
-    filter.disabled=order.disabled=summary
+    filter.disabled=order.disabled=$('heightBand').disabled=summary
     filter.placeholder=summary?'Zoom in to search names':'Filter this view'
     clearDots()
     let count
@@ -135,9 +137,13 @@ function openAtlas(open) {
       const q=filter.value.trim().toLowerCase()
       const merged=new Map(rows.map(x=>[x.url,x]))
       for(const data of live.values())for(const x of data.rows){
-        if(drawing.bounds.contains([x.lat,x.lon]) && !merged.has(x.url))merged.set(x.url,x)
+        if(!drawing.bounds.contains([x.lat,x.lon]))continue
+        const old=merged.get(x.url)
+        if (!old) merged.set(x.url,x)
+        else if (!old.height && x.height) merged.set(x.url,{...old,height:x.height,source:'OpenStreetMap · live height',info:x.info})
       }
-      current=[...merged.values()].filter(x=>(type.value==='all'||type.value===x.category) &&
+      const threshold=Number($('heightBand').value)
+      current=[...merged.values()].filter(x=>(threshold<0 || (x.height>0 && x.height>=threshold)) && (type.value==='all'||type.value===x.category) &&
         (!q||(x.name+' '+x.info).toLowerCase().includes(q)))
       for(const x of current)x.distance=centre.distanceTo([x.lat,x.lon])/1000
       current.sort((a,b)=>(order.value==='height'?b.height-a.height:0)||a.distance-b.distance)
@@ -242,7 +248,7 @@ function openAtlas(open) {
   })
   on('moreHigh',()=>{limit+=40;renderList()})
   on('atlasRetry',schedule)
-  type.onchange=order.onchange=()=>{limit=30;display()}
+  type.onchange=order.onchange=$('heightBand').onchange=()=>{limit=30;display()}
   filter.oninput=()=>{clearTimeout(inputTimer);inputTimer=setTimeout(()=>{limit=30;display()},130)}
   map.on('click',pick).on('movestart zoomstart',moving).on('moveend terrainopen terrainclose resize',schedule)
   stopPlot=()=>{
@@ -256,4 +262,24 @@ function openAtlas(open) {
     map.setMinZoom(previousMin)
   }
   schedule()
+}
+
+function structureCard(x) {
+  const faa=x.recordId?.startsWith('F') && Array.isArray(x.extra)
+  const feet=faa?x.extra[3]:Math.round(x.height/.3048)
+  const location=faa?x.extra.slice(0,3).filter(Boolean).join(', '):''
+  const fields=[['Structure',x.kind],['Location',location]]
+  if(faa && x.extra[4]) fields.push(['Top above sea level',Math.round(x.extra[4]*.3048)+' m · '+x.extra[4].toLocaleString()+' ft'])
+  if(typeof x.extra==='string'){
+    const [material,design,year]=x.extra.replaceAll('_',' ').split('|')
+    fields.push(['Material',material],['Design',design],['Built',year])
+  }
+  fields.push(['Coordinates',x.lat.toFixed(5)+', '+x.lon.toFixed(5)],
+    ['From map centre',Number.isFinite(x.distance)?x.distance.toFixed(2)+' km':''],
+    ['Source',x.source],['Record',x.recordId?.startsWith('Q')?x.recordId:''])
+  return '<section class="structureCard"><small>'+(faa?'Height above ground':'Reported height')+'</small>'+
+    (x.height>0?'<div><strong>'+x.height.toLocaleString()+' m</strong> <span>'+feet.toLocaleString()+' ft</span></div>':
+    '<div class="noHeight">Not reported</div>')+
+    '<dl>'+fields.filter(([,v])=>v).map(([key,value])=>'<dt>'+key+'</dt><dd>'+esc(value)+'</dd>').join('')+
+    '</dl></section>'
 }

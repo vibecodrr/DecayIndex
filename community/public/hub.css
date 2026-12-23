@@ -2836,3 +2836,15 @@ form[aria-busy] button:disabled {cursor:progress;opacity:.72}
 #highList button {padding:12px 14px}
 #highList button span {margin-top:4px}
 #coverage {color:#c2d0c8}
+
+.structureCard {margin:16px 0; padding:18px; border:1px solid var(--line); border-radius:21px;
+  background:linear-gradient(130deg,#c7fc7716,transparent 68%),#0a1214aa}
+.structureCard small {color:var(--lime);font-size:11px;letter-spacing:.1em}
+.structureCard strong {font:700 38px/1.4 Space,system-ui;letter-spacing:-.04em}
+.structureCard span {font:600 19px Space,system-ui;color:#c7d5cc;margin-left:8px}
+.structureCard .noHeight {font:600 22px Space,system-ui;margin:7px 0}
+.structureCard dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 12px;
+  font-size:13px;line-height:1.4;border-top:1px solid var(--line);margin:10px 0 0;padding-top:14px}
+.structureCard dt {color:#bccbc2;max-width:118px}
+.structureCard dd {margin:0;text-align:right;font-weight:700;overflow-wrap:anywhere}
+#heightBand {margin-top:5px}

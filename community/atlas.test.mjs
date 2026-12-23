@@ -13,6 +13,7 @@ function bytes(name){
 test('regional records and world overview represent the same structures',()=>{
   const world=bytes(index.overview)
   assert.equal(world.length,index.total*5)
+  let reported=0
   const ids=new Set()
   const quadrants=new Set()
   for(const c of index.chunks){
@@ -26,12 +27,16 @@ test('regional records and world overview represent the same structures',()=>{
       assert.ok(Math.abs(x/1e5-c.west-world.readUInt16LE(pos+2)*(c.east-c.west)/65535)<.003)
       assert.ok(Math.abs(y)<=8505113 && Math.abs(x)<=18000000)
       assert.ok(Number.isFinite(h)&&h>=0&&typeof title==='string')
+      if(h>0)reported++
+      if(id==='Q650097')assert.equal(h,298)
+      if(id==='Q57965')assert.equal(h,634)
       assert.match(id,/^(?:[nwrQ]\d+|F[\w-]+)$/)
       assert.ok(!ids.has(id))
       ids.add(id)
       quadrants.add(Math.sign(y)+':'+Math.sign(x))
     }
   }
+  assert.equal(reported,index.withHeight)
   assert.equal(ids.size,index.total)
   for(const q of ['1:1','1:-1','-1:1','-1:-1'])assert.ok(quadrants.has(q))
 })

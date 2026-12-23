@@ -11,11 +11,11 @@ const read=p=>JSON.parse(fs.readFileSync(p,'utf8'))
 const uk=read(join(root,'uk-industrial.json'))
 const kinds=[...uk.classes,'industrial_tower','grain_elevator','radio_tower','stack','tower_crane','gantry_crane','transmission_tower','tower_structure','antenna','meteorological_mast']
 const rows=new Map(), dates={}, omitted=[]
-function add(lat,lon,kind,id,height,title){
+function add(lat,lon,kind,id,height,title,extra){
   if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85.05113||Math.abs(lon)>180||!kinds.includes(kind))return
   const h=parseFloat(height)
   rows.set(id,[Math.round(lat*1e5),Math.round(lon*1e5),kinds.indexOf(kind),id,
-    h>0 && h<2000 ? Math.round(h) : 0, String(title||'').trim().slice(0,100)])
+    h>0 && h<2000 ? Math.round(h) : 0, String(title||'').trim().slice(0,100),...(extra?[extra]:[])])
 }
 for(const [y,x,k,id,h,t] of uk.rows) add(y/1e5,x/1e5,uk.classes[k],(id<0?'w':'n')+Math.abs(id),h,t)
 dates.UK=uk.date
@@ -35,15 +35,23 @@ for(const kind of kinds){
     }
     if(excluded.has(id))continue
     const label=kind==='tower' && t['tower:type']!=='industrial'?'communication_tower':kind
-    add(c.lat,c.lon,label,id,/ft|feet|'/i.test(t.height)?parseFloat(t.height)*.3048:t.height,t.name||t['name:en'])
+    add(c.lat,c.lon,label,id,/ft|feet|'/i.test(t.height)?parseFloat(t.height)*.3048:t.height,t.name||t['name:en'],[t.material,t['crane:type']||t['tower:type'],t.start_date].map(v=>String(v||'').slice(0,48)).join('|').replace(/\|+$/,''))
   }
 }
 const nearby=new Set()
 const cell=(a,b)=>Math.round(a*2000)+':'+Math.round(b*2000)
 for(const [a,b] of rows.values()) nearby.add(cell(a/1e5,b/1e5))
+// Only normalized length measurements in metres, never raw P2048 quantities.
+const metres=new Map()
+for(const file of fs.readdirSync(process.argv[2]).filter(f=>/^metric-\d+\.json$/.test(f))){
+  for(const v of read(join(process.argv[2],file))){
+    const q=v.item.value.split('/').pop(), h=Number(v.height?.value)
+    if(h>0 && h<2000)metres.set(q,Math.max(h,metres.get(q)||0))
+  }
+}
 function wiki(y,x,id,kind,h,title){
   if(nearby.has(cell(y,x)))return
-  add(y,x,kind,id,h,title)
+  add(y,x,kind,id,metres.get(id)||0,title)
   nearby.add(cell(y,x))
 }
 for(const [y,x,t,k,id] of read(join(root,'structures.json')))wiki(y,x,id,/chimney/i.test(k)?'chimney':/crane/i.test(k)?'crane':'communication_tower',0,t)
@@ -81,7 +89,7 @@ if(fs.existsSync(faa)){
     const key=cell(+a[5],+a[6])
     if(nearby.has(key))continue
     nearby.add(key)
-    add(+a[5],+a[6],categories[a[9].trim()],'F'+a[0],Number(a[11])*.3048,'')
+    add(+a[5],+a[6],categories[a[9].trim()],'F'+a[0],Number(a[11])*.3048,'',[a[4].trim(),a[3].trim(),a[2].trim(),+a[11],+a[12]])
   }
 }
 const chunks=[],points=Buffer.alloc(rows.size*5)
@@ -114,6 +122,6 @@ function split(part){
   }
 }
 split([...rows.values()])
-const index={kinds,dates,omitted,total:rows.size,chunks,overview:write(points,'.bin')}
+const index={kinds,dates,omitted,withHeight:[...rows.values()].filter(row=>row[4]>0).length,total:rows.size,chunks,overview:write(points,'.bin')}
 fs.writeFileSync(join(dir,'index.json'),JSON.stringify(index))
 console.log(rows.size,'records',chunks.length,'parts',dates,omitted)

@@ -1674,9 +1674,7 @@ function research(high) {
     focus(x)
     popup(
       x.name,
-      '<p>' +
-        esc(x.info || x.reasons?.join(' · ')) +
-        '</p>' +
+      (high ? structureCard(x) : '<p>' + esc(x.info || x.reasons?.join(' · ')) + '</p>') +
         (x.evidence || [])
           .map(
             (e) =>

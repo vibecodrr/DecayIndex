@@ -46,6 +46,7 @@ await a('apply',aa,403)
 await a('join',aa,403)
 await a('join',{...aa,challenge,adult:false},400)
 await a('join',{...aa,challenge,terms:''},400)
+await a('join',{...aa,challenge,name:'f_u_c_k_you'},400)
 await a('join',{...aa,challenge})
 assert.equal((await a('home')).needsAgreement,false)
 await owner('acceptTerms',{adult:true,terms:'uk1'})
@@ -131,6 +132,7 @@ const profile = {
   accent: '#22ffbb',
 }
 await b('updateProfile', profile, 403)
+await a('updateProfile',{...profile,display:'f.u.c.k.you'},400)
 await owner('updateProfile', profile)
 assert.equal((await b('profile', { name })).person.display, profile.display)
 await a('follow', { name: second, on: true })

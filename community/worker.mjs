@@ -1,3 +1,4 @@
+import { inappropriateName } from './name-policy.mjs'
 import { setupMessages, direct } from './messages.mjs'
 import { initialiseCoins, change, wallet, migrate, earn } from './economy.mjs'
 import { lookup, liveRows } from './heights.mjs'
@@ -444,6 +445,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         if(a==='join')ok(p.adult===true && p.terms==='uk1','Read and accept the current terms to join.',400)
         this.rate('signin' + ip, 25, 60000)
         const name = handle(p.name)
+        if(a==='join')ok(!inappropriateName(name),'Please choose a different username. Offensive names are not allowed.',400)
         const verified = await password(name, p.proof)
         const cookie = random(),
           ch = await digest(cookie)
@@ -924,6 +926,8 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           const display = str(p.display || id, 36),
             bio = str(p.bio || '', 480, 0),
             region = str(p.region || '', 60, 0)
+          ok(!inappropriateName(display) || display===one('SELECT display FROM accounts WHERE id=?',id).display,
+            'Please choose a different display name. Offensive names are not allowed.',400)
           q(
             'UPDATE accounts SET display=?,bio=?,region=?,accent=? WHERE id=?',
             display,
