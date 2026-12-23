@@ -2848,3 +2848,6 @@ form[aria-busy] button:disabled {cursor:progress;opacity:.72}
 .structureCard dt {color:#bccbc2;max-width:118px}
 .structureCard dd {margin:0;text-align:right;font-weight:700;overflow-wrap:anywhere}
 #heightBand {margin-top:5px}
+
+.pylonDot > span { display:grid;place-items:center;border-radius:5px;transform:rotate(45deg); }
+.pylonDot > span::after { content:"!";font:bold 12px/1 system-ui;color:#142016;transform:rotate(-45deg); }

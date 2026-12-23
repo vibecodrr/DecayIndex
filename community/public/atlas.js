@@ -1,3 +1,33 @@
+async function pylonView(bounds,centre,minZoom=9){
+  const west=bounds.getWest(),east=bounds.getEast()
+  const intersects=(w,e)=>w<=east && e>=west
+  const grid=await atlasFile('grid/index.json?v=quality138')
+
+  const selected=grid.tiles.filter(([w,s])=>s+4>=bounds.getSouth()&&s<=bounds.getNorth()&&
+    [0,360,-360].some(d=>intersects(w+d,w+4+d)))
+  const zoom=map.getZoom()<minZoom||selected.length>9
+  const rows=[]
+  if(!zoom){
+    const tiles=await Promise.all(selected.map(t=>Promise.all([atlasFile('grid/'+t[3]),atlasFile('grid/'+t[4])])))
+
+    for(const [i,[view,metadata]] of tiles.entries()){
+      const [w,s,n]=selected[i]
+      if(view.byteLength!==n*11)throw Error('Incomplete tile')
+      for(let p=0;p<view.byteLength;p+=11){
+        const lat=s+(view.getUint32(p+3,true)&0xffffff)/1e5
+        if(lat<bounds.getSouth()||lat>bounds.getNorth())continue
+        let lon=w+(view.getUint32(p,true)&0xffffff)/1e5
+        lon+=360*Math.round((centre.lng-lon)/360)
+        if(lon>=west&&lon<=east)rows.push({lat,lon,category:'power',flags:metadata.getUint8(selected[i][5]+p/11)})
+      }
+    }
+  }
+
+  return {grid,zoom,rows}
+}
+function pylonWarning(){
+  popup('Electrical pylon','<p><strong>Warning: This may not be suitable for climbing.</strong></p><p>High voltage can be fatal even without direct contact. Stay clear and do not climb.</p>')
+}
 // Public, content-addressed records. Only the overview is needed at world scale.
 const atlasFiles = new Map()
 function atlasFile(file) {
@@ -50,6 +80,9 @@ function openAtlas(open) {
   const canvas=document.createElement('canvas')
   canvas.className='atlasCanvas leaflet-zoom-hide'
   const context=canvas.getContext('2d')
+  const pane=map.getPane('climbCounts')||map.createPane('climbCounts')
+  pane.style.zIndex='645'
+  pane.style.pointerEvents='none'
   let hits=new Map()
   function detail([y,x,k,id,height,title,extra]) {
     const kind=index.kinds[k], label=kindName(kind)
@@ -71,17 +104,23 @@ function openAtlas(open) {
     if(e.originalEvent?.target?.closest?.('.reliefPin,.leaflet-marker-icon'))return
     const p=e.containerPoint||e.point
     if(!p || !hits.size)return
-    let nearest, distance=256
-    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+    let nearest, distance=625
+    for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
       const bucket=hits.get((Math.floor(p.x/16)+i)*10000+Math.floor(p.y/16)+j)
       if(bucket)for(const dot of bucket){
         const d=(dot.x-p.x)**2+(dot.y-p.y)**2
-        if(d<distance){distance=d;nearest=dot}
+        if(d<distance&&d<=(dot.hit||15)**2){distance=d;nearest=dot}
       }
     }
     if(!nearest)return
     const zoom=map.getZoom()
-    if(drawing?.grid)return
+    if(nearest.n>1){
+      const target=Math.min(14,Math.floor(zoom)+3)
+      if(reliefMap)reliefMap.easeTo({center:[nearest.lon,nearest.lat],zoom:target,duration:reduced()?0:380})
+      else map.setView([nearest.lat,nearest.lon],target,{animate:!reduced()})
+      return
+    }
+    if(drawing?.grid)return pylonWarning()
     if(drawing?.tallView && nearest.record)return open(nearest.record)
     if(zoom<13 || !nearest.record)map.setView([nearest.lat,nearest.lon],Math.min(zoom+4,18))
     else if(nearest.record)open(nearest.record)
@@ -90,7 +129,7 @@ function openAtlas(open) {
   function paint(points, overview, bands) {
     const gl=reliefMap
     const {x:w,y:h}=map.getSize()
-    const host=gl?$('relief'):map.getPanes().overlayPane
+    const host=gl?$('relief'):pane
     if(canvas.parentNode!==host)host.append(canvas)
     L.DomUtil.setPosition(canvas,gl?L.point(0,0):map.containerPointToLayerPoint([0,0]))
     canvas.width=w; canvas.height=h
@@ -98,9 +137,7 @@ function openAtlas(open) {
     const origin=map.getPixelBounds().min
     const zoom=map.getZoom()
     const radius=zoom<5?1.7:zoom<9?2.2:zoom<12?2.8:4
-    // Keep a real record per screen cell. Prefer measured heights and avoid
-    // piling thousands of translucent dots over labels at continental zoom.
-    const spacing=zoom<5?14:zoom<8?16:zoom<11?13:zoom<14?10:0
+    const spacing=zoom<7?92:zoom<10?78:zoom<13?62:zoom<14?48:0
     const columns=spacing?Math.ceil(w/spacing)+1:0
     const selected=spacing?new Array(columns*(Math.ceil(h/spacing)+1)):[]
     const cells=new Map()
@@ -119,10 +156,13 @@ function openAtlas(open) {
       if(!spacing){selected.push({x,y,lat,lon,record,group});return}
       const col=Math.floor(x/spacing),row=Math.floor(y/spacing)
       const slot=row*columns+col
-      // Break equal-height ties by location so a pan keeps the same landmarks.
-      const hash=Math.imul((lat*1e5)|0,73856093)^Math.imul((lon*1e5)|0,19349663)
-      const score=rank+(hash>>>0)/4294967296
-      if(!selected[slot]||selected[slot].score<score)selected[slot]={x,y,lat,lon,record,group,score}
+      const prev=selected[slot]
+      if(!prev)selected[slot]={x,y,lat,lon,record,group,n:1}
+      else{
+        prev.n++
+        prev.x+=(x-prev.x)/prev.n
+        prev.y+=(y-prev.y)/prev.n
+      }
     }
     if(overview){
       const cats=index.kinds.map(category),threshold=Number($('heightBand').value)
@@ -136,25 +176,60 @@ function openAtlas(open) {
     }else for(const x of points)dot(x.lat,x.lon,x.category,x,x.height||0)
     context.lineWidth=zoom<9?1:1.4
     context.strokeStyle='rgba(6,20,22,.82)'
-    const visible=spacing?selected.filter(Boolean).sort((a,b)=>b.score-a.score):selected
-    const drawn=new Map()
-    for(const point of visible){
-      const {x,y,group}=point
-      if(spacing){
-        const key=Math.floor(x/spacing)+Math.floor(y/spacing)*columns
-        let overlaps=false
-        for(let j=-1;j<=1&&!overlaps;j++)for(let i=-1;i<=1;i++){
-          const other=drawn.get(key+j*columns+i)
-          if(other&&(x-other.x)**2+(y-other.y)**2<spacing*spacing*.56){overlaps=true;break}
-        }
-        if(overlaps)continue
-        drawn.set(key,point)
+    const visible=[]
+    const bins=new Map()
+    for(const point of selected){
+      if(!point)continue
+      if(point.n>1){
+        point.x=Math.max(24,Math.min(w-24,point.x))
+        point.y=Math.max(24,Math.min(h-24,point.y))
       }
+      if(spacing){
+        const key=Math.floor(point.x/spacing)*10000+Math.floor(point.y/spacing)
+        let merge
+        for(let i=-1;i<=1&&!merge;i++)for(let j=-1;j<=1&&!merge;j++){
+          const other=bins.get(key+10000*i+j)
+          if(other&&(other.x-point.x)**2+(other.y-point.y)**2<Math.min(54,spacing)**2)merge=other
+        }
+        if(merge){merge.n+=point.n;continue}
+        bins.set(key,point)
+      }
+      visible.push(point)
+    }
+    for(const point of visible){
+      const {x,y,group,n}=point
+      if(n>1){
+        const r=n<10?15:n<100?17:n<1000?19:22
+        point.hit=r+3
+        const pos=gl?gl.unproject([x,y]):map.containerPointToLatLng([x,y])
+        point.lat=pos.lat;point.lon=pos.lng
+        context.save()
+        context.beginPath()
+        context.arc(x,y,r,0,Math.PI*2)
+        const tint=context.createLinearGradient(x,y-r,x,y+r)
+        tint.addColorStop(0,'#275547')
+        tint.addColorStop(1,'#0c211c')
+        context.fillStyle=tint
+        context.shadowColor='rgba(0,0,0,.6)'
+        context.shadowBlur=7
+        context.fill()
+        context.shadowBlur=0
+        context.strokeStyle=drawing?.grid?'#ffd166':type.value==='all'?'#bdfa79':groups[group][1]
+        context.lineWidth=2
+        context.stroke()
+        context.fillStyle='#f6fff0'
+        context.textAlign='center'
+        context.textBaseline='middle'
+        context.font='bold 13px system-ui'
+        context.fillText(n.toLocaleString('en-GB'),x,y+.5,r*2-7)
+        context.restore()
+      }else{
       context.fillStyle=groups[group][1]
       context.beginPath()
       context.arc(x,y,radius,0,Math.PI*2)
       context.fill()
       context.stroke()
+      }
       const key=Math.floor(x/16)*10000+Math.floor(y/16)
       if(!cells.has(key))cells.set(key,[])
       cells.get(key).push(point)
@@ -204,11 +279,11 @@ function openAtlas(open) {
       for(const x of current)x.distance=centre.distanceTo([x.lat,x.lon])/1000
       current.sort((a,b)=>(order.value==='height'?b.height-a.height:0)||a.distance-b.distance)
       count=current.length
-      if(count>1200||drawing.tallView||map.getZoom()<12)paint(current)
+      if(count>1200||drawing.tallView||map.getZoom()<14)paint(current)
       else plotDots(pins,current,x=>x,x=>groups[x.category][1],open)
     }
     $('totalHigh').textContent=count.toLocaleString()+' in view · '+index.total.toLocaleString()+' indexed worldwide'
-    $('coverage').textContent=summary?'Dots are spaced for readability. Zoom in to see more.':drawing.status
+    $('coverage').textContent=summary?'Tap a count to zoom in. Individual dots appear at zoom 14.':drawing.status
     renderList()
     if(!count&&!summary)list.innerHTML='<p>No matches here. Try zooming out or clearing the filters.</p>'
   }
@@ -228,27 +303,8 @@ function openAtlas(open) {
       const west=bounds.getWest(),east=bounds.getEast()
       const intersects=(w,e)=>w<=east && e>=west
       if(gridMode){
-        const grid=await atlasFile('grid/index.json?v=quality138')
+        const {grid,zoom,rows}=await pylonView(bounds,centre)
         if(version!==generation)return
-        const selected=grid.tiles.filter(([w,s])=>s+4>=bounds.getSouth()&&s<=bounds.getNorth()&&
-          [0,360,-360].some(d=>intersects(w+d,w+4+d)))
-        const zoom=map.getZoom()<9||selected.length>9
-        const rows=[]
-        if(!zoom){
-          const tiles=await Promise.all(selected.map(t=>Promise.all([atlasFile('grid/'+t[3]),atlasFile('grid/'+t[4])])))
-          if(version!==generation)return
-          for(const [i,[view,metadata]] of tiles.entries()){
-            const [w,s,n]=selected[i]
-            if(view.byteLength!==n*11)throw Error('Incomplete tile')
-            for(let p=0;p<view.byteLength;p+=11){
-              const lat=s+(view.getUint32(p+3,true)&0xffffff)/1e5
-              if(lat<bounds.getSouth()||lat>bounds.getNorth())continue
-              let lon=w+(view.getUint32(p,true)&0xffffff)/1e5
-              lon+=360*Math.round((centre.lng-lon)/360)
-              if(lon>=west&&lon<=east)rows.push({lat,lon,category:'power',flags:metadata.getUint8(selected[i][5]+p/11)})
-            }
-          }
-        }
         drawing={grid,zoom,rows}
         display()
         return
@@ -258,7 +314,7 @@ function openAtlas(open) {
       const threshold=Number($('heightBand').value)
       const tallView=chunks.length>8&&threshold>=100
       const overview=chunks.length>8&&!tallView?await atlasFile(index.overview):null
-      const bands=overview?await atlasFile(index.bands):null
+      const bands=overview&&threshold>=0?await atlasFile(index.bands):null
       const rows=[]
       if(!overview){
         const parts=tallView?[await atlasFile(index.high)]:await Promise.all(chunks.map(c=>atlasFile(c.file)))
