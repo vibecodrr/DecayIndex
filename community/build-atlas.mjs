@@ -10,6 +10,7 @@ fs.mkdirSync(dir,{recursive:true})
 const read=p=>JSON.parse(fs.readFileSync(p,'utf8'))
 const uk=read(join(root,'uk-industrial.json'))
 const kinds=[...uk.classes,'industrial_tower','grain_elevator','radio_tower','stack','tower_crane','gantry_crane','transmission_tower','tower_structure','antenna','meteorological_mast']
+kinds.push('lighting_mast')
 const rows=new Map(), dates={}, omitted=[]
 function add(lat,lon,kind,id,height,title,extra){
   if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85.05113||Math.abs(lon)>180||!kinds.includes(kind))return
@@ -23,24 +24,63 @@ const excluded=new Set()
 for(const kind of kinds){
   const file=join(process.argv[2],'osm-'+kind+'.json')
   if(!fs.existsSync(file)){if(uk.classes.includes(kind))omitted.push(kind);continue}
+  importOsm(file,kind,kind)
+}
+const regions=join(process.argv[2],'regions')
+if(fs.existsSync(regions))for(const file of fs.readdirSync(regions).sort()){
+  const kind=file.split('-').pop().replace(/\.json$/,'')
+  if(kinds.includes(kind))importOsm(join(regions,file),kind,file.slice(0,-5))
+}
+function importOsm(file,kind,key){
   const d=read(file)
-  dates[kind]=d.osm3s.timestamp_osm_base.slice(0,10)
-  if(d.remark)omitted.push(kind+' (partial)')
+  const stamp=d.osm3s.timestamp_osm_base
+  dates[key]=/^\d{4}-\d\d-\d\d/.test(stamp)?stamp.slice(0,10):'sequence '+stamp
+  if(d.remark)omitted.push(key+' (partial)')
   for(const e of d.elements){
     const t=e.tags||{}, c=e.center||e, id=e.type[0]+e.id
-    if(t.military||t.demolished==='yes'||t.disused==='yes'||['private','no','military','restricted'].includes(t.access)){
+    if(t.military||t.landuse==='military'||t.access==='customers'||t.abandoned==='yes'||t.location==='roof'||t.location==='rooftop'||t.demolished==='yes'||t.disused==='yes'||['private','no','military','restricted'].includes(t.access)){
       rows.delete(id)
       excluded.add(id)
       continue
     }
     if(excluded.has(id))continue
-    const label=kind==='tower' && t['tower:type']!=='industrial'?'communication_tower':kind
-    add(c.lat,c.lon,label,id,/ft|feet|'/i.test(t.height)?parseFloat(t.height)*.3048:t.height,t.name||t['name:en'],[t.material,t['crane:type']||t['tower:type'],t.start_date].map(v=>String(v||'').slice(0,48)).join('|').replace(/\|+$/,''))
+    const type=t['tower:type']
+    const h=parseFloat(String(t.height).replace(',','.'))*(/ft|feet|'/i.test(t.height) ? .3048 : 1)
+    let label=kind
+    if(kind==='tower'||kind==='mast'){
+      if(type==='lighting'){
+        if(!(h>=25)){rows.delete(id);continue}
+        label='lighting_mast'
+      }else if(['siren','advertising','popinjay','lightning_protection'].includes(type)){
+        rows.delete(id);continue
+      }else if(type==='industrial')label='industrial_tower'
+      else if(type==='meteorological'||type==='monitoring')label='meteorological_mast'
+      else if(kind==='tower')label='communication_tower'
+    }
+    add(c.lat,c.lon,label,id,h,t.name||t['name:en'],[t.material,t['crane:type']||type,t.start_date].map(v=>String(v||'').slice(0,48)).join('|').replace(/\|+$/,''))
   }
 }
 const nearby=new Set()
 const cell=(a,b)=>Math.round(a*2000)+':'+Math.round(b*2000)
 for(const [a,b] of rows.values()) nearby.add(cell(a/1e5,b/1e5))
+// ANFR lists a support once per radio station. Keep a single physical support.
+const supports=join(process.argv[2],'SUP_SUPPORT.txt')
+if(fs.existsSync(supports)){
+  const types={4:'water_tower',11:'mast',12:'mast',21:'communication_tower',22:'communication_tower',23:'communication_tower',24:'mast',25:'communication_tower',26:'communication_tower',31:'silo',33:'radio_tower',42:'mast'}
+  const {createInterface}=await import('node:readline')
+  for await(const line of createInterface({input:fs.createReadStream(supports),crlfDelay:Infinity})){
+    const a=line.split(';'), kind=types[a[2]]
+    if(!kind||!/^\d+$/.test(a[0])||a[6]!=='N'||!['E','W'].includes(a[10]))continue
+    const coord=i=>+a[i]+a[i+1]/60+a[i+2]/3600
+    const y=coord(3),x=coord(7)*(a[10]==='W'?-1:1),h=Number(a[11].replace(',','.'))
+    if(!(y>=41&&y<=52&&x>=-6&&x<=10&&h>=10&&h<500))continue
+    const key=cell(y,x)
+    if(nearby.has(key)||rows.has('A'+a[0]))continue
+    nearby.add(key)
+    add(y,x,kind,'A'+a[0],h,'')
+  }
+  dates.ANFR='2026-11-30'
+}
 // Only normalized length measurements in metres, never raw P2048 quantities.
 const metres=new Map()
 for(const file of fs.readdirSync(process.argv[2]).filter(f=>/^metric-\d+\.json$/.test(f))){

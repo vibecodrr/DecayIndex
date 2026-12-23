@@ -1948,6 +1948,8 @@ function donationDetails() {
   ).join('')
   return '<details class="wide"><summary>Support DecayIndex</summary>' +
     '<p>Optional donations help cover hosting and keep the maps free for everyone. You get the same features either way.</p>' +
+    '<p>Already donated? Once the owner verifies your donation, you can receive the Donator heart badge on your profile.</p>' +
+    btn('verifyGift','Request Donator badge') +
     (checkout || wallets ? '<strong>Crypto preferred</strong><p>Check the network and address before sending. Transfers can’t be reversed.</p>' +
       checkout + wallets + '<hr>' : '') +
     ext('https://buymeacoffee.com/decayindex', 'Donate on Buy Me a Coffee ↗') + '</details>'
@@ -1978,6 +1980,7 @@ function account() {
       '<a class="download androidDownload" href="/android.apk" download="DecayIndex-Android.apk" aria-label="Download for Android (APK)"><span>Download for </span>Android<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v10m-4-4 4 4 4-4M3 13v3h14v-3"/></svg></a></footer>',
   )
   adaptDownload()
+  on('verifyGift', () => supportForm('Donation verification'))
   donationWallets.forEach(({address}, i) => on('walletCopy' + i, () => copyText(address)))
   on('accountMedia', () => mediaForm(false))
   bindPreferences()
@@ -2780,7 +2783,7 @@ async function badgeGuide(){
     const has=pos>0 && posterTier(pos)===i
     return row(r,['Rank first.','Rank second through fifth.','Rank sixth through tenth.'][i],has?'#'+pos:'Ranked',has)
   }).join('')
-  const roles=ranks.map(r=>row(r,r.title.trim().toLowerCase()==='og'?'Automatically awarded to the first 100 members.':r.title.toLowerCase()==='media'?'Apply with your social username from your profile. The owner reviews applications.':'Assigned by the owner. This role has no automatic unlock.',
+  const roles=ranks.map(r=>row(r,r.title.trim().toLowerCase()==='donator'?'Donate, then request verification under Account settings → Support DecayIndex. The owner awards this badge after review.':r.title.trim().toLowerCase()==='og'?'Automatically awarded to the first 100 members.':r.title.toLowerCase()==='media'?'Apply with your social username from your profile. The owner reviews applications.':'Assigned by the owner. This role has no automatic unlock.',
     active.includes(r.id)?'Assigned':r.title.trim().toLowerCase()==='og'?'First 100':'By owner',active.includes(r.id))).join('')
   panel('badges','<section class="badgeBook"><div class="bookHead"><small>YOUR COLLECTION</small><h1>Badges</h1><b>'+count+' of 7 achievements</b><progress value="'+count+'" max="7"></progress></div>'+
     '<h2>Achievements</h2>'+earned.map(([yes,title,symbol,color],i)=>row({title:title.split(' · ')[0],symbol,color},instructions[i],yes?'Earned':(progress[i]||0)+' / '+goals[i],yes)).join('')+

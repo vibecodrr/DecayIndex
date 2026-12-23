@@ -29,6 +29,7 @@ function supportForm(type='Safety'){
   popup(erase?'Request deletion':'Contact the owner',form('supportForm',
     (erase?'<p>Ask the owner to erase your account and personal data. This sends a request for review. Your account stays active until action is taken. Include an optional contact address if you want a reply after closure.</p>'+
     field('confirm','Type your username without @',24):
+    type==='Donation verification'?'<input type="hidden" name="category" value="Donation verification"><h3>Donator badge</h3><p>Send your Buy Me a Coffee receipt reference or crypto network and transaction ID, with the date and amount. A public transaction ID alone does not prove ownership. The owner may ask for additional proof. Never send recovery phrases, private keys or card details.</p>':
     '<label>Reason<select name="category">'+['Safety','Copyright','Appeal','Privacy complaint','Access','Correction','Objection'].map(k=>'<option>'+k+'</option>').join('')+'</select></label>')+
     '<label>Details'+(erase?' · optional':'')+'<textarea maxlength="1400" name="details" '+(erase?'':'required')+'></textarea></label>'+
     '<p>Only include what the owner needs. No passwords, keys or illegal media. For a report include the username, date and page link. Check My requests for a reply.</p>',
@@ -64,9 +65,9 @@ async function requestQueue(box,reports=false){
   box.innerHTML=(reports?'<p>Open reports · Safety first. Replies close the report and appear in My reports.</p>':'<p>Check email too. Acknowledge privacy complaints within 30 days and normally answer rights requests within one month. Responding closes a ticket and does not delete data. Keep a separate record of action taken.</p>')+
     (d.items.map(t=>requestCard(t,true)).join('')||'<p>No open requests.</p>')
   for(const t of d.items)on('case'+t.id,()=>{
-    popup('Reply to @'+t.who,form('answerCase','<p>'+esc(t.category)+' · '+esc(t.details)+'</p><label>Reply shown to the sender<textarea required maxlength="1400" name="answer"></textarea></label><p>Complete the requested action or explain the decision and how to challenge it before closing.</p>','Reply & close'))
+    popup('Reply to @'+t.who,form('answerCase','<p>'+esc(t.category)+' · '+esc(t.details)+'</p>'+(t.category==='Donation verification'?'<label><input type="checkbox" name="grant" value="yes"> I verified this donation and the sender. Award the Donator badge.</label>':'')+'<label>Reply shown to the sender<textarea required maxlength="1400" name="answer"></textarea></label><p>Complete the requested action or explain the decision and how to challenge it before closing.</p>','Reply & close'))
     submit('answerCase',async p=>{
-      await api('respondRequest',{id:t.id,answer:p.answer})
+      await api('respondRequest',{id:t.id,answer:p.answer,awardDonator:p.grant==="yes"})
       $('modal').close()
       await admin(reports?'reports':'requests')
     })

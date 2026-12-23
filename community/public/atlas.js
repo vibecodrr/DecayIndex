@@ -19,7 +19,7 @@ function openAtlas(open) {
     '<small id="coverage"></small><div class="sourceLinks">'+
     ext('https://www.openstreetmap.org/copyright','© OpenStreetMap contributors · ODbL')+' · '+
     ext('https://www.wikidata.org/','Wikidata')+' · '+
-    ext('https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dailydof/','FAA')+'</div>'+
+    ext('https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dailydof/','FAA')+' · '+ext('https://www.data.gouv.fr/datasets/donnees-sur-les-installations-radioelectriques-de-plus-de-5-watts-1','ANFR · Nov 2026')+'</div>'+
     '<p class="mapHint">Survey records vary by region and may be outdated. For viewing from public places only. Do not climb or enter infrastructure.</p>'+
     '<div id="highList"></div>'+btn('moreHigh','Show more')+btn('atlasRetry','Retry catalogue'))
   const groups = {
@@ -27,7 +27,7 @@ function openAtlas(open) {
     stacks:['Chimneys & stacks','#ff897a'],water:['Water & cooling towers','#73dbff'],
     silos:['Silos & grain elevators','#dbc0ff'],power:['Transmission towers','#fedb91'],other:['Other towers','#91cfff'],
   }
-  const category = k => /crane/.test(k)?'cranes':/radio|mast|communication|antenna/.test(k)?'radio':
+  const category = k => k==='lighting_mast'?'other':/crane/.test(k)?'cranes':/radio|mast|communication|antenna/.test(k)?'radio':
     /stack|chimney/.test(k)?'stacks':/water|cooling/.test(k)?'water':/silo|elevator/.test(k)?'silos':
     k==='transmission_tower'?'power':'other'
   const kindName = k => k==='tower_structure'?'Tower':k[0].toUpperCase()+k.slice(1).replaceAll('_',' ')
@@ -44,8 +44,8 @@ function openAtlas(open) {
   let hits=new Map()
   function detail([y,x,k,id,height,title,extra]) {
     const kind=index.kinds[k], label=kindName(kind)
-    const source=id[0]==='Q'?'Wikidata':id[0]==='F'?'FAA · '+id.slice(1):'OpenStreetMap'
-    const url=id[0]==='Q'?'https://www.wikidata.org/wiki/'+id:id[0]==='F'?
+    const source=id[0]==='A'?'ANFR · '+id.slice(1):id[0]==='Q'?'Wikidata':id[0]==='F'?'FAA · '+id.slice(1):'OpenStreetMap'
+    const url=id[0]==='A'?'https://www.data.gouv.fr/datasets/donnees-sur-les-installations-radioelectriques-de-plus-de-5-watts-1':id[0]==='Q'?'https://www.wikidata.org/wiki/'+id:id[0]==='F'?
       'https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dailydof/':
       'https://www.openstreetmap.org/'+({n:'node',w:'way',r:'relation'})[id[0]]+'/'+id.slice(1)
     return {lat:y/1e5,lon:x/1e5,name:title||label,category:category(kind),height,url,
@@ -85,6 +85,15 @@ function openAtlas(open) {
     const scale=map.options.crs.scale(map.getZoom())
     const origin=map.getPixelBounds().min
     const radius=map.getZoom()<6?1:map.getZoom()<10?2:4
+    // Batch dense world views into one canvas write instead of a draw call per dot.
+    const image=radius===1&&w&&h&&w*h<=4000000?context.createImageData(w,h):null
+    const pixels=image&&new Uint32Array(image.data.buffer)
+    const palette={}
+    if(image)for(const [id,[,hex]] of Object.entries(groups)){
+      if(id==='all')continue
+      palette[id]=new Uint32Array(new Uint8Array([parseInt(hex.slice(1,3),16),
+        parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16),255]).buffer)[0]
+    }
     const cells=new Map()
     let count=0
     function dot(lat,lon,group,record) {
@@ -98,9 +107,15 @@ function openAtlas(open) {
       }
       if(x<0||x>w||y<0||y>h)return
       count++
-      context.fillStyle=groups[group][1]
-      if(radius===1)context.fillRect(Math.round(x)-1,Math.round(y)-1,2,2)
-      else {context.beginPath();context.arc(x,y,radius,0,Math.PI*2);context.fill()}
+      if(pixels){
+        const col=Math.round(x),row=Math.round(y),pos=row*w+col,color=palette[group]
+        if(col>0){pixels[pos-1]=color;pixels[pos-w-1]=color}
+        if(col<w){pixels[pos]=color;pixels[pos-w]=color}
+      }else{
+        context.fillStyle=groups[group][1]
+        if(radius===1)context.fillRect(Math.round(x)-1,Math.round(y)-1,2,2)
+        else {context.beginPath();context.arc(x,y,radius,0,Math.PI*2);context.fill()}
+      }
       const key=Math.floor(x/16)*10000+Math.floor(y/16)
       if(!cells.has(key))cells.set(key,{x,y,lat,lon,record})
     }
@@ -113,6 +128,7 @@ function openAtlas(open) {
           c.west+overview.getUint16(i+2,true)*(c.east-c.west)/65535,group)
       }
     }else for(const x of points)dot(x.lat,x.lon,x.category,x)
+    if(image)context.putImageData(image,0,0)
     hits=cells
     return count
   }
@@ -135,7 +151,7 @@ function openAtlas(open) {
       count=paint(chunks,overview)
     }else{
       const q=filter.value.trim().toLowerCase()
-      const merged=new Map(rows.map(x=>[x.url,x]))
+      const merged=new Map(rows.map(x=>[x.recordId?.startsWith('A')||x.recordId?.startsWith('F')?x.recordId:x.url,x]))
       for(const data of live.values())for(const x of data.rows){
         if(!drawing.bounds.contains([x.lat,x.lon]))continue
         const old=merged.get(x.url)

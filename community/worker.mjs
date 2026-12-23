@@ -277,6 +277,11 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         this.q('DELETE FROM ranks WHERE fixed=1')
       })
     }
+    if (!this.one("SELECT version FROM releases WHERE version='donator135'")) ctx.storage.transactionSync(()=>{
+      if(!this.one("SELECT id FROM ranks WHERE lower(trim(title))='donator'"))
+        this.q("INSERT INTO ranks(id,title,color,gradient,symbol,fixed) VALUES('donator135','Donator','#ff96bb','#ffd393','heart',0)")
+      this.q("INSERT INTO releases VALUES('donator135')")
+    })
     if (!this.one("SELECT version FROM releases WHERE version='first100'")) ctx.storage.transactionSync(()=>{
       this.q("CREATE TABLE pioneers(id TEXT PRIMARY KEY)")
       this.q("INSERT INTO pioneers SELECT id FROM accounts WHERE id<>'decayindex' ORDER BY created,rowid LIMIT 100")
@@ -541,7 +546,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       if(a==='myRequests') return reply({items:q('SELECT * FROM requests WHERE who=? ORDER BY id DESC LIMIT 50',who)})
       if(a==='supportRequest'){
         this.rate('support:'+who,10,3600000)
-        ok(['Erasure','Access','Correction','Objection','Safety','Copyright','Appeal','Bug','Content','Privacy complaint'].includes(p.category),'Choose a request type',400)
+        ok(['Erasure','Access','Correction','Objection','Safety','Copyright','Appeal','Bug','Content','Privacy complaint','Donation verification'].includes(p.category),'Choose a request type',400)
         const details=str(p.details||'',1400,p.category==='Erasure'?0:1)
         if(p.category==='Erasure')ok(p.confirm===who,'Type your username to confirm',400)
         const item=one('INSERT INTO requests(who,category,details,created) VALUES(?,?,?,?) RETURNING id',who,p.category,details,now)
@@ -559,8 +564,20 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       if(a==='respondRequest'){
         ok(owner)
         ok(Number.isSafeInteger(p.id),'Invalid request',400)
-        ok(one('UPDATE requests SET resolved=?,answer=? WHERE id=? AND resolved IS NULL RETURNING id',now,str(p.answer,1400),p.id),'Already closed',409)
-        return reply({})
+        return tx(()=>{
+          const ticket=one('UPDATE requests SET resolved=?,answer=? WHERE id=? AND resolved IS NULL RETURNING who,category',now,str(p.answer,1400),p.id)
+          ok(ticket,'Already closed',409)
+          if(p.awardDonator===true){
+            ok(ticket.category==='Donation verification','Wrong request type',400)
+            const rank=one("SELECT id FROM ranks WHERE lower(trim(title))='donator'")
+            const account=one('SELECT badges FROM accounts WHERE id=?',ticket.who)
+            ok(rank && account,'Check the Donator role and account first.',409)
+            const badges=[...new Set([...JSON.parse(account.badges),rank.id])]
+            ok(badges.length<=12,'Remove a role first. Maximum 12.',409)
+            q('UPDATE accounts SET badges=? WHERE id=?',JSON.stringify(badges),ticket.who)
+          }
+          return reply({})
+        })
       }
       if(a.startsWith('dm'))return reply(direct({q,one,p,who,ok,str,handle,tx,now,rate:this.rate.bind(this)}))
       if (['email','resetLink','backupKey','revokeOthers'].includes(a)) {

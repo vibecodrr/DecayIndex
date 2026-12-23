@@ -30,7 +30,7 @@ test('regional records and world overview represent the same structures',()=>{
       if(h>0)reported++
       if(id==='Q650097')assert.equal(h,298)
       if(id==='Q57965')assert.equal(h,634)
-      assert.match(id,/^(?:[nwrQ]\d+|F[\w-]+)$/)
+      assert.match(id,/^(?:[nwrQA]\d+|F[\w-]+)$/)
       assert.ok(!ids.has(id))
       ids.add(id)
       quadrants.add(Math.sign(y)+':'+Math.sign(x))
