@@ -1982,18 +1982,6 @@ summary {
   animation: glide 0.42s var(--ease);
 }
 
-.cluster {
-  display: grid;
-  place-items: center;
-  background: #18251ced;
-  color: #dafe9e;
-  border: 2px solid #d1ff85;
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 5px #c9ff7f25,
-    0 5px 14px #0006;
-  font: 700 14px Space;
-}
 #coverage {
   display: block;
   font-size: 11px;
@@ -2456,7 +2444,6 @@ dialog[open]::backdrop { animation: veil .28s ease-out; }
   transition:none; color:#101611; font-weight:800;
 }
 #relief .reliefPin::after { content:''; position:absolute; inset:-6px; }
-#relief .reliefPin:not(:empty) { min-width:36px; height:36px; padding:0 5px; }
 #relief .reliefPin:hover { border-color:white; }
 
 .badge.blend {
@@ -2794,9 +2781,6 @@ form[aria-busy] button:disabled {cursor:progress;opacity:.72}
 #viewer .photoNav button:active {background:#ffffff25}
 #viewer img {touch-action:pan-y pinch-zoom}
 
-#app .spotCluster {color:var(--lime);border-color:var(--lime);font-size:13px}
-#app .spotCluster b {pointer-events:none}
-#app .spotCluster:focus-visible {outline:2px solid white;outline-offset:3px}
 #app:not(.full) #panel .mapSummary h2 {margin:0}
 #app #panel .mapActions button {min-height:40px}
 #app #panel .mapPicker select {text-overflow:ellipsis}

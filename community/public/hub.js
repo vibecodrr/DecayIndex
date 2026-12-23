@@ -1056,13 +1056,13 @@ function bindLocation() {
   })
   window.addEventListener('pagehide',stopLocation)
 }
-let stopClusters
+let stopPlot
 function panel(k, html, clear = true, path) {
   if (!['maps','high','finder','places'].includes(k)) closeTerrain()
   if (!['maps','high','finder'].includes(k)) stopLocation?.()
   clearInterval(dmTimer)
-  stopClusters?.()
-  stopClusters = null
+  stopPlot?.()
+  stopPlot = null
   go(
     path ||
       '/' +
@@ -1164,6 +1164,35 @@ function pinIcon(color) {
   const dot = document.createElement('span')
   dot.style.backgroundColor = color
   return L.divIcon({className: 'spotDot', iconSize: [18, 18], html: dot})
+}
+// Keep one dot per location. Large sets share Leaflet's canvas instead of hundreds of DOM nodes.
+function plotDots(pins, rows, point, colour, open) {
+  const bounds = reliefMap ? L.latLngBounds(
+    reliefMap.getBounds().toArray().map(([lng,lat]) => [lat,lng])
+  ).pad(.15) : map.getBounds().pad(.4)
+  const visible = new Set()
+  for (const row of rows) {
+    const x = point(row)
+    if (!bounds.contains([x.lat,x.lon])) continue
+    visible.add(x)
+    if (pins.has(x)) continue
+    const color = colour(row)
+    const select = () => open(x)
+    if (rows.length <= 250) {
+      pins.set(x,marker(x,select,color))
+      continue
+    }
+    const title = document.createElement('span')
+    title.textContent = x.title || x.name
+    pins.set(x,L.circleMarker([x.lat,x.lon], {
+      radius:6, weight:1.5, color:'#142016', fillColor:color, fillOpacity:1,
+      bubblingMouseEvents:false,
+    }).addTo(layer).bindTooltip(title).on('click',select))
+  }
+  for (const [x,pin] of pins) if (!visible.has(x)) {
+    layer.removeLayer(pin)
+    pins.delete(x)
+  }
 }
 function marker(x, fn, color = '#c3ef87') {
   const title = document.createElement('span')
@@ -3288,7 +3317,7 @@ if (
 }
 
 function renderStructures(box, d, params, view, n) {
-  stopClusters?.()
+  stopPlot?.()
   const names = {
     all: 'All structures',
     cranes: 'Cranes',
@@ -3319,64 +3348,9 @@ function renderStructures(box, d, params, view, n) {
     first.forEach((x, i) => on('h' + i, () => view(x)))
     $('moreHigh').hidden = visible.length <= limit
   }
+  const pins = new Map()
   function plot() {
-    if (sequence !== n) return
-    layer.clearLayers()
-    const groups = [],
-      z = map.getZoom(),
-      gap = innerWidth <= 820 ? 62 : 53
-    const boundsOnScreen = reliefMap ? L.latLngBounds(
-      reliefMap.getBounds().toArray().map(([lng,lat]) => [lat,lng])
-    ).pad(.15) : map.getBounds().pad(.35)
-    for (const x of visible) {
-      if (!boundsOnScreen.contains([x.lat, x.lon])) continue
-      const p = map.project([x.lat, x.lon], z)
-      let nearest,
-        dist = gap * gap
-      for (const g of groups) {
-        const d = (p.x - g.point.x) ** 2 + (p.y - g.point.y) ** 2
-        if (d < dist) {
-          dist = d
-          nearest = g
-        }
-      }
-      if (nearest) nearest.items.push(x)
-      else groups.push({ point: p, items: [x] })
-    }
-    for (const { items: g } of groups) {
-      const x = g[0]
-      if (g.length === 1) {
-        marker(x, () => view(x), palette[x.category])
-        continue
-      }
-      const points = g.map((y) => [y.lat, y.lon])
-      const bounds = L.latLngBounds(points)
-      const icon = L.divIcon({
-        className: 'cluster',
-        iconSize: [38, 38],
-        html: '<b>' + g.length + '</b>',
-      })
-      L.marker([x.lat, x.lon], {
-        icon,
-        bubblingMouseEvents: false,
-        title: g.length + ' structures',
-      })
-        .on('click', () => {
-          if (z < 18) {
-            map.flyTo(bounds.getCenter(), Math.min(z + 3, 18), {
-              duration: 0.6,
-              animate: !reduced(),
-            })
-            return
-          }
-          popup(
-            'Structures here',
-            g.map((v, i) => item('closeHigh' + i, v.name, v.info)).join(''),
-          )
-          g.forEach((v, i) => on('closeHigh' + i, () => view(v)))
-        })
-        .addTo(layer)
-    }
+    if (sequence === n) plotDots(pins, visible, x => x, x => palette[x.category], view)
   }
   function draw(fit = false, keepPage = false) {
     if (n !== sequence) return
@@ -3440,7 +3414,7 @@ function renderStructures(box, d, params, view, n) {
     listPage()
   })
   map.on('moveend', plot)
-  stopClusters = () => map.off('moveend', plot)
+  stopPlot = () => map.off('moveend', plot)
   draw(true)
   revealResults(box)
   const status = $('coverage'),

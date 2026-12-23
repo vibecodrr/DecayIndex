@@ -149,52 +149,8 @@ function bindFilters(spots, m) {
     text:[x.title,x.note,'@'+x.author].join(' ').toLowerCase(),
   }))
   let results, shown, pending
-  // Cells are anchored to world pixels so groups stay together on a short pan.
   function plot() {
-    const zoom = map.getZoom(), bounds = map.getBounds().pad(.45)
-    const groups = new Map(), visible = new Set()
-    const size = zoom < 14 ? 48 : zoom < 17 ? 32 : 16
-    for (const entry of results) {
-      const {lat,lon} = entry.x
-      if (!bounds.contains([lat,lon])) continue
-      const p = map.project([lat,lon], zoom)
-      const cell = Math.floor(p.x/size)+':'+Math.floor(p.y/size)
-      if (!groups.has(cell)) groups.set(cell,[])
-      groups.get(cell).push(entry)
-    }
-    for (const group of groups.values()) {
-      const {x,colour} = group[0]
-      const key = group.length === 1 ? x.id : group.map(e => e.x.id).join(':')
-      visible.add(key)
-      if (pins.has(key)) continue
-      if (group.length === 1) {
-        pins.set(key,marker(x, () => placePage(x.id), colour))
-        continue
-      }
-      const centre = L.latLngBounds(group.map(e=>[e.x.lat,e.x.lon])).getCenter()
-      const pin = L.marker(centre, {
-        icon:L.divIcon({className:'cluster spotCluster',iconSize:[36,36],html:'<b>'+group.length+'</b>'}),
-        title:group.length+' spots', bubblingMouseEvents:false,
-      }).on('click', () => {
-        if (innerWidth <= 820) $('grip')?.dispatchEvent(new Event('lower'))
-        const z = map.getZoom()
-        if (z < 18) {
-          map.flyTo(centre, Math.min(z+3,18), {animate:!reduced(),duration:.48})
-          return
-        }
-        popup('Spots here',group.map(({x},i) =>
-          item('nearPin'+i,x.title,riskNames[x.risk || 0]+' · @'+x.author)).join(''))
-        group.forEach(({x},i)=>on('nearPin'+i,()=>{
-          $('modal').close()
-          placePage(x.id)
-        }))
-      }).addTo(layer)
-      pins.set(key,pin)
-    }
-    for (const [key,pin] of pins) if (!visible.has(key)) {
-      layer.removeLayer(pin)
-      pins.delete(key)
-    }
+    plotDots(pins, results, entry => entry.x, entry => entry.colour, x => placePage(x.id))
   }
   function more() {
     const batch = results.slice(shown,shown+40)
@@ -256,7 +212,7 @@ function bindFilters(spots, m) {
   })
   draw()
   map.on('moveend',plot)
-  stopClusters = () => {
+  stopPlot = () => {
     cancelAnimationFrame(pending)
     map.off('moveend', plot)
   }
@@ -322,7 +278,6 @@ function refreshRelief() {
       const label = point.options.title || point.getTooltip()?.getContent()?.textContent || 'My location'
       button.title = label
       button.setAttribute('aria-label', label)
-      if (point instanceof L.Marker && !point.options.fillColor) button.textContent = parseInt(label,10) || ''
       button.onclick = e => {
         e.stopPropagation()
         clearTimeout(pendingPick)
