@@ -10,13 +10,13 @@ fs.mkdirSync(dir,{recursive:true})
 const read=p=>JSON.parse(fs.readFileSync(p,'utf8'))
 const uk=read(join(root,'uk-industrial.json'))
 const kinds=[...uk.classes,'industrial_tower','grain_elevator','radio_tower','stack','tower_crane','gantry_crane','transmission_tower','tower_structure','antenna','meteorological_mast']
-kinds.push('lighting_mast')
+kinds.push('lighting_mast','guyed_mast')
 const rows=new Map(), dates={}, omitted=[]
 function add(lat,lon,kind,id,height,title,extra){
   if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85.05113||Math.abs(lon)>180||!kinds.includes(kind))return
   const h=parseFloat(height)
   rows.set(id,[Math.round(lat*1e5),Math.round(lon*1e5),kinds.indexOf(kind),id,
-    h>0 && h<2000 ? Math.round(h) : 0, String(title||'').trim().slice(0,100),...(extra?[extra]:[])])
+    h>0 && h<=650 ? Math.round(h) : 0, String(title||'').trim().slice(0,100),...(extra?[extra]:[])])
 }
 for(const [y,x,k,id,h,t] of uk.rows) add(y/1e5,x/1e5,uk.classes[k],(id<0?'w':'n')+Math.abs(id),h,t)
 dates.UK=uk.date
@@ -57,6 +57,7 @@ function importOsm(file,kind,key){
       else if(type==='meteorological'||type==='monitoring')label='meteorological_mast'
       else if(kind==='tower')label='communication_tower'
     }
+    if(label==='mast'&&/guyed/.test(t['tower:construction']||t['mast:construction']||''))label='guyed_mast'
     add(c.lat,c.lon,label,id,h,t.name||t['name:en'],[t.material,t['crane:type']||type,t.start_date].map(v=>String(v||'').slice(0,48)).join('|').replace(/\|+$/,''))
   }
 }
@@ -118,6 +119,46 @@ for(const name of ['radiotypes-11166728.json','other-types-1536423.json']){
     wiki(y,x,row.item.value.split('/').pop(),kind,row.height?.value,row.name?.value)
   }
 }
+// Join the public FCC construction register to nearby mapped towers, including
+// adjacent grid cells. Keep FCC registration IDs, never registrant information.
+const registrations=join(process.argv[2],'fcc-heights.json')
+const fccGrid=new Map()
+function registrationAt(y,x,h){
+  const a=Math.round(y*1000),b=Math.round(x*1000)
+  for(let i=a-1;i<=a+1;i++)for(let j=b-2;j<=b+2;j++){
+    const items=fccGrid.get(i*1e6+j)
+    if(items)for(const item of items){
+      const m=111320*Math.hypot(y-item[0],(x-item[1])*Math.cos(y*Math.PI/180))
+      if(m<=25||m<=85&&h&&Math.abs(h-item[3])<12)return item
+    }
+  }
+}
+if(fs.existsSync(registrations)){
+  const fcc=read(registrations)
+  dates.FCC=fcc.date
+  const records=[]
+  for(const item of fcc.rows.sort((a,b)=>b[3]-a[3])){
+    const [y,x,id,h]=item
+    if(registrationAt(y,x,h))continue
+    const key=Math.round(y*1000)*1e6+Math.round(x*1000)
+    if(!fccGrid.has(key))fccGrid.set(key,[])
+    fccGrid.get(key).push(item)
+    records.push(item)
+  }
+  for(const [y,x,k,id,h,title] of rows.values()){
+    if(!/^(communication_tower|radio_tower|mast|guyed_mast|tower|antenna)$/.test(kinds[k]))continue
+    const match=registrationAt(y/1e5,x/1e5,h)
+    if(match){
+      if(title&&!match[7])match[7]=title
+      rows.delete(id)
+    }
+  }
+  for(const [y,x,id,h,type,town,state,name] of records){
+    const kind=type==='GTOWER'?'guyed_mast':type==='MAST'?'mast':'communication_tower'
+    add(y,x,kind,'R'+id,h,name||[town,state].filter(Boolean).join(', '),'|'+type)
+    nearby.add(cell(y,x))
+  }
+}
 const faa=join(process.argv[2],'DOF.CSV')
 if(fs.existsSync(faa)){
   const categories={STACK:'stack',TOWER:'tower_structure','T-L TWR':'transmission_tower',ANTENNA:'antenna',
@@ -126,12 +167,14 @@ if(fs.existsSync(faa)){
   for await(const line of createInterface({input:fs.createReadStream(faa),crlfDelay:Infinity})){
     const a=line.split(',')
     if(a.length!==19||!Object.hasOwn(categories,a[9].trim())||a[17]==='D')continue
+    if(a[9].trim()==='TOWER'&&registrationAt(+a[5],+a[6],Number(a[11])*.3048))continue
     const key=cell(+a[5],+a[6])
     if(nearby.has(key))continue
     nearby.add(key)
     add(+a[5],+a[6],categories[a[9].trim()],'F'+a[0],Number(a[11])*.3048,'',[a[4].trim(),a[3].trim(),a[2].trim(),+a[11],+a[12]])
   }
 }
+const high=[],bands=Buffer.alloc(rows.size)
 const chunks=[],points=Buffer.alloc(rows.size*5)
 let offset=0
 function write(data,ext){
@@ -154,7 +197,10 @@ function split(part){
   }
   const file=write(JSON.stringify(part),'.json')
   chunks.push({south,west,north,east,file,start:offset,length:part.length})
-  for(const [y,x,k] of part){
+  for(const row of part){
+    const [y,x,k,,h]=row
+    bands[offset]=Math.min(h,100)
+    if(h>=100)high.push(row)
     points.writeUInt16LE(Math.round((y/1e5-south)/(north-south||1)*65535),offset*5)
     points.writeUInt16LE(Math.round((x/1e5-west)/(east-west||1)*65535),offset*5+2)
     points[offset*5+4]=k
@@ -162,6 +208,6 @@ function split(part){
   }
 }
 split([...rows.values()])
-const index={kinds,dates,omitted,withHeight:[...rows.values()].filter(row=>row[4]>0).length,total:rows.size,chunks,overview:write(points,'.bin')}
+const index={high:write(JSON.stringify(high),".json"),bands:write(bands,".bin"),kinds,dates,omitted,withHeight:[...rows.values()].filter(row=>row[4]>0).length,total:rows.size,chunks,overview:write(points,'.bin')}
 fs.writeFileSync(join(dir,'index.json'),JSON.stringify(index))
 console.log(rows.size,'records',chunks.length,'parts',dates,omitted)
