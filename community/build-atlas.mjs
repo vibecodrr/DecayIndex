@@ -10,7 +10,7 @@ fs.mkdirSync(dir,{recursive:true})
 const read=p=>JSON.parse(fs.readFileSync(p,'utf8'))
 const uk=read(join(root,'uk-industrial.json'))
 const kinds=[...uk.classes,'industrial_tower','grain_elevator','radio_tower','stack','tower_crane','gantry_crane','transmission_tower','tower_structure','antenna','meteorological_mast']
-kinds.push('lighting_mast','guyed_mast')
+kinds.push('lighting_mast','guyed_mast','wind_turbine')
 const rows=new Map(), dates={}, omitted=[]
 function add(lat,lon,kind,id,height,title,extra){
   if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85.05113||Math.abs(lon)>180||!kinds.includes(kind))return
@@ -191,6 +191,22 @@ if(fs.existsSync(faa)){
     if(nearby.has(key))continue
     nearby.add(key)
     add(+a[5],+a[6],categories[a[9].trim()],'F'+a[0],Number(a[11])*.3048,'',[a[4].trim(),a[3].trim(),a[2].trim(),+a[11]])
+  }
+}
+// Supplement the named catalogue after matching official records. Do not
+// infer height from the type, capacity or rotor dimensions.
+const {createInterface:lines}=await import('node:readline')
+for(const kind of kinds){
+  const file=join(process.argv[2],'gmw137','osm-'+kind+'.tsv')
+  if(!fs.existsSync(file))continue
+  dates['supplement-'+kind]=fs.statSync(file).mtime.toISOString().slice(0,10)
+  for await(const line of lines({input:fs.createReadStream(file),crlfDelay:Infinity})){
+    const [type,key,y,x]=line.split('\t')
+    if(!['node','way','relation'].includes(type)||!/^\d+$/.test(key)||!x||!y)continue
+    const id=type[0]+key
+    if(excluded.has(id)||rows.has(id)||nearby.has(cell(+y,+x)))continue
+    add(+y,+x,kind,id,0,'')
+    nearby.add(cell(+y,+x))
   }
 }
 const high=[],bands=Buffer.alloc(rows.size)

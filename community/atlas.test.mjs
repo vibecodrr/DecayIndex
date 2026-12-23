@@ -53,7 +53,11 @@ test('electrical reference tiles are complete, bounded and separate from height 
   const {tiles,total}=JSON.parse(fs.readFileSync(new URL('index.json',path)))
   const keys=new Set()
   let count=0
-  for(const [x,y,n,file] of tiles){
+  for(const [x,y,n,file,quality,offset] of tiles){
+    const flags=fs.readFileSync(new URL(quality,path))
+    assert.equal(createHash('sha256').update(flags).digest('hex').slice(0,16)+'.bin',quality)
+    assert.ok(offset>=0&&offset+n<=flags.length)
+    assert.ok(flags.subarray(offset,offset+n).every(v=>v<=7))
     const data=fs.readFileSync(new URL(file,path))
     assert.equal(createHash('sha256').update(data).digest('hex').slice(0,16)+'.bin',file)
     assert.equal(data.length,n*11)
