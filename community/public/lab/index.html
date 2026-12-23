@@ -46,10 +46,10 @@
       ><input
         id="place"
         required
-        placeholder="Search UK town, postcode or landmark"
-        aria-label="Search the UK"
+        placeholder="Search places · UK scans only"
+        aria-label="Search worldwide" autocomplete="off" type="search"
       /><button>↵</button>
-      <div id="hits"></div>
+      <div id="hits" aria-live="polite"></div>
     </form>
     <div id="tools">
       <button id="layer">Street map</button><button id="draw">Draw area</button>
@@ -82,5 +82,5 @@
     </form>
   </dialog>
   <script src="/leaflet.js"></script>
-  <script src="start.js"></script>
+  <script src="start.js?v=world130"></script>
 </html>

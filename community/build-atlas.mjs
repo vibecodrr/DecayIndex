@@ -1,0 +1,119 @@
+// node community/build-atlas.mjs <directory of Overpass and Wikidata JSON exports>
+// Derivative OpenStreetMap database © OSM contributors, ODbL 1.0. Wikidata CC0.
+import fs from 'node:fs'
+import {createHash} from 'node:crypto'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+const root=fileURLToPath(new URL('./',import.meta.url))
+const dir=join(root,'public','atlas')
+fs.mkdirSync(dir,{recursive:true})
+const read=p=>JSON.parse(fs.readFileSync(p,'utf8'))
+const uk=read(join(root,'uk-industrial.json'))
+const kinds=[...uk.classes,'industrial_tower','grain_elevator','radio_tower','stack','tower_crane','gantry_crane','transmission_tower','tower_structure','antenna','meteorological_mast']
+const rows=new Map(), dates={}, omitted=[]
+function add(lat,lon,kind,id,height,title){
+  if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85.05113||Math.abs(lon)>180||!kinds.includes(kind))return
+  const h=parseFloat(height)
+  rows.set(id,[Math.round(lat*1e5),Math.round(lon*1e5),kinds.indexOf(kind),id,
+    h>0 && h<2000 ? Math.round(h) : 0, String(title||'').trim().slice(0,100)])
+}
+for(const [y,x,k,id,h,t] of uk.rows) add(y/1e5,x/1e5,uk.classes[k],(id<0?'w':'n')+Math.abs(id),h,t)
+dates.UK=uk.date
+const excluded=new Set()
+for(const kind of kinds){
+  const file=join(process.argv[2],'osm-'+kind+'.json')
+  if(!fs.existsSync(file)){if(uk.classes.includes(kind))omitted.push(kind);continue}
+  const d=read(file)
+  dates[kind]=d.osm3s.timestamp_osm_base.slice(0,10)
+  if(d.remark)omitted.push(kind+' (partial)')
+  for(const e of d.elements){
+    const t=e.tags||{}, c=e.center||e, id=e.type[0]+e.id
+    if(t.military||t.demolished==='yes'||t.disused==='yes'||['private','no','military','restricted'].includes(t.access)){
+      rows.delete(id)
+      excluded.add(id)
+      continue
+    }
+    if(excluded.has(id))continue
+    const label=kind==='tower' && t['tower:type']!=='industrial'?'communication_tower':kind
+    add(c.lat,c.lon,label,id,/ft|feet|'/i.test(t.height)?parseFloat(t.height)*.3048:t.height,t.name||t['name:en'])
+  }
+}
+const nearby=new Set()
+const cell=(a,b)=>Math.round(a*2000)+':'+Math.round(b*2000)
+for(const [a,b] of rows.values()) nearby.add(cell(a/1e5,b/1e5))
+function wiki(y,x,id,kind,h,title){
+  if(nearby.has(cell(y,x)))return
+  add(y,x,kind,id,h,title)
+  nearby.add(cell(y,x))
+}
+for(const [y,x,t,k,id] of read(join(root,'structures.json')))wiki(y,x,id,/chimney/i.test(k)?'chimney':/crane/i.test(k)?'crane':'communication_tower',0,t)
+for(const [id,kind] of Object.entries({11166728:'radio_tower',1536423:'crane',1056661:'stack',193886:'water_tower',1520009:'silo'})){
+  const file=join(process.argv[2],'typed-'+id+'.json')
+  if(!fs.existsSync(file))continue
+  for(const v of read(file)){
+    const [x,y]=v.loc.value.slice(6,-1).split(' ').map(Number)
+    const name=v.name?.value
+    const type=({Q193886:'cooling_tower',Q1520009:'grain_elevator',Q1536423:'tower_crane',Q475354:'gantry_crane',Q1772282:'tower'})[v.type.value.split('/').pop()] || kind
+    wiki(y,x,v.item.value.split('/').pop(),type,v.height?.value,name)
+  }
+}
+// Only include subclasses that describe physical structures, not stations or service areas.
+const subclasses={Q136032232:'mast',Q107096063:'radio_tower',Q228065:'radio_tower',Q277990:'mast',
+  Q804399:'radio_tower',Q27888184:'crane',Q3995481:'water_tower',Q970092:'crane',Q104522199:'crane'}
+for(const name of ['radiotypes-11166728.json','other-types-1536423.json']){
+  const file=join(process.argv[2],name)
+  if(!fs.existsSync(file))continue
+  for(const row of read(file)){
+    const kind=subclasses[row.type.value.split('/').pop()]
+    if(!kind)continue
+    const [x,y]=row.loc.value.slice(6,-1).split(' ').map(Number)
+    wiki(y,x,row.item.value.split('/').pop(),kind,row.height?.value,row.name?.value)
+  }
+}
+const faa=join(process.argv[2],'DOF.CSV')
+if(fs.existsSync(faa)){
+  const categories={STACK:'stack',TOWER:'tower_structure','T-L TWR':'transmission_tower',ANTENNA:'antenna',
+    SILO:'silo',CRANE:'crane','COOL TWR':'cooling_tower','GRAIN ELEVATOR':'grain_elevator',MET:'meteorological_mast'}
+  const {createInterface}=await import('node:readline')
+  for await(const line of createInterface({input:fs.createReadStream(faa),crlfDelay:Infinity})){
+    const a=line.split(',')
+    if(a.length!==19||!Object.hasOwn(categories,a[9].trim())||a[17]==='D')continue
+    const key=cell(+a[5],+a[6])
+    if(nearby.has(key))continue
+    nearby.add(key)
+    add(+a[5],+a[6],categories[a[9].trim()],'F'+a[0],Number(a[11])*.3048,'')
+  }
+}
+const chunks=[],points=Buffer.alloc(rows.size*5)
+let offset=0
+function write(data,ext){
+  const file=createHash('sha256').update(data).digest('hex').slice(0,16)+ext
+  fs.writeFileSync(join(dir,file),data)
+  return file
+}
+function split(part){
+  let south=90,west=180,north=-90,east=-180
+  for(const [y,x] of part){
+    south=Math.min(south,y/1e5);north=Math.max(north,y/1e5)
+    west=Math.min(west,x/1e5);east=Math.max(east,x/1e5)
+  }
+  if(part.length>7000){
+    const k=north-south>east-west?0:1
+    part.sort((a,b)=>a[k]-b[k])
+    const half=part.length>>1
+    split(part.slice(0,half));split(part.slice(half))
+    return
+  }
+  const file=write(JSON.stringify(part),'.json')
+  chunks.push({south,west,north,east,file,start:offset,length:part.length})
+  for(const [y,x,k] of part){
+    points.writeUInt16LE(Math.round((y/1e5-south)/(north-south||1)*65535),offset*5)
+    points.writeUInt16LE(Math.round((x/1e5-west)/(east-west||1)*65535),offset*5+2)
+    points[offset*5+4]=k
+    offset++
+  }
+}
+split([...rows.values()])
+const index={kinds,dates,omitted,total:rows.size,chunks,overview:write(points,'.bin')}
+fs.writeFileSync(join(dir,'index.json'),JSON.stringify(index))
+console.log(rows.size,'records',chunks.length,'parts',dates,omitted)

@@ -1,0 +1,259 @@
+// Public, content-addressed records. Only the overview is needed at world scale.
+const atlasFiles = new Map()
+function atlasFile(file) {
+  if (atlasFiles.has(file)) return atlasFiles.get(file)
+  if (atlasFiles.size >= 20) atlasFiles.delete(atlasFiles.keys().next().value)
+  const task = fetch('/atlas/'+file,{signal:AbortSignal.timeout?.(22000)}).then(async r => {
+    if (!r.ok) throw Error('Catalogue unavailable')
+    return file.endsWith('.bin') ? new DataView(await r.arrayBuffer()) : r.json()
+  }).catch(error => { atlasFiles.delete(file); throw error })
+  atlasFiles.set(file,task)
+  return task
+}
+function openAtlas(open) {
+  panel('high', '<div class="row"><h2>Climb</h2>'+btn('wholeWorld','World view','plain')+'</div>'+
+    '<div id="totalHigh" aria-live="polite">Loading structures…</div>'+
+    '<select id="highType" aria-label="Structure type"></select>'+
+    '<div class="row"><input type="search" placeholder="Filter this view" id="highFilter" aria-label="Filter structures"><select id="highOrder" aria-label="Sort"><option value="distance">Nearest</option><option value="height">Tallest</option></select></div>'+
+    '<small id="coverage"></small><div class="sourceLinks">'+
+    ext('https://www.openstreetmap.org/copyright','© OpenStreetMap contributors · ODbL')+' · '+
+    ext('https://www.wikidata.org/','Wikidata')+' · '+
+    ext('https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dailydof/','FAA')+'</div>'+
+    '<p class="mapHint">Survey records vary by region and may be outdated. For viewing from public places only. Do not climb or enter infrastructure.</p>'+
+    '<div id="highList"></div>'+btn('moreHigh','Show more')+btn('atlasRetry','Retry catalogue'))
+  const groups = {
+    all:['All structures','#fff'],cranes:['Cranes','#ffc36a'],radio:['Masts & communications','#c2fa80'],
+    stacks:['Chimneys & stacks','#ff897a'],water:['Water & cooling towers','#73dbff'],
+    silos:['Silos & grain elevators','#dbc0ff'],power:['Transmission towers','#fedb91'],other:['Other towers','#91cfff'],
+  }
+  const category = k => /crane/.test(k)?'cranes':/radio|mast|communication|antenna/.test(k)?'radio':
+    /stack|chimney/.test(k)?'stacks':/water|cooling/.test(k)?'water':/silo|elevator/.test(k)?'silos':
+    k==='transmission_tower'?'power':'other'
+  const kindName = k => k==='tower_structure'?'Tower':k[0].toUpperCase()+k.slice(1).replaceAll('_',' ')
+  const type=$('highType'), filter=$('highFilter'), order=$('highOrder'), list=$('highList')
+  type.innerHTML=Object.entries(groups).map(([key,[label]])=>'<option value="'+key+'">'+label+'</option>').join('')
+  $('moreHigh').hidden=$('atlasRetry').hidden=true
+  const previousMin=map.getMinZoom(), previousSnap=map.options.zoomSnap
+  map.setMinZoom(0)
+  const pins=new Map(), live=new Map()
+  let generation=0, timer, liveTimer, inputTimer, index, limit=30, current=[], drawing, terrain
+  const canvas=document.createElement('canvas')
+  canvas.className='atlasCanvas leaflet-zoom-hide'
+  const context=canvas.getContext('2d')
+  let hits=new Map()
+  function detail([y,x,k,id,height,title]) {
+    const kind=index.kinds[k], label=kindName(kind)
+    const source=id[0]==='Q'?'Wikidata':id[0]==='F'?'FAA · '+id.slice(1):'OpenStreetMap'
+    const url=id[0]==='Q'?'https://www.wikidata.org/wiki/'+id:id[0]==='F'?
+      'https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dailydof/':
+      'https://www.openstreetmap.org/'+({n:'node',w:'way',r:'relation'})[id[0]]+'/'+id.slice(1)
+    return {lat:y/1e5,lon:x/1e5,name:title||label,category:category(kind),height,url,
+      info:[title?label:'',height?height+' m':'',source].filter(Boolean).join(' · ')}
+  }
+  function renderList() {
+    const first=current.slice(0,limit)
+    list.innerHTML=first.map((x,i)=>item('atlasRow'+i,x.name,x.distance.toFixed(1)+' km · '+x.info)).join('')
+    first.forEach((x,i)=>on('atlasRow'+i,()=>open(x)))
+    $('moreHigh').hidden=current.length<=limit
+  }
+  function pick(e) {
+    if(e.originalEvent?.target?.closest?.('.reliefPin,.leaflet-marker-icon'))return
+    const p=e.containerPoint||e.point
+    if(!p || !hits.size)return
+    let nearest, distance=256
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      const dot=hits.get((Math.floor(p.x/16)+i)*10000+Math.floor(p.y/16)+j)
+      if(!dot)continue
+      const d=(dot.x-p.x)**2+(dot.y-p.y)**2
+      if(d<distance){distance=d;nearest=dot}
+    }
+    if(!nearest)return
+    const zoom=map.getZoom()
+    if(zoom<13 || !nearest.record)map.setView([nearest.lat,nearest.lon],Math.min(zoom+4,18))
+    else if(nearest.record)open(nearest.record)
+  }
+  // Broad views draw directly to a single surface. Keep one hit target per touch cell.
+  function paint(points, overview) {
+    const gl=reliefMap
+    const {x:w,y:h}=map.getSize()
+    const host=gl?$('relief'):map.getPanes().overlayPane
+    if(canvas.parentNode!==host)host.append(canvas)
+    L.DomUtil.setPosition(canvas,gl?L.point(0,0):map.containerPointToLayerPoint([0,0]))
+    canvas.width=w; canvas.height=h
+    const scale=map.options.crs.scale(map.getZoom())
+    const origin=map.getPixelBounds().min
+    const radius=map.getZoom()<6?1:map.getZoom()<10?2:4
+    const cells=new Map()
+    let count=0
+    function dot(lat,lon,group,record) {
+      let x,y
+      if(gl) {
+        const p=gl.project([lon,lat]); x=p.x;y=p.y
+      } else {
+        x=(lon/360+.5)*scale-origin.x
+        y=(.5-Math.asinh(Math.tan(lat*Math.PI/180))/(2*Math.PI))*scale-origin.y
+        x+=Math.round((w/2-x)/scale)*scale
+      }
+      if(x<0||x>w||y<0||y>h)return
+      count++
+      context.fillStyle=groups[group][1]
+      if(radius===1)context.fillRect(Math.round(x)-1,Math.round(y)-1,2,2)
+      else {context.beginPath();context.arc(x,y,radius,0,Math.PI*2);context.fill()}
+      const key=Math.floor(x/16)*10000+Math.floor(y/16)
+      if(!cells.has(key))cells.set(key,{x,y,lat,lon,record})
+    }
+    if(overview){
+      const cats=index.kinds.map(category)
+      for(const c of points)for(let i=c.start*5;i<(c.start+c.length)*5;i+=5){
+        const group=cats[overview.getUint8(i+4)]
+        if(type.value!=='all' && type.value!==group)continue
+        dot(c.south+overview.getUint16(i,true)*(c.north-c.south)/65535,
+          c.west+overview.getUint16(i+2,true)*(c.east-c.west)/65535,group)
+      }
+    }else for(const x of points)dot(x.lat,x.lon,x.category,x)
+    hits=cells
+    return count
+  }
+  function clearDots() {
+    canvas.remove()
+    hits.clear()
+    for(const pin of pins.values())layer.removeLayer(pin)
+    pins.clear()
+  }
+  function display() {
+    if(!drawing || !list.isConnected)return
+    const {chunks,overview,rows,centre}=drawing
+    const summary=!!overview
+    filter.disabled=order.disabled=summary
+    filter.placeholder=summary?'Zoom in to search names':'Filter this view'
+    clearDots()
+    let count
+    if(summary){
+      current=[]
+      count=paint(chunks,overview)
+    }else{
+      const q=filter.value.trim().toLowerCase()
+      const merged=new Map(rows.map(x=>[x.url,x]))
+      for(const data of live.values())for(const x of data.rows){
+        if(drawing.bounds.contains([x.lat,x.lon]) && !merged.has(x.url))merged.set(x.url,x)
+      }
+      current=[...merged.values()].filter(x=>(type.value==='all'||type.value===x.category) &&
+        (!q||(x.name+' '+x.info).toLowerCase().includes(q)))
+      for(const x of current)x.distance=centre.distanceTo([x.lat,x.lon])/1000
+      current.sort((a,b)=>(order.value==='height'?b.height-a.height:0)||a.distance-b.distance)
+      count=current.length
+      if(count>1200)paint(current)
+      else plotDots(pins,current,x=>x,x=>groups[x.category][1],open)
+    }
+    $('totalHigh').textContent=count.toLocaleString()+' in view · '+index.total.toLocaleString()+' indexed worldwide'
+    $('coverage').textContent=summary?'Zoom in for individual records and names.':drawing.status
+    renderList()
+    if(!count&&!summary)list.innerHTML='<p>No matches here. Try zooming out or clearing the filters.</p>'
+  }
+  async function update(version) {
+    try {
+      $('atlasRetry').hidden=true
+      index ||= await atlasFile('index.json')
+      if(version!==generation)return
+      $('totalHigh').textContent='Loading this view…'
+      const bounds=reliefMap?L.latLngBounds(reliefMap.getBounds().toArray().map(([x,y])=>[y,x])):map.getBounds()
+      const centre=map.getCenter()
+      const west=bounds.getWest(),east=bounds.getEast()
+      const intersects=(w,e)=>w<=east && e>=west
+      const chunks=index.chunks.filter(c=>c.north>=bounds.getSouth() && c.south<=bounds.getNorth() &&
+        [0,360,-360].some(offset=>intersects(c.west+offset,c.east+offset)))
+      const overview=chunks.length>8?await atlasFile(index.overview):null
+      const rows=[]
+      if(!overview){
+        const parts=await Promise.all(chunks.map(c=>atlasFile(c.file)))
+        if(version!==generation)return
+        for(const part of parts)for(const row of part){
+          const lon=row[1]/1e5
+          const lng=lon+360*Math.round((centre.lng-lon)/360)
+          if(bounds.contains([row[0]/1e5,lng]))rows.push(detail(row))
+        }
+      }
+      if(version!==generation)return
+      const lat=Math.round(centre.lat*10)/10, lon=Math.round(centre.wrap().lng*10)/10
+      const key=lat+','+lon
+      const check=!overview && map.getZoom()>=12 && Math.abs(lat)<=85 && !exampleMode
+      drawing={chunks,overview,rows,bounds,centre,status:check?'Checking for additional records…':'Zoom closer for live map updates.'}
+      limit=30
+      display()
+      if(!check)return
+      liveTimer=setTimeout(async()=>{
+        let data=live.get(key)
+        if(!data){
+          try {data=await api('atlas',{lat,lon},true)} catch {data={unavailable:true,rows:[]}}
+          if(version!==generation)return
+          if(!data.unavailable){
+            for(const row of data.rows){
+              if(/water tower|cooling tower/i.test(row.info+' '+row.name)) row.category='water'
+              if(/silo|grain elevator/i.test(row.info+' '+row.name)) row.category='silos'
+              row.info=row.info.replace(/[\d.]+ km away · /,'')
+            }
+            if(live.size>=12)live.delete(live.keys().next().value)
+            live.set(key,data)
+          }
+        }
+        drawing.status=data.unavailable?'Saved records · Live source unavailable':data.partial?'Saved records + partial live coverage':'Saved records + live OpenStreetMap'
+        display()
+      },850)
+    }catch{
+      if(version!==generation)return
+      clearDots()
+      current=[]
+      renderList()
+      $('coverage').textContent='Couldn’t load this region. Check your connection.'
+      $('totalHigh').textContent='Map data unavailable'
+      $('atlasRetry').hidden=false
+    }
+  }
+  function schedule(){
+    clearTimeout(timer);clearTimeout(liveTimer)
+    if(terrain!==reliefMap){
+      terrain?.off('click',pick)
+      terrain?.off('movestart',moving)
+      terrain?.off('moveend',schedule)
+      terrain=reliefMap
+      terrain?.on('click',pick)
+      terrain?.on('movestart',moving)
+      terrain?.on('moveend',schedule)
+    }
+    const version=++generation
+    if (!list.isConnected) return
+    timer=setTimeout(()=>update(version),100)
+  }
+  function moving(e){
+    clearTimeout(timer);clearTimeout(liveTimer);generation++
+    if(terrain || e.type==='zoomstart')canvas.remove()
+    hits.clear()
+    drawing=null
+  }
+  on('wholeWorld',()=>{
+    filter.value=''
+    $('grip')?.dispatchEvent(new Event('lower'))
+    if(reliefMap) closeTerrain()
+    const z=Math.max(0,Math.log2(Math.min(innerWidth,Math.max(256,innerHeight*.85)*1.35)/256))
+    map.options.zoomSnap=0
+    try {map.setView([15,0],z,{animate:false})}
+    finally {map.options.zoomSnap=previousSnap}
+    schedule()
+  })
+  on('moreHigh',()=>{limit+=40;renderList()})
+  on('atlasRetry',schedule)
+  type.onchange=order.onchange=()=>{limit=30;display()}
+  filter.oninput=()=>{clearTimeout(inputTimer);inputTimer=setTimeout(()=>{limit=30;display()},130)}
+  map.on('click',pick).on('movestart zoomstart',moving).on('moveend terrainopen terrainclose resize',schedule)
+  stopPlot=()=>{
+    generation++
+    clearTimeout(timer);clearTimeout(liveTimer);clearTimeout(inputTimer)
+    map.off('click',pick).off('movestart zoomstart',moving).off('moveend terrainopen terrainclose resize',schedule)
+    terrain?.off('click',pick)
+    terrain?.off('movestart',moving)
+    terrain?.off('moveend',schedule)
+    clearDots()
+    map.setMinZoom(previousMin)
+  }
+  schedule()
+}

@@ -31,11 +31,15 @@ const owner = client(),
   name = 'a' + randomUUID().slice(0, 8),
   second = 'b' + name
 await a('home', {}, 401)
+await a('atlas',{lat:48.85,lon:2.35},401)
 await owner('login', {
   name: 'decayindex',
   proof: proof('vibecodrr', 'local-test-owner-only'),
 })
 assert.equal((await owner('home')).owner,true)
+await owner('atlas',{lat:999,lon:-70},400)
+assert.deepEqual((await owner('place',{query:'-33.86, 151.21'}))[0],
+  {name:'-33.86, 151.21',lat:-33.86,lon:151.21})
 const aa = { name, proof: proof(name),adult:true,terms:'uk1' }
 const challenge='XXXX.DUMMY.TOKEN.XXXX'
 await a('apply',aa,403)

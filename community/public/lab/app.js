@@ -197,13 +197,8 @@ async function panorama(x) {
 
 const map = L.map('map', {
   zoomControl: false,
-  minZoom: 6,
+  minZoom: 1,
   maxZoom: 19,
-  maxBounds: [
-    [48, -10],
-    [62, 4],
-  ],
-  maxBoundsViscosity: 1,
   preferCanvas: true,
 }).setView([53.478, -2.222], 16)
 map.attributionControl.setPrefix(false)
@@ -670,15 +665,36 @@ map.on('click', (e) => {
   select([first, e.latlng])
   area()
 })
-$('search').onsubmit = async (e) => {
+let searchPin, searchTimer, searchVersion = 0
+$('place').oninput = () => {
+  clearTimeout(searchTimer)
+  searchVersion++
+  $('hits').replaceChildren()
+  if (!$('place').value.trim()) searchPin?.remove()
+  if ($('place').value.trim().length >= 3) searchTimer=setTimeout(()=>searchPlaces(true),650)
+}
+if ($('place').value.trim()) $('place').oninput()
+$('search').onkeydown = e => {
+  if(e.key==='Escape'){clearTimeout(searchTimer);searchVersion++;$('hits').replaceChildren();$('place').focus()}
+  if(!['ArrowDown','ArrowUp'].includes(e.key))return
+  const options=[...$('hits').querySelectorAll('button')]
+  if(!options.length)return
   e.preventDefault()
+  const i=options.indexOf(document.activeElement)
+  ;(options[i+(e.key==='ArrowDown'?1:-1)]||$('place')).focus()
+}
+$('search').onsubmit = e => {e.preventDefault(); searchPlaces(false)}
+async function searchPlaces(suggest) {
+  clearTimeout(searchTimer)
+  const version = ++searchVersion
   const q = $('place').value.trim()
   if (!q) return
   $('hits').textContent = 'Searching…'
   try {
-    const hits = await api('search', { q })
+    const hits = await api('search', { q, suggest })
+    if (version !== searchVersion) return
     $('hits').textContent = ''
-    if (!hits.length) toast('No UK matches found')
+    if (!hits.length && !suggest) toast('No matches found')
     for (const p of hits) {
       const b = document.createElement('button')
       b.type = 'button'
@@ -686,19 +702,29 @@ $('search').onsubmit = async (e) => {
       b.onclick = () => {
         $('hits').textContent = ''
         $('place').value = p.display_name
+        searchPin?.remove()
+        $('place').blur()
         focus([+p.lat, +p.lon], 16)
+        searchPin=L.marker([+p.lat,+p.lon],{icon:L.divIcon({className:'resultPin',iconSize:[26,36],iconAnchor:[13,36],html:'<span style="display:block;width:24px;height:24px;border:3px solid white;border-radius:50% 50% 0 50%;transform:rotate(45deg);background:#fa5159;box-shadow:0 3px 8px #0009"></span>'}),title:p.display_name}).addTo(map)
         mode = 'search'
         preset(defaultWidth())
       }
       $('hits').append(b)
     }
+    if(!suggest && hits.length===1 && /^[-+\d.]+[,\s]+[-+\d.]+$/.test(q)) $('hits').firstChild.click()
   } catch (e) {
+    if (version !== searchVersion) return
+    if (suggest) { $('hits').textContent='';return }
     $('hits').textContent = ''
     toast(e.message)
   }
 }
 document.addEventListener('click', (e) => {
-  if (!$('search').contains(e.target)) $('hits').textContent = ''
+  if (!$('search').contains(e.target)) {
+    clearTimeout(searchTimer)
+    searchVersion++
+    $('hits').textContent = ''
+  }
 })
 function name(x) {
   if (x.deepLabel) return esc(x.deepLabel)

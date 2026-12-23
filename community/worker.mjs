@@ -100,10 +100,28 @@ async function remote(url, opts, time = 9500) {
   return r
 }
 const json = async (...args) => (await remote(...args)).json()
+// Share rounded public map lookups between viewers.
+const atlasCache = new Map()
+function worldRecords(lat,lon) {
+  ok(Number.isFinite(lat) && Math.abs(lat)<=85 && Number.isFinite(lon) && Math.abs(lon)<=180, 'Invalid map centre',400)
+  lat = Math.round(lat*10)/10
+  lon = Math.round(lon*10)/10
+  const key = lat+','+lon
+  const cached = atlasCache.get(key)
+  if (cached && cached.until>Date.now()) return cached.value
+  const box=[lat-.085,Math.max(-180,lon-.085),lat+.085,Math.min(180,lon+.085)]
+  const entry={until:Date.now()+900000}
+  entry.value=liveRows(lat,lon,box,(y,x)=>Number.isFinite(y)&&Number.isFinite(x),json)
+    .then(data=>{if(data.unavailable)entry.until=Date.now()+60000;return data})
+  if(atlasCache.size>=32)atlasCache.delete(atlasCache.keys().next().value)
+  atlasCache.set(key,entry)
+  return entry.value
+}
 async function search(p) {
+  if (p.action==='atlas') return worldRecords(p.lat,p.lon)
   if (p.action === 'place') {
-    const data = await places(str(p.query, 130), true)
-    return data.map((x) => ({ name: x.display_name, lat: +x.lat, lon: +x.lon }))
+    const data = await places(str(p.query, 130), true, p.suggest === true)
+    return data.map((x) => ({ name: x.display_name, zoom:x.zoom, lat: +x.lat, lon: +x.lon }))
   }
   const { lat, lon } = p
   ok(inUK(lat, lon), 'This research tool covers UK land. You can save map pins worldwide.', 400)
@@ -1066,11 +1084,11 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         })
       }
       if (a === 'map') return reply(mapSnapshot(p.map))
-      if (['find', 'place', 'heights'].includes(a)) {
+      if (['find', 'place', 'heights', 'atlas'].includes(a)) {
         this.rate(
           a + (a === 'heights' && p.live ? 'Live' : '') + who,
-          1,
-          a === 'place' ? 1200 : a === 'heights' && !p.live ? 800 : 8000,
+          a === 'place' ? 25 : a === 'atlas' ? 8 : 1,
+          a === 'place' || a === 'atlas' ? 30000 : a === 'heights' && !p.live ? 800 : 8000,
         )
         return reply(await search(p))
       }

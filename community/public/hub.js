@@ -632,7 +632,7 @@ function picker(
 const sections = [
   ['maps', 'Maps', 'Worldwide pins on satellite, street and 3D maps.'],
   ['finder', 'Spot Finder', 'Compare local news, heritage records and photos.'],
-  ['high', 'Climb', 'Browse mapped cranes, masts and towers from public viewpoints.'],
+  ['high', 'Climb', 'Explore cranes, masts and industrial towers worldwide.'],
   ['forum', 'Forum', 'Post photo stories and join discussions.'],
   ['people', 'Members', 'Follow explorers and browse their portfolios.'],
 ]
@@ -896,10 +896,14 @@ async function start() {
     $('collapse').textContent = $('panel').hidden ? 'Show panel' : 'Full map'
   })
   $('search').querySelector('button').innerHTML = icon('finder')
-  let queryVersion=0
-  const dismiss=()=>{queryVersion++;$('hits').replaceChildren()}
+  let searchPin, suggestionTimer, queryVersion=0
+  const dismiss=()=>{clearTimeout(suggestionTimer); queryVersion++;$('hits').replaceChildren()}
   const query = $('search').elements.q
-  query.oninput = dismiss
+  query.oninput = () => {
+    dismiss()
+    if (!query.value.trim()) searchPin?.remove()
+    if (query.value.trim().length >= 3) suggestionTimer=setTimeout(()=>findPlaces(query.value,true).catch(()=>{}),600)
+  }
   $('search').onkeydown = e => {
     if (e.key === 'Escape') {
       if ($('hits').childElementCount) e.preventDefault()
@@ -922,35 +926,54 @@ async function start() {
     query.select()
   })
   document.addEventListener('pointerdown',e=>{if(!$('search').contains(e.target))dismiss()})
-  submit('search', async (p) => {
+  submit('search', p => findPlaces(p.q,false))
+  async function findPlaces(input,suggest) {
+    clearTimeout(suggestionTimer)
     const version=++queryVersion
     $('hits').replaceChildren()
-    const term = p.q.trim()
+    const term = input.trim()
     if (!term) return
     const pair = /^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/.exec(term)
     if (pair && (Math.abs(pair[1]) > 90 || Math.abs(pair[2]) > 180))
       throw Error('Enter a latitude from −90 to 90 and a longitude from −180 to 180.')
-    const hits = pair ? [{name:term,lat:+pair[1],lon:+pair[2]}] : await api('place', {query:term})
+    const local = page==='maps' ? searchablePins.filter(x=>x.title.toLowerCase().includes(term.toLowerCase()))
+      .slice(0,3).map(x=>({name:x.title+', Saved spot · @'+x.author,lat:x.lat,lon:x.lon,id:x.id})) : []
+    const hits = pair ? [{name:term,lat:+pair[1],lon:+pair[2]}] : suggest && local.length ? local : [
+      ...local, ...await api('place', {query:term,suggest},suggest).catch(e=>{
+        if (local.length || version!==queryVersion) return []
+        throw e
+      }),
+    ]
     if(version!==queryVersion)return
     $('hits').innerHTML=hits.map((x,i)=>{
       const [name,...rest]=x.name.split(', ')
       return '<button type="button" id="place'+i+'" class="placeHit"><b>'+esc(name)+'</b><small>'+esc(rest.join(', '))+'</small></button>'
     }).join('')
     $('hits').scrollTop=0
-    if (matchMedia('(pointer:coarse)').matches) query.blur()
-    if (!hits.length) $('hits').innerHTML = '<p>No matches. Try a town, postcode or coordinates.</p>'
+    if (!suggest && matchMedia('(pointer:coarse)').matches) query.blur()
+    if (!hits.length && !suggest) $('hits').innerHTML = '<p>No matches. Try a town, postcode or coordinates.</p>'
     hits.forEach((x, i) =>
       on('place' + i, () => {
         $('search').elements.q.value = x.name
-        if (reliefMap) reliefMap.easeTo({center:[+x.lon,+x.lat],zoom:16,duration:reduced()?0:500})
-        else map.setView([x.lat, x.lon], 15)
+        searchPin?.remove()
+        const pos = [+x.lat,+x.lon], zoom = x.zoom || 16
+        const title = document.createElement('span')
+        title.textContent = x.name
+        searchPin=L.marker(pos,{
+          icon:L.divIcon({className:'searchDestination',iconSize:[30,40],iconAnchor:[15,40],html:'<i></i>'}),
+          title:x.name, zIndexOffset:1500, bubblingMouseEvents:false,
+        }).addTo(map).bindTooltip(title,{offset:[0,-32],direction:'top'})
+          .on('click',()=>x.id && page==='maps' ? placePage(x.id) : previewPin(L.latLng(pos)))
+        if ($('panel').classList.contains('expanded')) $('grip')?.dispatchEvent(new Event('lower'))
+        if (reliefMap) reliefMap.easeTo({center:[+x.lon,+x.lat],zoom:zoom-1,duration:reduced()?0:500})
+        else map.setView(pos,zoom,{animate:false})
         dismiss()
         query.blur()
-        if (page === 'high' || page === 'finder') research(page === 'high')
+        if (page === 'finder') research(false)
       }),
     )
-    if (pair) $('place0').click()
-  })
+    if (pair && !suggest) $('place0').click()
+  }
   await route(user)
   if (user.welcome) tour(true)
   const candidate = sessionStorage.getItem('candidate-' + user.who)
@@ -1056,6 +1079,7 @@ function bindLocation() {
   })
   window.addEventListener('pagehide',stopLocation)
 }
+let searchablePins = []
 let stopPlot
 function panel(k, html, clear = true, path) {
   if (!['maps','high','finder','places'].includes(k)) closeTerrain()
@@ -1063,6 +1087,7 @@ function panel(k, html, clear = true, path) {
   clearInterval(dmTimer)
   stopPlot?.()
   stopPlot = null
+  searchablePins = []
   go(
     path ||
       '/' +
@@ -1089,7 +1114,7 @@ function panel(k, html, clear = true, path) {
     })
   sequence++
   if (clear) layer.clearLayers()
-  $('cross').hidden = !(k === 'finder' || k === 'high')
+  $('cross').hidden = k !== 'finder'
   $('panel').hidden = false
   $('collapse').textContent = 'Full map'
   $('panel').classList.toggle('tall', ['forum','kit', 'admin', 'profile'].includes(k))
@@ -1410,6 +1435,7 @@ async function maps(id = active, fit = true, initialHome) {
     editSpot({ lat: c.lat, lon: L.Util.wrapNum(c.lng, [-180,180], true) })
   })
   if (fit && d.spots.length && (!reliefMap || changedMap)) fitSpots(d.spots, false)
+  searchablePins = d.spots
   if (d.spots.length) bindFilters(d.spots, m)
 }
 const compactLandscape = () => matchMedia('(min-width:620px) and (max-width:820px) and (max-height:500px)').matches
@@ -1621,35 +1647,28 @@ function revealResults(results) {
   })
 }
 function research(high) {
-  const k = high ? 'high' : 'finder'
+  if (high) return openAtlas(view)
   panel(
-    k,
-    '<small class="accent">Around the crosshair</small><h2>' +
-      (high ? 'Climb' : 'Spot finder') +
-      '</h2><p>' +
-      (high
-        ? 'UK coverage · Explore mapped cranes, radio masts, communications towers and chimneys. Records can be outdated. Observe from public areas and never climb infrastructure.'
-        : 'UK coverage · Compare local headlines, map tags, photographs and heritage records. Treat results as research leads and check current use.') +
+    'finder',
+    '<small class="accent">Around the crosshair</small><h2>Spot finder</h2><p>' +
+      'UK coverage · Compare local headlines, map tags, photographs and heritage records. Treat results as research leads and check current use.' +
       '</p><select aria-label="Search width" id="width">' +
-      (high ? [2, 5, 10, 20, 50, 100] : [2, 5, 10])
+      [2, 5, 10]
         .map(
           (n) =>
             '<option value="' +
             n +
             '" ' +
-            (n === (high ? 20 : 5) ? 'selected' : '') +
+            (n === 5 ? 'selected' : '') +
             '>' +
             n +
             ' km across</option>',
         )
         .join('') +
       '</select>' +
-      btn('run', high ? 'Find structures' : 'Research this area', 'primary') +
+      btn('run', 'Research this area', 'primary') +
       '<div id="results"></div>' +
-      (high
-        ? ''
-        : '<p>' +
-          '<a class="lab" href="/lab/' + (installed?'?standalone=1':'') + '">Open research tools · Deep scan & Visual →</a></p>'),
+      '<p><a class="lab" href="/lab/' + (installed?'?standalone=1':'') + '">Open research tools · Deep scan & Visual →</a></p>',
   )
   function view(x) {
     focus(x)
@@ -1677,10 +1696,7 @@ function research(high) {
               (x.name || '') +
                 ' ' +
                 (x.locality || '') +
-                ' UK ' +
-                (high
-                  ? 'industrial history'
-                  : 'history redevelopment reopened'),
+                (high ? ' industrial history' : ' UK history redevelopment reopened'),
             ),
           'Research on Google',
         ) +
@@ -1714,10 +1730,9 @@ function research(high) {
     r.innerHTML = '<div class="busy"></div><p>Checking public sources…</p>'
     try {
       const params = { lat: c.lat, lon: c.lng, km: +$('width').value }
-      const d = await api(high ? 'heights' : 'find', params)
+      const d = await api('find', params)
       if (n !== sequence) return
       layer.clearLayers()
-      if (high) return renderStructures(r, d, params, view, n)
       const rows = d.rows
       r.innerHTML =
         '<p>' +
@@ -1743,7 +1758,7 @@ function research(high) {
           .join('')
       rows.forEach((x, i) => {
         on('lead' + i, () => view(x))
-        marker(x, () => view(x), high ? '#f3c577' : '#c3ef87')
+        marker(x, () => view(x), '#c3ef87')
       })
       revealResults(r)
       if (rows.length)
@@ -3314,134 +3329,4 @@ if (
   )
   document.documentElement.addEventListener('pointerleave', clear)
   window.addEventListener('blur', clear)
-}
-
-function renderStructures(box, d, params, view, n) {
-  stopPlot?.()
-  const names = {
-    all: 'All structures',
-    cranes: 'Cranes',
-    radio: 'Masts & radio towers',
-    stacks: 'Chimneys & stacks',
-    other: 'Silos & other towers',
-  }
-  const palette = {
-    cranes: '#ffc36a',
-    radio: '#c2fa80',
-    stacks: '#ff897a',
-    other: '#91cfff',
-  }
-  const results = new Map(d.rows.map((x) => [x.url, x]))
-  let visible = [],
-    limit = 30
-  box.innerHTML =
-    '<p id="totalHigh" aria-live="polite"></p><select id="highType" aria-label="Structure type"></select><div class="row"><input type="search" placeholder="Filter by name" id="highFilter"><select id="highOrder" aria-label="Sort"><option value="distance">Nearest</option><option value="height">Tallest</option></select></div><small id="coverage">OSM · ' +
-    esc(d.date) +
-    ' + Wikidata</small><div class="sourceLinks"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a></div><div id="highList"></div>' +
-    btn('moreHigh', 'Show more')
-  const list = $('highList')
-  function listPage() {
-    const first = visible.slice(0, limit)
-    list.innerHTML =
-      first.map((x, i) => item('h' + i, x.name, x.info)).join('') ||
-      '<p>No matches here. Try a wider search or another type.</p>'
-    first.forEach((x, i) => on('h' + i, () => view(x)))
-    $('moreHigh').hidden = visible.length <= limit
-  }
-  const pins = new Map()
-  function plot() {
-    if (sequence === n) plotDots(pins, visible, x => x, x => palette[x.category], view)
-  }
-  function draw(fit = false, keepPage = false) {
-    if (n !== sequence) return
-    const type = $('highType').value || 'all',
-      term = $('highFilter').value.toLowerCase().trim()
-    const tallest = $('highOrder').value === 'height'
-    visible = Array.from(results.values())
-      .filter(
-        (x) =>
-          (type === 'all' || x.category === type) &&
-          (x.name + ' ' + x.info).toLowerCase().includes(term),
-      )
-      .sort(
-        (a, b) =>
-          (tallest ? b.height - a.height : 0) || a.distance - b.distance,
-      )
-    $('totalHigh').textContent =
-      visible.length.toLocaleString() + ' matches · ' + params.km + ' km across'
-    if (!keepPage) limit = 30
-    listPage()
-    if (fit && visible.length)
-      map.fitBounds(
-        visible.map((x) => [x.lat, x.lon]),
-        {
-          maxZoom: 15,
-          paddingTopLeft: [innerWidth > 820 ? 415 : 26, 160],
-          paddingBottomRight: [35, innerWidth > 820 ? 100 : innerHeight * 0.31 + 100],
-        },
-      )
-    plot()
-  }
-  function filters() {
-    const current = $('highType').value || 'all'
-    const counts = { all: results.size }
-    for (const x of results.values())
-      counts[x.category] = (counts[x.category] || 0) + 1
-    $('highType').innerHTML = Object.entries(names)
-      .map(
-        ([k, title]) =>
-          '<option value="' +
-          k +
-          '">' +
-          title +
-          ' · ' +
-          (counts[k] || 0) +
-          '</option>',
-      )
-      .join('')
-    $('highType').value = current
-  }
-  filters()
-  $('highType').onchange = () => draw(true)
-  $('highOrder').onchange = () => draw()
-  let filterTimer
-  $('highFilter').oninput = () => {
-    clearTimeout(filterTimer)
-    filterTimer = setTimeout(() => draw(), 140)
-  }
-  on('moreHigh', () => {
-    limit += 40
-    listPage()
-  })
-  map.on('moveend', plot)
-  stopPlot = () => map.off('moveend', plot)
-  draw(true)
-  revealResults(box)
-  const status = $('coverage'),
-    base = status.textContent
-  status.textContent = base + ' · Checking live records…'
-  api('heights', { ...params, live: true })
-    .then((extra) => {
-      if (n !== sequence || !box.isConnected) return
-      if (extra.unavailable) {
-        status.textContent = base + ' · Live feed unavailable'
-        return
-      }
-      for (const x of extra.rows) {
-        const old = results.get(x.url)
-        if (old?.alternate) x.alternate = old.alternate
-        results.set(x.url, x)
-      }
-      status.textContent =
-        base +
-        ' · Live check ' +
-        Math.min(params.km, 20) +
-        ' km across' +
-        (extra.partial ? ' (partial)' : '')
-      filters()
-      draw(false, true)
-    })
-    .catch(() => {
-      status.textContent = base + ' · Live feed unavailable'
-    })
 }

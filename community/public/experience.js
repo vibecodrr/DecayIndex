@@ -276,6 +276,10 @@ function refreshRelief() {
       button.className = 'reliefPin'
       button.style.backgroundColor = point.options.fillColor || '#cdfb80'
       const label = point.options.title || point.getTooltip()?.getContent()?.textContent || 'My location'
+      if (point.options.icon?.options.className === 'searchDestination') {
+        button.classList.add('searchDestination')
+        button.innerHTML='<i></i>'
+      }
       button.title = label
       button.setAttribute('aria-label', label)
       button.onclick = e => {

@@ -2,6 +2,10 @@ import catalogue from './uk-industrial.json' with { type: 'json' }
 import wikidata from './structures.json' with { type: 'json' }
 const names = {
   mast: 'Mast',
+  industrial_tower: 'Industrial tower',
+  tower_crane: 'Tower crane',
+  gantry_crane: 'Gantry crane',
+  radio_tower: 'Radio tower',
   crane: 'Crane',
   tower: 'Industrial tower',
   chimney: 'Chimney',
@@ -108,7 +112,7 @@ export async function liveRows(lat, lon, bounds, inUK, json) {
   const query =
     '[out:json][timeout:8][bbox:' +
     bounds.join(',') +
-    '];(nwr["man_made"~"^(crane|mast|chimney|communication_tower|water_tower|cooling_tower|silo)$"];nwr["man_made"="tower"]["tower:type"~"^(communication|radio|broadcasting|industrial|transmission|telecommunication|radar)$"];);out center 400;'
+    '];(nwr["man_made"~"^(crane|mast|chimney|industrial_tower|radio_tower|tower_crane|gantry_crane|communication_tower|water_tower|cooling_tower|silo)$"];nwr["man_made"="tower"]["tower:type"~"^(communication|radio|broadcasting|industrial|transmission|telecommunication|radar)$"];);out center 400;'
   for (const host of ['overpass-api.de', 'overpass.private.coffee']) {
     try {
       const res = await json(
@@ -132,7 +136,7 @@ export async function liveRows(lat, lon, bounds, inUK, json) {
         if (
           !inUK(c.lat, c.lon) ||
           ['private', 'military', 'no', 'restricted'].includes(t.access) ||
-          t.military
+          t.military || t.demolished === 'yes' || t.disused === 'yes'
         )
           continue
         const kind =

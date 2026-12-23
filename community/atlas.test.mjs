@@ -1,0 +1,37 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import {createHash} from 'node:crypto'
+
+const base=new URL('./public/atlas/',import.meta.url)
+const index=JSON.parse(fs.readFileSync(new URL('index.json',base)))
+function bytes(name){
+  const data=fs.readFileSync(new URL(name,base))
+  assert.equal(createHash('sha256').update(data).digest('hex').slice(0,16),name.split('.')[0])
+  return data
+}
+test('regional records and world overview represent the same structures',()=>{
+  const world=bytes(index.overview)
+  assert.equal(world.length,index.total*5)
+  const ids=new Set()
+  const quadrants=new Set()
+  for(const c of index.chunks){
+    assert.equal(c.start,ids.size)
+    const rows=JSON.parse(bytes(c.file))
+    assert.equal(rows.length,c.length)
+    for(const [y,x,k,id,h,title] of rows){
+      const pos=ids.size*5
+      assert.ok(index.kinds[k] && world[pos+4]===k)
+      assert.ok(Math.abs(y/1e5-c.south-world.readUInt16LE(pos)*(c.north-c.south)/65535)<.003)
+      assert.ok(Math.abs(x/1e5-c.west-world.readUInt16LE(pos+2)*(c.east-c.west)/65535)<.003)
+      assert.ok(Math.abs(y)<=8505113 && Math.abs(x)<=18000000)
+      assert.ok(Number.isFinite(h)&&h>=0&&typeof title==='string')
+      assert.match(id,/^(?:[nwrQ]\d+|F[\w-]+)$/)
+      assert.ok(!ids.has(id))
+      ids.add(id)
+      quadrants.add(Math.sign(y)+':'+Math.sign(x))
+    }
+  }
+  assert.equal(ids.size,index.total)
+  for(const q of ['1:1','1:-1','-1:1','-1:-1'])assert.ok(quadrants.has(q))
+})

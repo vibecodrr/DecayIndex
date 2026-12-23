@@ -691,47 +691,59 @@ export async function lab(file, p) {
     })
   else if (file === 'scan') out = await scan(p.bounds, p.access)
   else if (file === 'research') out = await investigate(p.x, keys, p.attachment)
-  else if (file === 'search') out = await places(p.q)
+  else if (file === 'search') out = await places(p.q, true, p.suggest === true)
   else throw Error('Unknown request')
 
   return out
 }
 
-export async function places(query, worldwide = false) {
-  const q = encodeURIComponent(
-    String(query || '')
-      .trim()
-      .slice(0, 130),
-  )
-  if (!q) return []
-  const primary =
-    'https://nominatim.openstreetmap.org/search?format=json&' + (worldwide ? '' : 'countrycodes=gb&') + 'limit=5&q=' +
-    q
-  if (memo.get(primary)?.until > Date.now()) return memo.get(primary).value
-  if (Date.now() - last >= 1100) {
-    last = Date.now()
-    try {
-      const results = await json(primary, undefined, 5000)
-      if (Array.isArray(results)) return results
-    } catch {}
+export async function places(query, worldwide = false, suggest = false) {
+  const term = String(query || '').trim().slice(0,130).replace(/\s+/g,' ')
+  if (!term) return []
+  const pair = /^([+-]?\d+(?:\.\d+)?)[,\s]+([+-]?\d+(?:\.\d+)?)$/.exec(term)
+  if (pair && Math.abs(pair[1]) <= 90 && Math.abs(pair[2]) <= 180)
+    return [{lat:+pair[1],lon:+pair[2],display_name:term}]
+  const q = encodeURIComponent(term)
+  const found = []
+  function add(name,lat,lon,zoom) {
+    if (!name || !Number.isFinite(+lat) || !Number.isFinite(+lon) ||
+        Math.abs(lat)>90 || Math.abs(lon)>180) return
+    if (found.some(r=>Math.abs(r.lat-lat)<.0008 && Math.abs(r.lon-lon)<.0008)) return
+    found.push({display_name:name,lat:+lat,lon:+lon,zoom})
   }
-  const fallback = await json(
-    'https://photon.komoot.io/api/?lang=en&limit=10&' + (worldwide ? '' : 'bbox=-8.7,49.8,2,61&') + 'q=' + q,
-    undefined,
-    5000,
-  )
-  return fallback.features
-    .filter((x) => worldwide || x.properties?.countrycode?.toUpperCase() === 'GB')
-    .slice(0, 5)
-    .map(({ geometry, properties: p }) => ({
-      lat: geometry.coordinates[1],
-      lon: geometry.coordinates[0],
-      display_name: [
-        ...new Set(
-          [p.name, p.street, p.city, p.county, p.state, p.postcode, worldwide && p.country].filter(
-            Boolean,
-          ),
-        ),
-      ].join(', '),
-    }))
+  // Only Photon handles type-ahead. Nominatim is reserved for explicit submissions.
+  async function photon(text) {
+    const data = await json('https://photon.komoot.io/api/?lang=en&limit=12&'+
+      (worldwide?'':'bbox=-8.7,49.8,2,61&')+'q='+encodeURIComponent(text), undefined, 3400)
+    for (const {properties:p,geometry:g} of data.features) {
+      if (!worldwide && p.countrycode?.toUpperCase()!=='GB') continue
+      const street = [p.housenumber,p.street].filter(Boolean).join(' ')
+      const name = [...new Set([p.name,street,p.district,p.city,p.county,p.state,p.postcode,worldwide && p.country].filter(Boolean))].join(', ')
+      add(name,g.coordinates[1],g.coordinates[0],({country:5,state:8,county:10,city:12,town:13})[p.type] || 16)
+    }
+  }
+  let available = false
+  try { await photon(term); available = true } catch {}
+  if (!suggest && (!found.length || /\d/.test(term))) {
+    const url = 'https://nominatim.openstreetmap.org/search?format=json&'+
+      (worldwide?'':'countrycodes=gb&')+'limit=6&q='+q
+    const cached = memo.get(url)?.until > Date.now()
+    if (cached || Date.now()-last >= 1100) {
+      if (!cached) last=Date.now()
+      try {
+        const matches = await json(url,undefined,4500)
+        available = true
+        for (const x of matches) add(x.display_name,x.lat,x.lon,16)
+      } catch {}
+    }
+    if (!found.length) {
+      const shorter = term.replace(/^.+?\s+(?:near|around|in|at)\s+/i,'').replace(/\b(near|around|the|in|at)\b/gi,' ').replace(/[, ]+/g,' ').trim()
+      if (shorter && shorter!==term) try {await photon(shorter);available=true} catch {}
+    }
+  }
+  if (!available) throw Error('Location search is temporarily unavailable.')
+  const normal = x=>x.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
+  const key = normal(term)
+  const score = x => normal(x.display_name.split(',')[0])===key ? 2 : normal(x.display_name).includes(key) ? 1 : 0
+  return found.sort((a,b)=>score(b)-score(a)).slice(0,8)
 }

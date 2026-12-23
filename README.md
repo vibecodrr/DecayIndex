@@ -18,7 +18,7 @@ A boarded-up mill might have closed years ago, or it might be halfway through a 
 4. **Check the history.** Use **Deep scan** to research individual names and addresses. Check closure dates against newer reports of redevelopment or reuse. A street-level match can give you a lead, but it can’t identify a particular building.
 5. **Save the evidence.** Open a result to compare sources. With Gemini enabled, you can get a summary of conflicting clues and gaps in coverage. Save the spot to a private map, invite editors or share it with the community.
 
-> **Worldwide maps** · Search, pin, share and import locations worldwide. Spot Finder, Climb and deep research still focus on the UK.
+> **Worldwide maps** · Search, pin, share and import locations worldwide. Climb covers international records. Spot Finder and deep scans still focus on the UK.
 >
 > A building can look unused and still be occupied or maintained. Results cannot establish vacancy, ownership, structural safety or permission to enter. Always obtain permission before visiting.
 
@@ -80,7 +80,8 @@ Attach up to four photos to a spot, place comment, topic or reply. Tap a thumbna
 - **Import markers from a file** previews points worldwide from KML, KMZ, GPX waypoints, GeoJSON and CSV. Export markers from Google My Maps, Google Earth or Map Marker. Choose a new private map or an existing destination. Files stay on your device. Confirmed points upload in batches. Identical titles and coordinates are skipped. Use up to 5,000 markers and 16 MB per file. Export coordinates if a Google list only contains links. Attached media, custom styles, tracks and folder hierarchy are omitted.
 - **Finder** compares UK map records, public photographs, local reporting and heritage sources. Open **Research tools** to inspect a smaller area, review imagery and save leads to your map.
 - **Deep scan** builds a list of buildings and groups unnamed properties by street where possible. Review the planned search count before starting. Searching for disuse, history and reuse through Serper can use a large number of credits.
-- **Climb** searches an area up to 100 km across. Choose a type, filter by name or sort by distance or reported height. Zoom into numbered groups to see individual markers. The UK snapshot includes 33,380 OpenStreetMap records, including 510 cranes, 15,486 masts and 3,646 communications towers. Searches also draw on Wikidata. Totals describe records in the extract, and results may be grouped or deduplicated. Live queries supplement the saved records within the central 20 km of larger searches. The hosted app still needs internet access. External map tiles and live queries can fail independently. A recorded crane may have moved, and some heights and locations are approximate. Observe from public areas and never climb infrastructure.
+- **Climb** opens a continuous worldwide map. Pan to load records, select a category or tap **World view** for an overview. Zoom in for names, reported heights, sources and additional local OpenStreetMap results. A dot records a structure, not permission or an assessment of its condition. Check records from public places only.
+- **Location search** suggests towns, addresses, postcodes and landmarks as you type. Search your current map’s saved spots too. Choosing a match drops a temporary red pin. Clear the search box to remove it.
 
 **Keep sensitive locations off the community map.** Check the destination before sharing a pin or photo.
 
@@ -131,7 +132,7 @@ The generated [structure database](community/uk-industrial.json) contains map fe
 
 ## Credits
 
-- Climb supplements OpenStreetMap with a [UK structure extract](community/structures.json) from [Wikidata](https://www.wikidata.org/), retrieved 17 December 2026 under CC0. The app displays the snapshot date and live lookup status.
+- Climb combines [OpenStreetMap](https://www.openstreetmap.org/copyright), [Wikidata](https://www.wikidata.org/) (CC0) and the [FAA Daily Digital Obstacle File](https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dailydof/). The [derived atlas](community/public/atlas/index.json) is distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). See [sources and limitations](community/ATLAS.md).
 - [Historic England Heritage at Risk 2026](https://www.arcgis.com/home/item.html?id=d6277d6a111e4b6a9f1e6fa7a63d3278), [Northern Ireland Historic Environment Division](https://www.arcgis.com/home/item.html?id=55087d0eacda479998b68ed153ef70ce), [Photon](https://photon.komoot.io/), Wikipedia contributors and Wikimedia Commons. Follow individual links for details and reuse terms.
 - [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL, Nominatim and Overpass. [Usage policy](https://operations.osmfoundation.org/policies/nominatim/).
 - [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) and its imagery providers. [Sentinel-2 cloudless by EOX IT Services GmbH](https://s2maps.eu/) contains modified Copernicus Sentinel data 2020, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). For non-commercial research.

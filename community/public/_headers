@@ -1,0 +1,8 @@
+/atlas/*
+  Cache-Control: public, max-age=86400
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: default-src 'none'; frame-ancestors 'none'
+
+/atlas/index.json
+  ! Cache-Control
+  Cache-Control: no-cache

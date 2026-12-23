@@ -2817,3 +2817,22 @@ form[aria-busy] button:disabled {cursor:progress;opacity:.72}
 .memberGrid .memberCard {contain-intrinsic-size:auto 244px}
 #moreMembers,#morePins {width:100%; margin-block:12px}
 #moreMembers:focus-visible,#morePins:focus-visible {outline:2px solid var(--lime)}
+
+#map .searchDestination, #relief .searchDestination {
+  background:none !important; border:0; box-shadow:none; overflow:visible;
+  width:30px; height:40px; padding:0; z-index:5;
+}
+.searchDestination i {position:absolute; top:2px; left:1px; height:28px; width:28px;
+  background:#ff504e; border:2px solid #fff; border-radius:50% 50% 0 50%;
+  transform:rotate(45deg); box-shadow:3px 3px 8px #0008}
+.searchDestination i:after {content:''; position:absolute; inset:7px; border-radius:50%; background:white}
+#relief .searchDestination i {top:-17px}
+#search #hits .placeHit {min-height:44px}
+
+.atlasCanvas {position:absolute;inset:0 auto auto 0;pointer-events:none;z-index:1}
+#totalHigh {font:600 13px/1.4 Manrope,system-ui;color:var(--lime);margin:0 0 10px}
+#wholeWorld {padding:8px 10px;min-height:40px}
+#highType {margin-top:0}
+#highList button {padding:12px 14px}
+#highList button span {margin-top:4px}
+#coverage {color:#c2d0c8}
