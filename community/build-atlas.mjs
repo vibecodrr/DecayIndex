@@ -14,7 +14,7 @@ kinds.push('lighting_mast','guyed_mast')
 const rows=new Map(), dates={}, omitted=[]
 function add(lat,lon,kind,id,height,title,extra){
   if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85.05113||Math.abs(lon)>180||!kinds.includes(kind))return
-  const h=parseFloat(height)
+  const h=Number(height)
   rows.set(id,[Math.round(lat*1e5),Math.round(lon*1e5),kinds.indexOf(kind),id,
     h>0 && h<=650 ? Math.round(h) : 0, String(title||'').trim().slice(0,100),...(extra?[extra]:[])])
 }
@@ -49,10 +49,10 @@ function importOsm(file,kind,key){
     let label=kind
     if(kind==='tower'||kind==='mast'){
       if(type==='lighting'){
-        if(!(h>=25)){rows.delete(id);continue}
+        if(!(h>=25)){rows.delete(id);excluded.add(id);continue}
         label='lighting_mast'
       }else if(['siren','advertising','popinjay','lightning_protection'].includes(type)){
-        rows.delete(id);continue
+        rows.delete(id);excluded.add(id);continue
       }else if(type==='industrial')label='industrial_tower'
       else if(type==='meteorological'||type==='monitoring')label='meteorological_mast'
       else if(kind==='tower')label='communication_tower'
@@ -60,6 +60,22 @@ function importOsm(file,kind,key){
     if(label==='mast'&&/guyed/.test(t['tower:construction']||t['mast:construction']||''))label='guyed_mast'
     add(c.lat,c.lon,label,id,h,t.name||t['name:en'],[t.material,t['crane:type']||type,t.start_date].map(v=>String(v||'').slice(0,48)).join('|').replace(/\|+$/,''))
   }
+}
+const telecom=join(process.argv[2],'gmw137','telecom.csv')
+if(fs.existsSync(telecom)){
+  const {createInterface}=await import('node:readline')
+  for await(const line of createInterface({input:fs.createReadStream(telecom),crlfDelay:Infinity})){
+    const [id,y,x,kind]=line.split(',')
+    if(!rows.has(id)&&!excluded.has(id)&&/^[nwr]\d+$/.test(id))add(y/1e5,x/1e5,kind,id,0,'')
+  }
+}
+// Generic map tags can describe elevation or a different unit.
+const checks=join(process.argv[2],'uk-crosscheck.json')
+const checked=fs.existsSync(checks)?read(checks):{}
+for(const row of rows.values()){
+  const h=checked[row[3]]
+  if(!h||row[4]!==Math.round(h))row[4]=0
+  else row[6]=(row[6]||'').split('|').slice(0,3).concat(['','','']).slice(0,3).join('|')+'|UK-AGL'
 }
 const nearby=new Set()
 const cell=(a,b)=>Math.round(a*2000)+':'+Math.round(b*2000)
@@ -87,7 +103,10 @@ const metres=new Map()
 for(const file of fs.readdirSync(process.argv[2]).filter(f=>/^metric-\d+\.json$/.test(f))){
   for(const v of read(join(process.argv[2],file))){
     const q=v.item.value.split('/').pop(), h=Number(v.height?.value)
-    if(h>0 && h<2000)metres.set(q,Math.max(h,metres.get(q)||0))
+    if(h>0 && h<=650){
+      const prev=metres.get(q)
+      metres.set(q,prev===undefined?h:prev===0||Math.abs(prev-h)>1?0:Math.min(h,prev))
+    }
   }
 }
 function wiki(y,x,id,kind,h,title){
@@ -129,7 +148,7 @@ function registrationAt(y,x,h){
     const items=fccGrid.get(i*1e6+j)
     if(items)for(const item of items){
       const m=111320*Math.hypot(y-item[0],(x-item[1])*Math.cos(y*Math.PI/180))
-      if(m<=25||m<=85&&h&&Math.abs(h-item[3])<12)return item
+      if(m<=20||m<=85&&h&&Math.abs(h-item[3])<12)return item
     }
   }
 }
@@ -171,7 +190,7 @@ if(fs.existsSync(faa)){
     const key=cell(+a[5],+a[6])
     if(nearby.has(key))continue
     nearby.add(key)
-    add(+a[5],+a[6],categories[a[9].trim()],'F'+a[0],Number(a[11])*.3048,'',[a[4].trim(),a[3].trim(),a[2].trim(),+a[11],+a[12]])
+    add(+a[5],+a[6],categories[a[9].trim()],'F'+a[0],Number(a[11])*.3048,'',[a[4].trim(),a[3].trim(),a[2].trim(),+a[11]])
   }
 }
 const high=[],bands=Buffer.alloc(rows.size)
@@ -208,6 +227,6 @@ function split(part){
   }
 }
 split([...rows.values()])
-const index={high:write(JSON.stringify(high),".json"),bands:write(bands,".bin"),kinds,dates,omitted,withHeight:[...rows.values()].filter(row=>row[4]>0).length,total:rows.size,chunks,overview:write(points,'.bin')}
+const index={groundOnly:true,high:write(JSON.stringify(high),".json"),bands:write(bands,".bin"),kinds,dates,omitted,withHeight:[...rows.values()].filter(row=>row[4]>0).length,total:rows.size,chunks,overview:write(points,'.bin')}
 fs.writeFileSync(join(dir,'index.json'),JSON.stringify(index))
 console.log(rows.size,'records',chunks.length,'parts',dates,omitted)

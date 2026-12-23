@@ -29,6 +29,8 @@ test('regional records and world overview represent the same structures',()=>{
       assert.ok(Math.abs(x/1e5-c.west-world.readUInt16LE(pos+2)*(c.east-c.west)/65535)<.003)
       assert.ok(Math.abs(y)<=8505113 && Math.abs(x)<=18000000)
       assert.ok(Number.isFinite(h)&&h>=0&&typeof title==='string')
+      if(/^[nwr]/.test(id)&&h)assert.match(rows[ids.size-c.start][6],/\|UK-AGL$/)
+      if(id.startsWith('F')&&h)assert.equal(h,Math.round(rows[ids.size-c.start][6][3]*.3048))
       if(h>0)reported++
       assert.equal(bands[ids.size],Math.min(h,100))
       if(h>=100)assert.equal(high[tall++][3],id)
@@ -44,4 +46,23 @@ test('regional records and world overview represent the same structures',()=>{
   assert.equal(reported,index.withHeight)
   assert.equal(ids.size,index.total)
   for(const q of ['1:1','1:-1','-1:1','-1:-1'])assert.ok(quadrants.has(q))
+})
+
+test('electrical reference tiles are complete, bounded and separate from height rankings',()=>{
+  const path=new URL('./public/grid/',import.meta.url)
+  const {tiles,total}=JSON.parse(fs.readFileSync(new URL('index.json',path)))
+  const keys=new Set()
+  let count=0
+  for(const [x,y,n,file] of tiles){
+    const data=fs.readFileSync(new URL(file,path))
+    assert.equal(createHash('sha256').update(data).digest('hex').slice(0,16)+'.bin',file)
+    assert.equal(data.length,n*11)
+    keys.add(x+','+y)
+    for(let i=0;i<data.length;i+=11){
+      if(data.readUIntLE(i,3)>=400000||data.readUIntLE(i+3,3)>=400000||!data.readUIntLE(i+6,5))assert.fail(file)
+    }
+    count+=n
+  }
+  assert.equal(tiles.length,keys.size)
+  assert.equal(total,count)
 })

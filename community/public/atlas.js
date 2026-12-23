@@ -3,7 +3,7 @@ const atlasFiles = new Map()
 function atlasFile(file) {
   if (atlasFiles.has(file)) return atlasFiles.get(file)
   if (atlasFiles.size >= 20) atlasFiles.delete(atlasFiles.keys().next().value)
-  const task = fetch('/atlas/'+file,{signal:AbortSignal.timeout?.(22000)}).then(async r => {
+  const task = fetch(file.startsWith('grid/')?'/'+file:'/atlas/'+file,{signal:AbortSignal.timeout?.(22000)}).then(async r => {
     if (!r.ok) throw Error('Catalogue unavailable')
     return file.endsWith('.bin') ? new DataView(await r.arrayBuffer()) : r.json()
   }).catch(error => { atlasFiles.delete(file); throw error })
@@ -16,10 +16,10 @@ function openAtlas(open) {
     '<div class="row">'+btn('tallMasts','Tall masts · 200 m+')+btn('superTall','600 m+')+'</div>'+
     '<select id="highType" aria-label="Structure type"></select>'+
     '<div class="row"><input type="search" placeholder="Filter this view" id="highFilter" aria-label="Filter structures"><select id="highOrder" aria-label="Sort"><option value="distance">Nearest</option><option value="height">Tallest</option></select></div>'+
-    '<select id="heightBand" aria-label="Minimum reported height"><option value="-1">All heights</option><option value="0">Reported heights only</option><option value="30">30 m and taller</option><option value="100">100 m and taller</option><option value="200">200 m and taller</option><option value="300">300 m and taller</option><option value="400">400 m and taller</option><option value="500">500 m and taller</option><option value="600">600 m and taller</option></select>'+
+    '<select id="heightBand" aria-label="Minimum height above ground"><option value="-1">All heights</option><option value="0">Ground heights only</option><option value="30">30 m and taller</option><option value="100">100 m and taller</option><option value="200">200 m and taller</option><option value="300">300 m and taller</option><option value="400">400 m and taller</option><option value="500">500 m and taller</option><option value="600">600 m and taller</option></select>'+
     '<small id="coverage"></small><div class="sourceLinks">'+
     ext('https://www.openstreetmap.org/copyright','© OpenStreetMap contributors · ODbL')+' · '+
-    ext('https://www.wikidata.org/','Wikidata')+' · '+
+    ext('https://gmwid.geomermaids.com/','GMWID')+' · '+ext('https://www.wikidata.org/','Wikidata')+' · '+
     ext('https://wireless2.fcc.gov/UlsApp/AsrSearch/asrRegistrationSearch.jsp','FCC ASR')+' · '+
     ext('https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dailydof/','FAA')+' · '+ext('https://www.data.gouv.fr/datasets/donnees-sur-les-installations-radioelectriques-de-plus-de-5-watts-1','ANFR · Nov 2026')+'</div>'+
     '<p class="mapHint">Survey records vary by region and may be outdated. For viewing from public places only. Do not climb or enter infrastructure.</p>'+
@@ -35,6 +35,7 @@ function openAtlas(open) {
   const kindName = k => k==='tower_structure'?'Tower':k[0].toUpperCase()+k.slice(1).replaceAll('_',' ')
   const type=$('highType'), filter=$('highFilter'), order=$('highOrder'), list=$('highList')
   type.innerHTML=Object.entries(groups).map(([key,[label]])=>'<option value="'+key+'">'+label+'</option>').join('')
+  type.add(new Option('Electrical pylons · reference only','grid'))
   type.add(new Option('Masts & towers','tall'),1)
   type.add(new Option('Guyed masts only','guyed'),2)
   const matches=(group,k)=>type.value==='all'||type.value===group||
@@ -51,13 +52,13 @@ function openAtlas(open) {
   let hits=new Map()
   function detail([y,x,k,id,height,title,extra]) {
     const kind=index.kinds[k], label=kindName(kind)
-    const source=id[0]==='R'?'FCC ASR · '+id.slice(1):id[0]==='A'?'ANFR · '+id.slice(1):id[0]==='Q'?'Wikidata':id[0]==='F'?'FAA · '+id.slice(1):'OpenStreetMap'
+    const source=extra?.endsWith?.('|UK-AGL')?'OSM · checked against UK VFR AGL':id[0]==='R'?'FCC ASR · '+id.slice(1):id[0]==='A'?'ANFR · '+id.slice(1):id[0]==='Q'?'Wikidata':id[0]==='F'?'FAA · '+id.slice(1):'OpenStreetMap'
     const url=id[0]==='R'?'https://wireless2.fcc.gov/UlsApp/AsrSearch/asrRegistrationSearch.jsp#'+id.slice(1):id[0]==='A'?'https://www.data.gouv.fr/datasets/donnees-sur-les-installations-radioelectriques-de-plus-de-5-watts-1':id[0]==='Q'?'https://www.wikidata.org/wiki/'+id:id[0]==='F'?
       'https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dailydof/':
       'https://www.openstreetmap.org/'+({n:'node',w:'way',r:'relation'})[id[0]]+'/'+id.slice(1)
     return {kindKey:kind,lat:y/1e5,lon:x/1e5,name:title||label,category:category(kind),height,url,
       kind:label, source, recordId:id, extra,
-      info:[title?label:'',height?height+' m':'',source].filter(Boolean).join(' · ')}
+      info:[title?label:'',height?height+' m AGL':'',source].filter(Boolean).join(' · ')}
   }
   function renderList() {
     const first=current.slice(0,limit)
@@ -78,6 +79,7 @@ function openAtlas(open) {
     }
     if(!nearest)return
     const zoom=map.getZoom()
+    if(drawing?.grid)return
     if(drawing?.tallView && nearest.record)return open(nearest.record)
     if(zoom<13 || !nearest.record)map.setView([nearest.lat,nearest.lon],Math.min(zoom+4,18))
     else if(nearest.record)open(nearest.record)
@@ -150,6 +152,15 @@ function openAtlas(open) {
   function display() {
     if(!drawing || !list.isConnected)return
     const {chunks,overview,rows,centre}=drawing
+    if(drawing.grid){
+      clearDots()
+      current=[]
+      renderList()
+      const count=paint(rows)
+      $('totalHigh').textContent=(drawing.zoom?'Zoom in':count.toLocaleString()+' in view')+' · '+drawing.grid.total.toLocaleString()+' pylons worldwide'
+      $('coverage').textContent=(drawing.zoom?'Zoom to street level to load this layer. ':'')+'Electrical infrastructure · Heights unknown. Stay clear.'
+      return
+    }
     const summary=!!overview
     filter.disabled=order.disabled=summary
     filter.placeholder=summary?'Zoom in to search names':'Filter this view'
@@ -162,11 +173,10 @@ function openAtlas(open) {
       const q=filter.value.trim().toLowerCase()
       const merged=new Map(rows.map(x=>[x.recordId?.startsWith('A')||x.recordId?.startsWith('F')?x.recordId:x.url,x]))
       if(!drawing.tallView)for(const data of live.values())for(const x of data.rows){
-        if(x.height>650)continue
+        if(x.height)continue
         if(!drawing.bounds.contains([x.lat,x.lon]))continue
         const old=merged.get(x.url)
         if (!old) merged.set(x.url,x)
-        else if (!old.height && x.height) merged.set(x.url,{...old,height:x.height,source:'OpenStreetMap · live height',info:x.info})
       }
       const threshold=Number($('heightBand').value)
       current=[...merged.values()].filter(x=>(threshold<0 || (x.height>0 && x.height>=threshold)) && matches(x.category,x.kindKey) &&
@@ -185,13 +195,42 @@ function openAtlas(open) {
   async function update(version) {
     try {
       $('atlasRetry').hidden=true
-      index ||= await atlasFile('index.json')
+      const gridMode=type.value==='grid'
+      $('heightBand').disabled=filter.disabled=order.disabled=gridMode
+      index ||= await atlasFile('index.json?v=ground137')
+      if(!index.groundOnly)throw Error('Outdated height index')
       if(version!==generation)return
       $('totalHigh').textContent='Loading this view…'
       const bounds=reliefMap?L.latLngBounds(reliefMap.getBounds().toArray().map(([x,y])=>[y,x])):map.getBounds()
       const centre=map.getCenter()
       const west=bounds.getWest(),east=bounds.getEast()
       const intersects=(w,e)=>w<=east && e>=west
+      if(gridMode){
+        const grid=await atlasFile('grid/index.json')
+        if(version!==generation)return
+        const selected=grid.tiles.filter(([w,s])=>s+4>=bounds.getSouth()&&s<=bounds.getNorth()&&
+          [0,360,-360].some(d=>intersects(w+d,w+4+d)))
+        const zoom=map.getZoom()<9||selected.length>9
+        const rows=[]
+        if(!zoom){
+          const tiles=await Promise.all(selected.map(t=>atlasFile('grid/'+t[3])))
+          if(version!==generation)return
+          for(const [i,view] of tiles.entries()){
+            const [w,s,n]=selected[i]
+            if(view.byteLength!==n*11)throw Error('Incomplete tile')
+            for(let p=0;p<view.byteLength;p+=11){
+              const lat=s+(view.getUint32(p+3,true)&0xffffff)/1e5
+              if(lat<bounds.getSouth()||lat>bounds.getNorth())continue
+              let lon=w+(view.getUint32(p,true)&0xffffff)/1e5
+              lon+=360*Math.round((centre.lng-lon)/360)
+              if(lon>=west&&lon<=east)rows.push({lat,lon,category:'power'})
+            }
+          }
+        }
+        drawing={grid,zoom,rows}
+        display()
+        return
+      }
       const chunks=index.chunks.filter(c=>c.north>=bounds.getSouth() && c.south<=bounds.getNorth() &&
         [0,360,-360].some(offset=>intersects(c.west+offset,c.east+offset)))
       const threshold=Number($('heightBand').value)
@@ -213,7 +252,7 @@ function openAtlas(open) {
       const lat=Math.round(centre.lat*10)/10, lon=Math.round(centre.wrap().lng*10)/10
       const key=lat+','+lon
       const check=!overview && map.getZoom()>=12 && Math.abs(lat)<=85 && !exampleMode
-      drawing={chunks,overview,rows,bounds,centre,bands,tallView,status:tallView?'Reported heights · Select a result for details.':check?'Checking for additional records…':'Zoom closer for live map updates.'}
+      drawing={chunks,overview,rows,bounds,centre,bands,tallView,status:tallView?'Height above ground · Select a result for details.':check?'Checking for additional records…':'Zoom closer for live map updates.'}
       limit=30
       display()
       if(!check)return
@@ -296,7 +335,11 @@ function openAtlas(open) {
   }
   on('tallMasts',()=>preset(200,'radio'))
   on('superTall',()=>preset(600,'tall'))
-  type.onchange=order.onchange=()=>{limit=30;display()}
+  type.onchange=()=>{
+    if(!drawing||!!drawing.grid!==(type.value==='grid')){filter.value='';changeHeight();return}
+    limit=30;display()
+  }
+  order.onchange=()=>{limit=30;display()}
   filter.oninput=()=>{clearTimeout(inputTimer);inputTimer=setTimeout(()=>{limit=30;display()},130)}
   map.on('click',pick).on('movestart zoomstart',moving).on('moveend terrainopen terrainclose resize',schedule)
   stopPlot=()=>{
@@ -317,7 +360,6 @@ function structureCard(x) {
   const feet=faa?x.extra[3]:Math.round(x.height/.3048)
   const location=faa?x.extra.slice(0,3).filter(Boolean).join(', '):''
   const fields=[['Structure',x.kind],['Location',location]]
-  if(faa && x.extra[4]) fields.push(['Top above sea level',Math.round(x.extra[4]*.3048)+' m · '+x.extra[4].toLocaleString()+' ft'])
   if(typeof x.extra==='string'){
     const [material,design,year]=x.extra.replaceAll('_',' ').split('|')
     fields.push(['Material',material],['Design',({GTOWER:'Guyed tower',TOWER:'Tower',LTOWER:'Lattice tower',MTOWER:'Monopole',MAST:'Mast'})[design]||design],['Built',year])
@@ -325,10 +367,10 @@ function structureCard(x) {
   fields.push(['Coordinates',x.lat.toFixed(5)+', '+x.lon.toFixed(5)],
     ['From map centre',Number.isFinite(x.distance)?x.distance.toFixed(2)+' km':''],
     ['Source',x.source],['Record',x.recordId?.startsWith('Q')?x.recordId:''])
-  const caveat=x.height>=400&&/^[nwr]/.test(x.recordId)?'<p>Community-reported height. Check the original survey before relying on this figure.</p>':''
-  return '<section class="structureCard">'+caveat+'<small>'+(faa?'Height above ground':'Reported height')+'</small>'+
+  const caveat=x.height?'':'<p>No reliable ground-to-top measurement is available.</p>'
+  return '<section class="structureCard">'+caveat+'<small>Height above ground</small>'+
     (x.height>0?'<div><strong>'+x.height.toLocaleString()+' m</strong> <span>'+feet.toLocaleString()+' ft</span></div>':
-    '<div class="noHeight">Not reported</div>')+
+    '<div class="noHeight">Height unknown</div>')+
     '<dl>'+fields.filter(([,v])=>v).map(([key,value])=>'<dt>'+key+'</dt><dd>'+esc(value)+'</dd>').join('')+
     '</dl></section>'
 }

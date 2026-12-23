@@ -6,3 +6,10 @@
 /atlas/index.json
   ! Cache-Control
   Cache-Control: no-cache
+
+/grid/*
+  Cache-Control: public, max-age=86400
+  X-Content-Type-Options: nosniff
+/grid/index.json
+  ! Cache-Control
+  Cache-Control: no-cache

@@ -78,3 +78,12 @@ test('second provider can return results while excluding restricted tags', async
   assert.equal(r.rows.length, 1)
   assert.equal(r.rows[0].category, 'cranes')
 })
+
+test('elevation and unverified map heights never become heights above ground',async()=>{
+  const data=await liveRows(52,0,[51,-1,53,1],()=>true,async()=>({
+    elements:[{type:'node',id:1,lat:52,lon:0,tags:{man_made:'mast',height:'610',ele:'610'}},
+      {type:'node',id:2,lat:52.1,lon:0,tags:{man_made:'tower',ele:'200'}}]
+  }))
+  assert.equal(data.rows.length,2)
+  assert.ok(data.rows.every(r=>r.height===0&&!/610|200 m/.test(r.info)))
+})

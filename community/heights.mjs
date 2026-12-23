@@ -73,7 +73,7 @@ export function lookup(lat, lon, [south, west, north, east]) {
       x,
       catalogue.classes[k],
       title,
-      h,
+      0,
       'OSM snapshot',
       osmLink(id),
     )
@@ -152,7 +152,7 @@ export async function liveRows(lat, lon, bounds, inUK, json) {
             c.lon,
             kind,
             t.name,
-            Math.round(parseFloat(t.height)*(/ft|feet|'/i.test(t.height)?.3048:1)) || 0,
+            0, // No independent ground-height measurement in live tags.
             'OSM live',
             'https://www.openstreetmap.org/' + x.type + '/' + x.id,
           ),

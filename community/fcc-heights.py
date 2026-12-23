@@ -19,7 +19,7 @@ with zipfile.ZipFile(archive) as z:
         if len(a)<34 or a[2] not in coords or a[8]!='C' or a[13] or not a[3].isdigit(): continue
         if a[32] not in ('GTOWER','LTOWER','MTOWER','MAST','TOWER'): continue
         h=float(a[30] or 0)
-        if 100<=h<=650:
+        if 30<=h<=650:
             rows.append([*coords[a[2]],a[3],h,a[32],a[24][:48],a[25][:3]])
     archive.with_name('fcc-heights.json').write_text(json.dumps(dict(date=date,rows=rows)))
     print(date,len(rows),sum(row[3]>=600 for row in rows))
