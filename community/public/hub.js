@@ -1925,6 +1925,11 @@ async function profile(id = user.who) {
   })
   on('editProfile', () => editProfile(u, () => profile(u.id)))
 }
+function donationDetails() {
+  return '<details class="wide"><summary>Support DecayIndex</summary>' +
+    '<p>Optional donations help cover hosting and keep the maps free for everyone. You get the same features either way.</p>' +
+    ext('https://buymeacoffee.com/decayindex', 'Donate on Buy Me a Coffee ↗') + '</details>'
+}
 function account() {
   popup(
     'My account',
@@ -1944,6 +1949,7 @@ function account() {
       btn('change', 'Change password') +
       btn('rights','Privacy, reports & account deletion') +
       btn('logout', 'Sign out', 'wide danger') +
+      donationDetails() +
       '<footer><a href="mailto:support@decayindex.co.uk">support@decayindex.co.uk</a>' +
       ext('https://dcd.gg/decayindex', 'Discord') +
       ext('https://github.com/vibecodrr/DecayIndex', 'GitHub') +
