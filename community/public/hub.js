@@ -89,7 +89,7 @@ async function api(action, p = {}, quiet = false) {
   const timeout = setTimeout(() => controller.abort(),
     ['heights','find','import'].includes(action) ? 120000 : 35000)
   if (!quiet && ++pendingActions === 1)
-    activityDelay = setTimeout(() => { $('activity').hidden = false }, 240)
+    activityDelay = setTimeout(() => { $('loadingBar').hidden = false }, 240)
   let res, data
   try {
     res = await fetch(appHost ? 'https://decayindex.co.uk/api' : '/api', {
@@ -108,7 +108,7 @@ async function api(action, p = {}, quiet = false) {
     clearTimeout(timeout)
     if (!quiet && --pendingActions === 0) {
       clearTimeout(activityDelay)
-      $('activity').hidden = true
+      $('loadingBar').hidden = true
     }
   }
   if (res.status === 401 && (user || appHost)) {
@@ -677,8 +677,8 @@ function navigation() {
   bindDock($('nav'))
   $('openMenu').setAttribute('aria-haspopup', 'dialog')
   on('openMenu', () => {
-    $('destinations').innerHTML = [...links, ...personal].map(([key, name, text, symbol]) =>
-      '<button data-go="' + key + '"' + (page === key ? ' aria-current="page"' : '') +
+    $('destinations').innerHTML = [...links, ...personal].map(([key, name, text, symbol],i) =>
+      '<button data-order="'+i+'" data-go="' + key + '"' + (page === key ? ' aria-current="page"' : '') +
       '>' + icon(symbol || key) + '<span><b>' + esc(name) +
       '</b><span>' + esc(text) + '</span></span></button>'
     ).join('')
@@ -691,12 +691,20 @@ function navigation() {
   })
   $('featureSearch').oninput = e => {
     const q = e.target.value.trim().toLowerCase()
-    let count = 0
-    for (const button of $('destinations').children) {
-      button.hidden = !button.textContent.toLowerCase().includes(q)
-      if (!button.hidden) count++
-    }
-    $('noFeature').hidden = !!count
+    const container=$('destinations')
+    const ranked=[...container.children].map(button=>{
+      const key=button.dataset.go
+      const label=button.querySelector('b').textContent.toLowerCase()
+      const alias={high:'high points',people:'explorers',messages:'dms',kit:'gear',badges:'achievements'}[key]||''
+      const rank=!q||key===q||label===q?0:label.includes(q)||key.includes(q)||alias.includes(q)?1:
+        button.textContent.toLowerCase().includes(q)?2:3
+      button.hidden=rank===3
+      return {button,rank}
+    })
+    if(!q)ranked.sort((a,b)=>a.button.dataset.order-b.button.dataset.order)
+    else ranked.sort((a,b)=>a.rank-b.rank)
+    container.append(...ranked.map(r=>r.button))
+    $('noFeature').hidden=ranked.some(r=>r.rank<3)
   }
   $('featureSearch').onkeydown = e => {
     const first = $('destinations').querySelector('button:not([hidden])')
@@ -899,6 +907,15 @@ async function start() {
   let searchPin, suggestionTimer, queryVersion=0
   const dismiss=()=>{clearTimeout(suggestionTimer); queryVersion++;$('hits').replaceChildren()}
   const query = $('search').elements.q
+  let sourceMap
+  resetMapSearch = (nextPage,nextMap) => {
+    dismiss()
+    if(sourceMap && (nextPage!=='maps'||nextMap!==sourceMap)){
+      searchPin?.remove()
+      searchPin=sourceMap=null
+      query.value=''
+    }
+  }
   query.oninput = () => {
     dismiss()
     if (!query.value.trim()) searchPin?.remove()
@@ -954,6 +971,8 @@ async function start() {
     if (!hits.length && !suggest) $('hits').innerHTML = '<p>No matches. Try a town, postcode or coordinates.</p>'
     hits.forEach((x, i) =>
       on('place' + i, () => {
+        map.fire('manualdestination')
+        sourceMap=x.id?active:null
         $('search').elements.q.value = x.name
         searchPin?.remove()
         const pos = [+x.lat,+x.lon], zoom = x.zoom || 16
@@ -1027,9 +1046,11 @@ function bindLocation() {
             icon: L.divIcon({className:'locationDot', iconSize:[19,19]}),
             interactive:false, keyboard:false, fillColor:'#438dff',
           }).addTo(map)
-          $('hits').replaceChildren()
-          focus({lat:c.latitude,lon:c.longitude}, true)
-          notify('Following your location · ±' + Math.ceil(c.accuracy) + ' m')
+          if(following){
+            $('hits').replaceChildren()
+            focus({lat:c.latitude,lon:c.longitude}, true)
+          }
+          notify((following?'Following your location':'GPS active')+' · ±' + Math.ceil(c.accuracy) + ' m')
           label('Stop GPS')
         } else {
           here.setLatLng(pos)
@@ -1068,7 +1089,7 @@ function bindLocation() {
     label('Locating…', true)
     begin()
   })
-  map.on('dragstart', () => { following = false })
+  map.on('dragstart manualdestination', () => { following = false })
   document.addEventListener('pointerdown', e => {
     if (e.target.closest('#relief')) following = false
   })
@@ -1079,7 +1100,7 @@ function bindLocation() {
   })
   window.addEventListener('pagehide',stopLocation)
 }
-let searchablePins = []
+let searchablePins = [], resetMapSearch
 let stopPlot
 function panel(k, html, clear = true, path) {
   if (!['maps','high','finder','places'].includes(k)) closeTerrain()
@@ -1088,6 +1109,7 @@ function panel(k, html, clear = true, path) {
   stopPlot?.()
   stopPlot = null
   searchablePins = []
+  resetMapSearch?.(k,active)
   go(
     path ||
       '/' +
@@ -1155,7 +1177,14 @@ function panel(k, html, clear = true, path) {
       else x.removeAttribute('aria-current')
     })
 }
+// Ignore late dialog responses after navigation, dismissal or another popup.
+let dialogIntent=0
+function pendingDialog(){
+  const modal=$('modal'), current=sequence, intent=++dialogIntent, wasOpen=modal.open
+  return ()=>current===sequence && intent===dialogIntent && modal.open===wasOpen
+}
 function popup(title, body) {
+  dialogIntent++
   const m = $('modal')
   m.innerHTML =
     '<div class="row"><h3>' +
@@ -1172,6 +1201,7 @@ function popup(title, body) {
     { duration: 320, easing: 'cubic-bezier(.2,.85,.22,1)' }
   )
   on('close', () => {
+    dialogIntent++
     if (reduced()) return m.close()
     const target = m.firstChild
     m.animate(
@@ -1234,6 +1264,7 @@ function marker(x, fn, color = '#c3ef87') {
     .on('click', fn)
 }
 function focus(x, exact = false) {
+  if(!exact)map.fire('manualdestination')
   if (reliefMap) {
     reliefMap.easeTo({center:[+x.lon,+x.lat],zoom:16,duration:reduced()?0:550})
     return
@@ -1441,6 +1472,7 @@ async function maps(id = active, fit = true, initialHome) {
 }
 const compactLandscape = () => matchMedia('(min-width:620px) and (max-width:820px) and (max-height:500px)').matches
 function fitSpots(spots, animate = true) {
+  map.fire('manualdestination')
   const mobile = innerWidth <= 820
   const wide = compactLandscape()
   const available = Math.max(0, innerHeight - 275)
@@ -1920,9 +1952,16 @@ async function profile(id = user.who) {
   on('reportProfile',()=>reportForm('Profile @'+id))
   on('sendDM',()=>messages(u.id))
   on('follow', async (e) => {
-    e.currentTarget.disabled = true
-    await api('follow', { name: u.id, on: !d.following })
-    profile(u.id)
+    const button=e.currentTarget, current=sequence
+    button.disabled=true
+    try {
+      await api('follow', {name:u.id,on:!d.following})
+      if(current===sequence && button.isConnected)await profile(u.id)
+    } catch(error) {
+      notify(error.message)
+    } finally {
+      button.disabled=false
+    }
   })
   on('editProfile', () => editProfile(u, () => profile(u.id)))
 }
@@ -2832,7 +2871,7 @@ function go(path) {
     ]({}, '', path+(installed&&!appHost?'?standalone=1':''))
 }
 async function badgeGuide(){
-  const current=sequence
+  const current=++sequence
   const {person:u,ranks,posters=[]}=await api('profile',{name:user.who})
   if(current!==sequence)return
   const active=JSON.parse(u.badges||'[]')

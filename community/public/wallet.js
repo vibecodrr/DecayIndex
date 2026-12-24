@@ -58,11 +58,10 @@ function previewControls(){
   })
   render()
 }
-let walletVersion=0
 async function openWallet(tab='Earn') {
-  const version=++walletVersion
+  const current=pendingDialog()
   const d=await api('wallet')
-  if(version!==walletVersion) return
+  if(!current()) return
   user.coins=d.coins
   titlebar()
   const tabs=['Earn','Affiliate','Preview','History']
@@ -91,7 +90,9 @@ async function openWallet(tab='Earn') {
   $('modal').scrollTop=0
 }
 async function securitySettings(){
+  const current=pendingDialog()
   const d=await api('security')
+  if(!current())return
   popup('Account security','<p>'+d.devices+' active sign-ins · '+(d.hasKey?'Recovery key active':'No recovery key')+'</p>'+
     '<p>Save a one-time key in a password manager. Use it under Forgot password to reset your account without support. Changing your password or generating another key invalidates it.</p>'+
     btn('makeKey',d.hasKey?'Replace recovery key':'Generate recovery key','primary wide')+

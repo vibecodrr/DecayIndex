@@ -4,7 +4,9 @@ function requestCard(t,admin=false){
     (admin?btn('case'+t.id,'Review & respond'):t.resolved?'<b>Response</b><p>'+esc(t.answer)+'</p>':'Awaiting review')+'</article>'
 }
 async function supportCentre(){
+  const current=pendingDialog()
   const d=await api('myRequests')
+  if(!current())return
   popup('Privacy & safety',legalLinks+
     '<p>Contact the owner about account data, safety, illegal content, copyright or moderation. For immediate danger call 999 in the UK. Never upload illegal images.</p>'+
     btn('eraseRequest','Request account deletion','wide danger')+btn('newRequest','Report a problem or exercise a right')+
@@ -41,7 +43,9 @@ function supportForm(type='Safety'){
   })
 }
 async function reportCentre(){
+  const current=pendingDialog()
   const d=await api('myReports')
+  if(!current())return
   popup('Reports',btn('newReport','New report','primary wide')+
     '<h3>My reports</h3>'+(d.items.map(t=>requestCard(t)).join('')||'<p>No reports yet.</p>'))
   on('newReport',()=>reportForm(''))

@@ -2721,11 +2721,11 @@ a.androidDownload:hover,a.androidDownload:focus-visible{background:#254e38;borde
   background:radial-gradient(ellipse at 50% 44%,#18352d 0%,transparent 60%);
 }
 #launch .primary { width:auto; padding-inline:28px }
-#activity {
+#loadingBar {
   position:fixed; inset:0 0 auto; height:3px; pointer-events:none;
   z-index:12000; overflow:hidden; background:#17211b;
 }
-#activity::before {
+#loadingBar::before {
   content:''; display:block; height:100%; background:var(--lime);
   width:40%; animation:travelling 1.15s ease-in-out infinite;
 }

@@ -1192,7 +1192,10 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         return reply({ rows, users, ranks: ranks(), posters: posters() })
       }
       if (a === 'import') this.rate('import' + who, 150, 60000)
-      else this.rate('write' + who, 45, 60000)
+      else if (a==='admin'||a==='testModeration') {
+        ok(owner)
+        this.rate(a+':'+who,60,60000)
+      } else this.rate('write' + who, 45, 60000)
       if (a === 'newMap') {
         ok(['private', 'shared'].includes(p.kind))
         const id = random()
