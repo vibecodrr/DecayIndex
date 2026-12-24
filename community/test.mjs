@@ -412,6 +412,7 @@ await a('dmSend',{...dm,nonce:randomUUID()},403)
 await b('dmSettings',{off:false})
 await a('dmSend',{...dm,nonce:randomUUID()})
 await a('dmSend',{...dm,nonce:randomUUID(),body:'kill yourself'},400)
+assert.deepEqual((await owner('admin')).spotLimits,[{minutes:1,max:5},{minutes:60,max:100}])
 const spam={map:'public',title:'Test public spot',lat:51,lon:-1}
 await b('spot',{...spam,note:'send me nudes'},400)
 await owner('pausePublic',{name:second,pause:true})

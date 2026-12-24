@@ -68,7 +68,7 @@ const checkedText=(...args)=>{
   ok(!moderationReason(text),'Please reword this content. Threats, hate and sexual abuse are not allowed.',400)
   return text
 }
-const spotLimits=[{minutes:10,max:5},{minutes:60,max:20}]
+const spotLimits=[{minutes:1,max:5},{minutes:60,max:100}]
 const handle = (v) => {
   const s = str(v, 24, 3).toLowerCase()
   ok(
@@ -1287,7 +1287,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         for(const {minutes,max} of spotLimits){
           const windowMs=minutes*60000
           const usage=one('SELECT count(*) n,min(at) oldest FROM public_adds WHERE member=? AND at>?',who,now-windowMs)
-          if(usage.n>=max)ok(false,'Public map limit of '+max+' spots per '+minutes+' minutes. Try again in '+Math.ceil((usage.oldest+windowMs-now)/60e3)+' min. For imports, use smaller batches. No spots from this request were saved.',429)
+          if(usage.n>=max)ok(false,'Public map limit of '+max+' spots per '+minutes+' min. Try again in '+Math.ceil((usage.oldest+windowMs-now)/60e3)+' min. For imports, use smaller batches. No spots from this request were saved.',429)
         }
         q('INSERT INTO public_adds VALUES(?,?)',who,now)
       }
@@ -1472,7 +1472,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           users: !can('members') ? [] : q(
             (owner ? 'SELECT u.recovery,g.city signupCity,g.country signupCountry,p.until_ms pauseUntil,coalesce(a.n,0) recentPins,coalesce(a.burst,0) burst,' : 'SELECT ') +
               'u.id,staff,display,avatar,badges,blocked,seen,created,sponsor,' + (staff ? 'coins,' : '') + 'region,accent,introduced,(SELECT COUNT(*) FROM comments WHERE author=u.id) comments,(SELECT COUNT(*) FROM ratings WHERE member=u.id) ratings,(SELECT COUNT(*) FROM follows WHERE target=u.id) followers,(SELECT COUNT(*) FROM accounts WHERE sponsor=u.id) referrals,(SELECT COUNT(*) FROM posts WHERE author=u.id) posts,(SELECT COUNT(*) FROM spots WHERE author=u.id) spots,(SELECT COUNT(*) FROM maps WHERE owner=u.id) maps,(SELECT COUNT(*) FROM sessions WHERE who=u.id AND expires>?) sessions FROM accounts u LEFT JOIN signup_area g ON g.member=u.id LEFT JOIN posting_pauses p ON p.member=u.id LEFT JOIN (SELECT member,count(*) n,sum(at>?) burst FROM public_adds WHERE at>? GROUP BY member) a ON a.member=u.id ORDER BY created DESC',
-            now,now-600000,now-3600000,
+            now,now-spotLimits[0].minutes*60000,now-3600000,
           ),
           ranks: ranks(),
           posters: posters(),

@@ -2507,7 +2507,7 @@ function moderationPanel(box,d){
     '<output id="policyResult" aria-live="polite"></output></article>'+
     '<article><h3>Public map activity</h3><p>Per account · '+d.spotLimits.map(l=>l.max+' new spots in '+l.minutes+' min').join(' · ')+
     '. Imports count too. Edits and private maps are excluded.</p><small>Pause new public spots for 24 hours from Members → Manage.</small></article>'+
-    (recent.map(u=>'<article>'+byline(u)+'<p>'+u.burst+' in 10 min · '+u.recentPins+' in 1 hour'+(paused(u)?' · Paused':u.burst>=5||u.recentPins>=20?' · At limit':'')+'</p></article>').join('')||'<small>No recent additions or active pauses.</small>')+
+    (recent.map(u=>'<article>'+byline(u)+'<p>'+u.burst+' in '+d.spotLimits[0].minutes+' min · '+u.recentPins+' in 1 hour'+(paused(u)?' · Paused':u.burst>=d.spotLimits[0].max||u.recentPins>=d.spotLimits[1].max?' · At limit':'')+'</p></article>').join('')||'<small>No recent additions or active pauses.</small>')+
     '<h3>Recently updated public spots</h3>'+d.recentPublic.map((x,i)=>item('reviewPublic'+i,x.title,'@'+x.author+' · '+date(x.updated))).join('')
   d.recentPublic.forEach((x,i)=>on('reviewPublic'+i,()=>placePage(x.id)))
   const result=$('policyResult'),formEl=$('policyTest')
@@ -2623,7 +2623,7 @@ async function admin(section = 'members') {
           '<br>Last active ' +
           (u.seen ? new Date(u.seen).toLocaleString('en-GB') : 'Never') +
           '<br>Approx. signup location · '+esc(signupArea(u))+
-          '<br>Public spots · '+u.burst+' in 10 min · '+u.recentPins+' in 1 hour'+
+          '<br>Public spots · '+u.burst+' in '+d.spotLimits[0].minutes+' min · '+u.recentPins+' in 1 hour'+
           '<br>Joined via ' +
           esc(u.sponsor || 'Direct') + '</p>' +
           (!own&&user.owner? (u.pauseUntil>Date.now()?'<small>Paused until '+new Date(u.pauseUntil).toLocaleString('en-GB')+'</small>':'')+
