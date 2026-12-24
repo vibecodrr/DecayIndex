@@ -1,12 +1,12 @@
 async function pylonOverview(bounds,centre){
-  const data=await atlasFile('grid/overview140.bin'),rows=[]
+  const data=await atlasFile('grid/overview141.bin'),rows=[]
   const west=bounds.getWest(),east=bounds.getEast(),south=bounds.getSouth(),north=bounds.getNorth()
-  for(let i=0;i<data.byteLength;i+=8){
+  for(let i=0;i<data.byteLength;i+=12){
     const lat=data.getInt32(i+4,true)/1e5
     if(lat<south||lat>north)continue
     let lon=data.getInt32(i,true)/1e5
     lon+=360*Math.round((centre.lng-lon)/360)
-    if(lon>=west&&lon<=east)rows.push({lat,lon})
+    if(lon>=west&&lon<=east)rows.push({lat,lon,category:'power',weight:data.getUint32(i+8,true),pylon:true})
   }
   return rows
 }
@@ -30,7 +30,7 @@ async function pylonView(bounds,centre,minZoom=9){
         if(lat<bounds.getSouth()||lat>bounds.getNorth())continue
         let lon=w+(view.getUint32(p,true)&0xffffff)/1e5
         lon+=360*Math.round((centre.lng-lon)/360)
-        if(lon>=west&&lon<=east)rows.push({lat,lon,category:'power',flags:metadata.getUint8(selected[i][5]+p/11)})
+        if(lon>=west&&lon<=east)rows.push({lat,lon,category:'power',pylon:true,flags:metadata.getUint8(selected[i][5]+p/11)})
       }
     }
   }
@@ -132,13 +132,13 @@ function openAtlas(open) {
       else map.setView([nearest.lat,nearest.lon],target,{animate:!reduced()})
       return
     }
-    if(drawing?.grid)return pylonWarning()
+    if(drawing?.grid||nearest.record?.pylon)return pylonWarning()
     if(drawing?.tallView && nearest.record)return open(nearest.record)
     if(zoom<13 || !nearest.record)map.setView([nearest.lat,nearest.lon],Math.min(zoom+4,18))
     else if(nearest.record)open(nearest.record)
   }
   // Broad views draw directly to a single surface. Keep one hit target per touch cell.
-  function paint(points, overview, bands) {
+  function paint(points, overview, bands, pylons=[]) {
     const gl=reliefMap
     const {x:w,y:h}=map.getSize()
     const host=gl?$('relief'):pane
@@ -164,16 +164,17 @@ function openAtlas(open) {
         x+=Math.round((w/2-x)/scale)*scale
       }
       if(x<0||x>w||y<0||y>h)return
-      count++
+      const weight=record?.weight||1
+      count+=weight
       if(!spacing){selected.push({x,y,lat,lon,record,group});return}
       const col=Math.floor(x/spacing),row=Math.floor(y/spacing)
       const slot=row*columns+col
       const prev=selected[slot]
-      if(!prev)selected[slot]={x,y,lat,lon,record,group,n:1}
+      if(!prev)selected[slot]={x,y,lat,lon,record,group,n:weight}
       else{
-        prev.n++
-        prev.x+=(x-prev.x)/prev.n
-        prev.y+=(y-prev.y)/prev.n
+        prev.n+=weight
+        prev.x+=(x-prev.x)*weight/prev.n
+        prev.y+=(y-prev.y)*weight/prev.n
       }
     }
     if(overview){
@@ -186,6 +187,7 @@ function openAtlas(open) {
           c.west+overview.getUint16(i+2,true)*(c.east-c.west)/65535,group,null,bands?.getUint8(i/5)||0)
       }
     }else for(const x of points)dot(x.lat,x.lon,x.category,x,x.height||0)
+    for(const p of pylons)dot(p.lat,p.lon,'power',p)
     context.lineWidth=zoom<9?1:1.4
     context.strokeStyle='rgba(6,20,22,.82)'
     const visible=[]
@@ -236,7 +238,7 @@ function openAtlas(open) {
         context.fillText(n.toLocaleString('en-GB'),x,y+.5,r*2-7)
         context.restore()
       }else{
-      context.fillStyle=groups[group][1]
+      context.fillStyle=point.record?.pylon?'#ffd166':groups[group][1]
       context.beginPath()
       context.arc(x,y,radius,0,Math.PI*2)
       context.fill()
@@ -264,10 +266,11 @@ function openAtlas(open) {
       renderList()
       const mask=Number($('gridQuality').value)
       const count=paint(mask?rows.filter(row=>(row.flags&mask)===mask):rows)
-      $('totalHigh').textContent=(drawing.zoom?'Zoom in':count.toLocaleString()+' in view')+' · '+drawing.grid.total.toLocaleString()+' pylons worldwide'
+      $('totalHigh').textContent=(drawing.zoom&&mask?'Zoom in':count.toLocaleString()+' in view')+' · '+drawing.grid.total.toLocaleString()+' pylons worldwide'
       $('coverage').textContent=(drawing.zoom?'Zoom to street level to load this layer. ':'')+'Electrical infrastructure · Heights unknown. Stay clear.'
       return
     }
+    const pylons=type.value==='all'&&!filter.value.trim()&&$('heightBand').value==='-1'?drawing.pylons:[]
     const summary=!!overview
     filter.disabled=order.disabled=summary
     filter.placeholder=summary?'Zoom in to search names':'Filter this view'
@@ -275,7 +278,7 @@ function openAtlas(open) {
     let count
     if(summary){
       current=[]
-      count=paint(chunks,overview,drawing.bands)
+      count=paint(chunks,overview,drawing.bands,pylons)
     }else{
       const q=filter.value.trim().toLowerCase()
       const merged=new Map(rows.map(x=>[x.recordId?.startsWith('A')||x.recordId?.startsWith('F')?x.recordId:x.url,x]))
@@ -291,13 +294,13 @@ function openAtlas(open) {
       for(const x of current)x.distance=centre.distanceTo([x.lat,x.lon])/1000
       current.sort((a,b)=>(order.value==='height'?b.height-a.height:0)||a.distance-b.distance)
       count=current.length
-      if(count>1200||drawing.tallView||map.getZoom()<14)paint(current)
+      if(pylons.length||count>1200||drawing.tallView||map.getZoom()<14)count=paint(current,null,null,pylons)
       else plotDots(pins,current,x=>x,x=>groups[x.category][1],open)
     }
-    $('totalHigh').textContent=count.toLocaleString()+' in view · '+index.total.toLocaleString()+' indexed worldwide'
+    $('totalHigh').textContent=count.toLocaleString()+' in view · '+index.total.toLocaleString()+' structures worldwide'+(pylons.length?' + pylons':'')
     $('coverage').textContent=summary?'Tap a count to zoom in. Individual dots appear at zoom 14.':drawing.status
     renderList()
-    if(!count&&!summary)list.innerHTML='<p>No matches here. Try zooming out or clearing the filters.</p>'
+    if(!current.length&&!summary&&!pylons.length)list.innerHTML='<p>No matches here. Try zooming out or clearing the filters.</p>'
   }
   async function update(version) {
     try {
@@ -317,13 +320,17 @@ function openAtlas(open) {
       if(gridMode){
         const {grid,zoom,rows}=await pylonView(bounds,centre)
         if(version!==generation)return
-        drawing={grid,zoom,rows}
+        const points=zoom?await pylonOverview(bounds,centre):rows
+        if(version!==generation)return
+        drawing={grid,zoom,rows:points}
         display()
         return
       }
       const chunks=index.chunks.filter(c=>c.north>=bounds.getSouth() && c.south<=bounds.getNorth() &&
         [0,360,-360].some(offset=>intersects(c.west+offset,c.east+offset)))
       const threshold=Number($('heightBand').value)
+      const includePylons=type.value==='all'&&threshold<0
+      const gridTask=includePylons?pylonView(bounds,centre).then(data=>data.zoom?pylonOverview(bounds,centre):data.rows).catch(()=>null):[]
       const tallView=chunks.length>8&&threshold>=100
       const overview=chunks.length>8&&!tallView?await atlasFile(index.overview):null
       const bands=overview&&threshold>=0?await atlasFile(index.bands):null
@@ -342,7 +349,9 @@ function openAtlas(open) {
       const lat=Math.round(centre.lat*10)/10, lon=Math.round(centre.wrap().lng*10)/10
       const key=lat+','+lon
       const check=!overview && map.getZoom()>=12 && Math.abs(lat)<=85 && !exampleMode
-      drawing={chunks,overview,rows,bounds,centre,bands,tallView,status:tallView?'Height above ground · Select a result for details.':check?'Checking for additional records…':'Zoom closer for live map updates.'}
+      const references=await gridTask
+      if(version!==generation)return
+      drawing={chunks,overview,rows,bounds,centre,bands,tallView,pylons:references||[],status:!references?'Pylons unavailable. ':tallView?'Height above ground · Select a result for details.':check?'Checking for additional records…':'Zoom closer for live map updates.'}
       limit=30
       display()
       if(!check)return
@@ -427,7 +436,7 @@ function openAtlas(open) {
   on('tallMasts',()=>preset(200,'radio'))
   on('superTall',()=>preset(600,'tall'))
   type.onchange=()=>{
-    if(!drawing||!!drawing.grid!==(type.value==='grid')){filter.value='';$('gridQuality').value='0';changeHeight();return}
+    if(!drawing||type.value==='all'||!!drawing.grid!==(type.value==='grid')){filter.value='';$('gridQuality').value='0';changeHeight();return}
     limit=30;display()
   }
   order.onchange=()=>{limit=30;display()}

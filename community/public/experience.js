@@ -212,53 +212,7 @@ function bindFilters(spots, m) {
   })
   draw()
   map.on('moveend',plot)
-  const pylons=new Map()
-  let revision=0, timer
-  function clearPylons(){
-    for(const pin of pylons.values())layer.removeLayer(pin)
-    pylons.clear()
-  }
-  function refreshPylons(){
-    const version=++revision
-    clearTimeout(timer)
-    timer=setTimeout(async()=>{
-      try{
-        const bounds=reliefMap?L.latLngBounds(reliefMap.getBounds().toArray().map(([x,y])=>[y,x])):map.getBounds()
-        const centre=map.getCenter(), zoom=map.getZoom()
-        const source=zoom<8?null:await pylonView(bounds,centre,8)
-        const points=source&&!source.zoom?source.rows:await pylonOverview(bounds,centre)
-        if(version!==revision||!list.isConnected)return
-        const rows=[], seen=new Set()
-        const step=Math.max(zoom<8?70:36,Math.sqrt(innerWidth*innerHeight/520))
-        for(const point of points){
-          if(zoom<12){
-            const pos=reliefMap?reliefMap.project([point.lon,point.lat]):map.latLngToContainerPoint([point.lat,point.lon])
-            const cell=Math.floor(pos.x/step)+10000*Math.floor(pos.y/step)
-            if(seen.has(cell))continue
-            seen.add(cell)
-          }
-          rows.push(point)
-        }
-        const keys=new Set(rows.map(x=>x.lat+','+x.lon))
-        for(const [key,pin] of pylons)if(!keys.has(key)){layer.removeLayer(pin);pylons.delete(key)}
-        for(const x of rows){
-          const key=x.lat+','+x.lon
-          if(pylons.has(key))continue
-          const pin=marker({...x,title:'Electrical pylon · Warning'},pylonWarning,'#ffd166')
-          pin.setZIndexOffset(-1000)
-          pin.getElement()?.classList.add('pylonDot')
-          pylons.set(key,pin)
-        }
-      }catch{if(version===revision)clearPylons()}
-    },150)
-  }
-  map.on('moveend terrainopen terrainclose',refreshPylons)
-  refreshPylons()
   stopPlot = () => {
-    revision++
-    clearTimeout(timer)
-    map.off('moveend terrainopen terrainclose',refreshPylons)
-    clearPylons()
     cancelAnimationFrame(pending)
     map.off('moveend', plot)
   }
