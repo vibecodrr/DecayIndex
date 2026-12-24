@@ -235,6 +235,10 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
     }
     this
       .q(`CREATE TABLE IF NOT EXISTS recoveries(who TEXT PRIMARY KEY,hash TEXT UNIQUE,expires INTEGER);
+CREATE TABLE IF NOT EXISTS spot_visits(member TEXT,spot TEXT,PRIMARY KEY(member,spot));
+CREATE INDEX IF NOT EXISTS visited_spot ON spot_visits(spot);
+CREATE TRIGGER IF NOT EXISTS clear_spot_visits AFTER DELETE ON spots BEGIN DELETE FROM spot_visits WHERE spot=old.id; END;
+CREATE TRIGGER IF NOT EXISTS clear_member_visits AFTER DELETE ON accounts BEGIN DELETE FROM spot_visits WHERE member=old.id; END;
 CREATE TABLE IF NOT EXISTS ratings(spot TEXT,member TEXT,stars INTEGER,PRIMARY KEY(spot,member));
 CREATE TRIGGER IF NOT EXISTS clearvotes AFTER DELETE ON spots BEGIN DELETE FROM ratings WHERE spot=old.id; END;
 CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,blocked ON accounts BEGIN DELETE FROM recoveries WHERE who=old.id; END;`)
@@ -990,8 +994,8 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         return {
           id: m.id,
           spots: q(
-            `SELECT s.*, (SELECT round(avg(stars),1) FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=s.id AND member<>s.author AND blocked=0) average, (SELECT json_group_array(id) FROM images WHERE parent=s.id) photos FROM spots s WHERE map=? ORDER BY updated DESC`,
-            m.id,
+            `SELECT s.*, EXISTS(SELECT 1 FROM spot_visits WHERE member=? AND spot=s.id) visited, (SELECT round(avg(stars),1) FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=s.id AND member<>s.author AND blocked=0) average, (SELECT json_group_array(id) FROM images WHERE parent=s.id) photos FROM spots s WHERE map=? ORDER BY updated DESC`,
+            who, m.id,
           ).map((x) => ({ ...x, photos: JSON.parse(x.photos) })),
           manage: manages(m),
           members: manages(m)
@@ -1031,10 +1035,17 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         })
       }
 
-      if (['placePage', 'comment', 'uncomment', 'rateSpot'].includes(a)) {
+      if (['placePage', 'comment', 'uncomment', 'setVisited', 'rateSpot'].includes(a)) {
         const x = one('SELECT * FROM spots WHERE id=?', str(p.id, 64))
         ok(x, 'Place unavailable', 404)
         const m = map(x.map)
+        if (a === 'setVisited') {
+          ok(m.kind === 'public')
+          ok(typeof p.visited==='boolean','Choose a visit status',400)
+          this.rate('spotVisit:'+who,60,60000)
+          q(p.visited?'INSERT OR IGNORE INTO spot_visits(member,spot) VALUES(?,?)':'DELETE FROM spot_visits WHERE member=? AND spot=?',who,x.id)
+          return reply({visited:p.visited})
+        }
         if (a === 'rateSpot') {
           ok(m.kind === 'public')
           ok(x.author!==who,'You cannot rate your own spot.')
@@ -1062,6 +1073,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         if (a === 'placePage')
           return reply({
             spot: gallery(x),
+            visited:!!one("SELECT 1 FROM spot_visits WHERE member=? AND spot=?",who,x.id),
             rating: one(
               'SELECT round(avg(stars),1) average,count(*) votes,max(case when member=? then stars else 0 end) mine FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=? AND member<>? AND blocked=0',
               who,

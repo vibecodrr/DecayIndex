@@ -1204,13 +1204,15 @@ function plotDots(pins, rows, point, colour, open) {
     const color = colour(row)
     const select = () => open(x)
     if (rows.length <= 250) {
-      pins.set(x,marker(x,select,color))
+      const pin=marker(x,select,color)
+      if(x.visited)pin.getElement()?.classList.add('visitedDot')
+      pins.set(x,pin)
       continue
     }
     const title = document.createElement('span')
     title.textContent = x.title || x.name
     pins.set(x,L.circleMarker([x.lat,x.lon], {
-      radius:6, weight:1.5, color:'#142016', fillColor:color, fillOpacity:1,
+      radius:6, weight:x.visited?3:1.5, color:x.visited?'#fff':'#142016', fillColor:color, fillOpacity:1,
       bubblingMouseEvents:false,
     }).addTo(layer).bindTooltip(title).on('click',select))
   }
@@ -3000,7 +3002,9 @@ async function placePage(id) {
       esc(x.note) +
       '</p>' +
       risk +
-      (x.map === 'public' ? ratingWidget(d.rating,x.author===user.who) : '') +
+      (x.map === 'public' ? '<button type="button" id="beenHere" class="wide" aria-pressed="'+d.visited+'">'+
+        (d.visited?'✓ Been here · Undo':'I’ve been here')+'</button><small id="visitHint" aria-live="polite">Only you can see your visit.</small>'+
+        ratingWidget(d.rating,x.author===user.who) : '') +
       (x.map !== 'public' || x.author === user.who || allowed('spots')
         ? btn('edit', 'Edit spot')
         : '') +
@@ -3036,6 +3040,28 @@ async function placePage(id) {
     '/places/' + x.id,
   )
   bindRating(id)
+  on('beenHere',async()=>{
+    const button=$('beenHere')
+    button.disabled=true
+    try{
+      const {visited}=await api('setVisited',{id,visited:!d.visited})
+      if(!button.isConnected)return
+      d.visited=visited
+      button.setAttribute('aria-pressed',String(visited))
+      button.textContent=visited?'✓ Been here · Undo':'I’ve been here'
+      const box=$('rating')
+      $('visitHint').textContent=visited?'Visit saved privately.':'Visit removed. Your rating is unchanged.'
+      if(box){
+        const ask=visited&&!box.querySelector('.lit')
+        box.querySelector('.visitAsk')?.remove()
+        if(ask){
+          box.insertAdjacentHTML('afterbegin','<h3 class="visitAsk">How would you rate this spot?</h3>')
+          box.querySelector('[data-stars]').focus({preventScroll:true})
+          box.scrollIntoView({block:'center',behavior:reduced()?'instant':'smooth'})
+        }
+      }
+    }finally{button.disabled=false}
+  })
   on('reportSpot',()=>reportForm('Spot '+location.pathname))
   const photos = picker('commentPhotos')
   submit('comment', async (p) => {

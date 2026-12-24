@@ -137,6 +137,7 @@ function filtersMarkup() {
     '<div class="row"><select id="difficulty" aria-label="Difficulty"><option value="">All difficulties</option>' +
     riskNames.map((name,i) => '<option value="' + i + '">' + name + '</option>').join('') +
     '</select><select aria-label="Spot filters" id="spotType"><option value="">All pins</option>' +
+    (active==='public'?'<option value="visited">Been here</option><option value="unvisited">Not visited</option>':'')+
     '<option value="photo">With photos</option><option value="mine">My pins</option><option value="rated">4+ stars</option></select></div>' +
     '<div class="mapActions">' + btn('fitPins','Show matches on map') +
     btn('clearFilters','Clear','plain') + '</div><div id="pinList"></div>' + btn('morePins','Show more spots')
@@ -155,7 +156,7 @@ function bindFilters(spots, m) {
   function more() {
     const batch = results.slice(shown,shown+40)
     list.insertAdjacentHTML('beforeend',batch.map(({x},i) =>
-      item('spot'+(shown+i), x.title,
+      item('spot'+(shown+i), (x.visited?'✓ ':'')+x.title,
         riskNames[x.risk || 0]+' · '+(x.average ? '★ '+x.average+' · ' : '')+'@'+x.author+' · '+ date(x.updated))
     ).join(''))
     for (const {x,colour} of batch) {
@@ -178,7 +179,7 @@ function bindFilters(spots, m) {
     const q = search.value.trim().toLowerCase(), centre = map.getCenter()
     results = entries.filter(({x,text}) => text.includes(q) &&
       (!difficulty.value || (x.risk || 0) === Number(difficulty.value)) &&
-      (!type.value || (type.value === 'photo' ? x.photos?.length : type.value === 'mine' ? x.author === user.who : x.average >= 4)))
+      (!type.value || (type.value==='visited'?x.visited:type.value==='unvisited'?!x.visited:type.value === 'photo' ? x.photos?.length : type.value === 'mine' ? x.author === user.who : x.average >= 4)))
     if (order.value === 'rating') results.sort((a,b) => b.x.average - a.x.average)
     if (order.value === 'near') {
       for (const r of results) r.distance = centre.distanceTo([r.x.lat,r.x.lon])

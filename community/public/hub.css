@@ -2851,3 +2851,7 @@ form[aria-busy] button:disabled {cursor:progress;opacity:.72}
 
 .pylonDot > span { display:grid;place-items:center;border-radius:5px;transform:rotate(45deg); }
 .pylonDot > span::after { content:"!";font:bold 12px/1 system-ui;color:#142016;transform:rotate(-45deg); }
+
+#beenHere[aria-pressed=true]{color:var(--lime);border-color:currentColor}
+#visitHint{display:block;margin:6px 0 12px}
+.visitedDot>span::after{content:"✓";display:grid;place-items:center;color:#fff;background:#12352b;border:1px solid white;border-radius:50%;width:14px;height:14px;font:bold 11px/1 system-ui;position:absolute;right:-8px;top:-7px}
