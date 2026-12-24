@@ -1037,6 +1037,23 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         })
       }
 
+      if (a === 'bulkVisits') {
+        ok(typeof p.visited==='boolean' && Array.isArray(p.ids) && p.ids.length>0 && p.ids.length<=500 &&
+          p.ids.every(id=>typeof id==='string' && id.length<=64),'Choose up to 500 spots',400)
+        this.rate('bulkVisits:'+who,15,60000)
+        const ids=JSON.stringify(p.ids)
+        tx(()=>{
+          const owned=one("SELECT count(*) n FROM spots WHERE map='public' AND author=? AND id IN (SELECT value FROM json_each(?))",who,ids)
+          ok(owned.n===p.ids.length,'Choose only your own public spots')
+          if (p.visited) {
+            q('INSERT OR IGNORE INTO spot_visits(member,spot) SELECT ?,value FROM json_each(?)',who,ids)
+            q('INSERT OR IGNORE INTO shared_visits(member,spot) SELECT ?,value FROM json_each(?)',who,ids)
+          } else {
+            q('DELETE FROM spot_visits WHERE member=? AND spot IN (SELECT value FROM json_each(?))',who,ids)
+          }
+        })
+        return reply({visited:p.visited})
+      }
       if (['placePage', 'comment', 'uncomment', 'setVisited', 'rateSpot'].includes(a)) {
         const x = one('SELECT * FROM spots WHERE id=?', str(p.id, 64))
         ok(x, 'Place unavailable', 404)

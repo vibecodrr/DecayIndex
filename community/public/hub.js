@@ -1936,7 +1936,11 @@ const donationWallets = [
   { coin:'XRP', network:'XRP Ledger', address:'rUCT25ajas4fD7nP7ZHQcH4siro3HuE5Cv' },
 ]
 const donationCheckout = ''
-function donationDetails() {
+on('loginDonate',()=>{
+  popup('Support DecayIndex',donationDetails(true))
+  donationWallets.forEach(({address},i)=>on('walletCopy'+i,()=>copyText(address)))
+})
+function donationDetails(guest=false) {
   const checkout = /^https:\/\/link\.depay\.com\/[a-zA-Z0-9]+$/.test(donationCheckout)
     ? ext(donationCheckout, 'Donate with DePay ↗') : ''
   const wallets = donationWallets.map(({coin, network, address, memo}, i) =>
@@ -1947,13 +1951,13 @@ function donationDetails() {
     (memo ? '<p>Required memo or tag · <strong>' + esc(memo) + '</strong></p>' : '') +
     btn('walletCopy' + i, 'Copy address') + '</details>'
   ).join('')
-  return '<details class="wide"><summary>Support DecayIndex</summary>' +
+  return (guest?'':'<details class="wide"><summary>Support DecayIndex</summary>') +
     '<p>Optional donations help cover hosting and keep the maps free for everyone. You get the same features either way.</p>' +
     '<p>Already donated? Once the owner verifies your donation, you can receive the Donator heart badge on your profile.</p>' +
-    btn('verifyGift','Request Donator badge') +
+    (guest?'':btn('verifyGift','Request Donator badge')) +
     (checkout || wallets ? '<strong>Crypto preferred</strong><p>Check the network and address before sending. Transfers can’t be reversed.</p>' +
       checkout + wallets + '<hr>' : '') +
-    ext('https://buymeacoffee.com/decayindex', 'Donate on Buy Me a Coffee ↗') + '</details>'
+    ext('https://buymeacoffee.com/decayindex', 'Donate on Buy Me a Coffee ↗') + (guest?'':'</details>')
 }
 function account() {
   popup(

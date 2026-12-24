@@ -140,11 +140,74 @@ function filtersMarkup() {
     (active==='public'?'<option value="visited">Been here</option><option value="unvisited">Not visited</option>':'')+
     '<option value="photo">With photos</option><option value="mine">My pins</option><option value="rated">4+ stars</option></select></div>' +
     '<div class="mapActions">' + btn('fitPins','Show matches on map') +
-    btn('clearFilters','Clear','plain') + '</div><div id="pinList"></div>' + btn('morePins','Show more spots')
+    btn('clearFilters','Clear','plain') + '</div>'+(active==='public'?btn('bulkVisits','Manage visits · My spots'):'')+'<div id="pinList"></div>' + btn('morePins','Show more spots')
+}
+function editVisits(own,refresh) {
+  popup('My spot visits',
+    '<input type="search" id="visitSearch" placeholder="Search my public spots" aria-label="Search my public spots">'+
+    '<div class="row">'+btn('allVisits','Select all','plain')+'<small id="visitCount" aria-live="polite"></small></div>'+
+    '<div id="visitRows"></div><small>Been here shares your name with all members, including for earlier private visits. Not visited removes your visit. Ratings stay unchanged.</small>'+
+    '<div class="row">'+btn('noVisits','Not visited')+btn('yesVisits','Been here','primary')+'</div>')
+  const rows=$('visitRows'), all=$('allVisits'), search=$('visitSearch')
+  const yes=$('yesVisits'), no=$('noVisits'), count=$('visitCount')
+  const selected=new Set()
+  let matches=own
+  function update(){
+    count.textContent=selected.size+' selected'+(selected.size>500?' · Max 500':'')
+    yes.disabled=no.disabled=!selected.size||selected.size>500
+    all.disabled=!matches.length
+    all.textContent=matches.length&&matches.every(x=>selected.has(x))?'Deselect all':'Select all'
+  }
+  function render(){
+    const query=search.value.trim().toLowerCase()
+    matches=own.filter(x=>x.title.toLowerCase().includes(query))
+    rows.innerHTML=matches.map((x,i)=>'<label><input type="checkbox" value="'+i+'" '+(selected.has(x)?'checked':'')+'><span>'+esc(x.title)+'<small>'+(x.visited?'✓ Been here':'Not marked')+' · '+date(x.updated)+'</small></span></label>').join('')||'<small>No matching spots</small>'
+    update()
+  }
+  rows.onchange=e=>{
+    const x=matches[+e.target.value]
+    if(e.target.checked)selected.add(x)
+    else selected.delete(x)
+    update()
+  }
+  search.oninput=()=>{selected.clear();render()}
+  all.onclick=()=>{
+    if(matches.every(x=>selected.has(x)))selected.clear()
+    else for(const x of matches)selected.add(x)
+    render()
+  }
+  async function apply(visited){
+    const changed=[...selected]
+    yes.disabled=no.disabled=all.disabled=search.disabled=rows.inert=true
+    try{
+      await api('bulkVisits',{ids:changed.map(x=>x.id),visited})
+      for(const x of changed)x.visited=Number(visited)
+      refresh(changed)
+      if(rows.isConnected)$('modal').close()
+    }finally{
+      search.disabled=rows.inert=false
+      update()
+    }
+  }
+  yes.onclick=()=>apply(true)
+  no.onclick=()=>apply(false)
+  render()
 }
 function bindFilters(spots, m) {
   const search = $('filter'), difficulty = $('difficulty'), type = $('spotType'), order = $('sortPins')
   const list = $('pinList'), pins = new Map()
+  if ($('bulkVisits')) {
+    const own=spots.filter(x=>x.author===user.who)
+    $('bulkVisits').hidden=!own.length
+    on('bulkVisits',()=>editVisits(own,changed=>{
+      if (!list.isConnected) return
+      for(const x of changed){
+        if(pins.has(x))layer.removeLayer(pins.get(x))
+        pins.delete(x)
+      }
+      draw()
+    }))
+  }
   const entries = spots.map(x => ({
     x, colour:pinColour(x,m),
     text:[x.title,x.note,'@'+x.author].join(' ').toLowerCase(),
