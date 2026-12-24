@@ -1185,10 +1185,10 @@ function popup(title, body) {
     })
   })
 }
-function pinIcon(color) {
+function pinIcon(color,visited=false) {
   const dot = document.createElement('span')
   dot.style.backgroundColor = color
-  return L.divIcon({className: 'spotDot', iconSize: [18, 18], html: dot})
+  return L.divIcon({className: visited?'spotDot visitedDot':'spotDot', iconSize: [18, 18], html: dot})
 }
 // Keep one dot per location. Large sets share Leaflet's canvas instead of hundreds of DOM nodes.
 function plotDots(pins, rows, point, colour, open) {
@@ -1203,16 +1203,15 @@ function plotDots(pins, rows, point, colour, open) {
     if (pins.has(x)) continue
     const color = colour(row)
     const select = () => open(x)
-    if (rows.length <= 250) {
+    if (rows.length <= 250 || x.visited) {
       const pin=marker(x,select,color)
-      if(x.visited)pin.getElement()?.classList.add('visitedDot')
       pins.set(x,pin)
       continue
     }
     const title = document.createElement('span')
     title.textContent = x.title || x.name
     pins.set(x,L.circleMarker([x.lat,x.lon], {
-      radius:6, weight:x.visited?3:1.5, color:x.visited?'#fff':'#142016', fillColor:color, fillOpacity:1,
+      radius:6, weight:1.5, color:'#142016', fillColor:color, fillOpacity:1,
       bubblingMouseEvents:false,
     }).addTo(layer).bindTooltip(title).on('click',select))
   }
@@ -1225,7 +1224,7 @@ function marker(x, fn, color = '#c3ef87') {
   const title = document.createElement('span')
   title.textContent = x.title || x.name
   return L.marker([x.lat, x.lon], {
-    icon: pinIcon(color),
+    icon: pinIcon(color,x.visited),
     fillColor: color,
     alt: title.textContent,
     bubblingMouseEvents: false,
@@ -2972,6 +2971,12 @@ function riskMeter(x) {
           .join('') +
         '</div><small>Member assessment only. Conditions and access can change.</small></div>'
 }
+function visitorList(names) {
+  if (!names.length) return '<small>No shared visits yet</small>'
+  return '<details><summary>Been here · '+names.length+'</summary><div>'+
+    names.map(name=>'<button type="button" class="byline" data-profile="'+esc(name)+'">@'+esc(name)+'</button>').join('')+'</div></details>'
+}
+const visitNotice='Your username will appear here for all members.'
 async function placePage(id) {
   const n = ++sequence,
     d = await api('placePage', { id })
@@ -3003,7 +3008,10 @@ async function placePage(id) {
       '</p>' +
       risk +
       (x.map === 'public' ? '<button type="button" id="beenHere" class="wide" aria-pressed="'+d.visited+'">'+
-        (d.visited?'✓ Been here · Undo':'I’ve been here')+'</button><small id="visitHint" aria-live="polite">Only you can see your visit.</small>'+
+        (d.visited?'✓ Been here · Undo':'I’ve been here')+'</button><small id="visitHint" aria-live="polite">'+
+        (d.visited?(d.visitors.includes(user.who)?'Visible to all members.':'This earlier visit is private.'):visitNotice)+'</small>'+
+        (d.visited&&!d.visitors.includes(user.who)?'<button type="button" id="shareVisit" class="wide">Share visit with all members</button>':'')+
+        '<div id="visitorList">'+visitorList(d.visitors)+'</div>'+
         ratingWidget(d.rating,x.author===user.who) : '') +
       (x.map !== 'public' || x.author === user.who || allowed('spots')
         ? btn('edit', 'Edit spot')
@@ -3040,17 +3048,26 @@ async function placePage(id) {
     '/places/' + x.id,
   )
   bindRating(id)
-  on('beenHere',async()=>{
+  on('beenHere',()=>saveVisit(!d.visited))
+  on('shareVisit',()=>saveVisit(true,true))
+  async function saveVisit(next,sharing=false){
     const button=$('beenHere')
+    const share=$('shareVisit')
+    if(share)share.disabled=true
     button.disabled=true
     try{
-      const {visited}=await api('setVisited',{id,visited:!d.visited})
+      const {visited}=await api('setVisited',{id,visited:next,share:next})
       if(!button.isConnected)return
       d.visited=visited
       button.setAttribute('aria-pressed',String(visited))
       button.textContent=visited?'✓ Been here · Undo':'I’ve been here'
       const box=$('rating')
-      $('visitHint').textContent=visited?'Visit saved privately.':'Visit removed. Your rating is unchanged.'
+      share?.remove()
+      d.visitors=d.visitors.filter(name=>name!==user.who)
+      if(visited)d.visitors.push(user.who)
+      $('visitorList').innerHTML=visitorList(d.visitors.sort())
+      $('visitHint').textContent=visited?'Visible to all members.':'Visit removed. Your rating is unchanged. '+visitNotice
+      if(sharing)return
       if(box){
         const ask=visited&&!box.querySelector('.lit')
         box.querySelector('.visitAsk')?.remove()
@@ -3060,8 +3077,8 @@ async function placePage(id) {
           box.scrollIntoView({block:'center',behavior:reduced()?'instant':'smooth'})
         }
       }
-    }finally{button.disabled=false}
-  })
+    }finally{button.disabled=false;if(share)share.disabled=false}
+  }
   on('reportSpot',()=>reportForm('Spot '+location.pathname))
   const photos = picker('commentPhotos')
   submit('comment', async (p) => {

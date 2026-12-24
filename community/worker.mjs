@@ -236,6 +236,8 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
     this
       .q(`CREATE TABLE IF NOT EXISTS recoveries(who TEXT PRIMARY KEY,hash TEXT UNIQUE,expires INTEGER);
 CREATE TABLE IF NOT EXISTS spot_visits(member TEXT,spot TEXT,PRIMARY KEY(member,spot));
+CREATE TABLE IF NOT EXISTS shared_visits(spot TEXT,member TEXT,PRIMARY KEY(spot,member));
+CREATE TRIGGER IF NOT EXISTS unshare_visit AFTER DELETE ON spot_visits BEGIN DELETE FROM shared_visits WHERE spot=old.spot AND member=old.member; END;
 CREATE INDEX IF NOT EXISTS visited_spot ON spot_visits(spot);
 CREATE TRIGGER IF NOT EXISTS clear_spot_visits AFTER DELETE ON spots BEGIN DELETE FROM spot_visits WHERE spot=old.id; END;
 CREATE TRIGGER IF NOT EXISTS clear_member_visits AFTER DELETE ON accounts BEGIN DELETE FROM spot_visits WHERE member=old.id; END;
@@ -1043,7 +1045,11 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           ok(m.kind === 'public')
           ok(typeof p.visited==='boolean','Choose a visit status',400)
           this.rate('spotVisit:'+who,60,60000)
-          q(p.visited?'INSERT OR IGNORE INTO spot_visits(member,spot) VALUES(?,?)':'DELETE FROM spot_visits WHERE member=? AND spot=?',who,x.id)
+          tx(()=>{
+            if (!p.visited) return q('DELETE FROM spot_visits WHERE member=? AND spot=?',who,x.id)
+            q('INSERT OR IGNORE INTO spot_visits(member,spot) VALUES(?,?)',who,x.id)
+            if (p.share===true) q('INSERT OR IGNORE INTO shared_visits(spot,member) VALUES(?,?)',x.id,who)
+          })
           return reply({visited:p.visited})
         }
         if (a === 'rateSpot') {
@@ -1073,6 +1079,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         if (a === 'placePage')
           return reply({
             spot: gallery(x),
+            visitors:m.kind==='public'?this.q("SELECT v.member FROM shared_visits v JOIN accounts a ON a.id=v.member WHERE v.spot=? AND a.blocked=0 ORDER BY v.member",x.id).map(r=>r.member):[],
             visited:!!one("SELECT 1 FROM spot_visits WHERE member=? AND spot=?",who,x.id),
             rating: one(
               'SELECT round(avg(stars),1) average,count(*) votes,max(case when member=? then stars else 0 end) mine FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=? AND member<>? AND blocked=0',

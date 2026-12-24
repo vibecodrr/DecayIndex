@@ -274,7 +274,7 @@ function refreshRelief() {
       }
       const button = document.createElement('button')
       button.type = 'button'
-      button.className = 'reliefPin'
+      button.className = point.options.icon?.options.className?.includes('visitedDot') ? 'reliefPin visitedDot' : 'reliefPin'
       button.style.backgroundColor = point.options.fillColor || '#cdfb80'
       const label = point.options.title || point.getTooltip()?.getContent()?.textContent || 'My location'
       if (point.options.icon?.options.className === 'searchDestination') {
