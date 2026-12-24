@@ -1996,6 +1996,7 @@ function donationDetails(guest=false) {
     (guest?'':btn('verifyGift','Request Donator badge')) +
     (checkout || wallets ? '<strong>Crypto preferred</strong><p>Check the network and address before sending. Transfers can’t be reversed.</p>' +
       checkout + wallets + '<hr>' : '') +
+    '<p>'+ext('https://github.com/sponsors/vibecodrr', 'Sponsor on GitHub ↗')+'</p>'+
     ext('https://buymeacoffee.com/decayindex', 'Donate on Buy Me a Coffee ↗') + (guest?'':'</details>')
 }
 function account() {
