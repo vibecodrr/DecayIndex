@@ -10,7 +10,7 @@ function client() {
   const call = async (action, props = {}, status = 200) => {
     const r = await fetch(origin + '/api', {
       method: 'POST',
-      headers: { origin, cookie, 'content-type': 'application/json' },
+      headers: { origin, cookie, 'X-Signup-Area':encodeURIComponent('["GB","ForgedCity"]'), 'content-type': 'application/json' },
       body: JSON.stringify({ action, ...props }),
     })
     const d = await r.json()
@@ -58,6 +58,13 @@ const og=(await owner('admin')).ranks.find(r=>r.title==='OG')
 assert.ok(JSON.parse((await a('home')).me.badges).includes(og.id))
 await a('invite',{},403)
 await a('admin',{},403)
+await a('testModeration',{mode:'text',value:'hello'},403)
+await a('pausePublic',{name:second,pause:true},403)
+const registration=(await owner('admin')).users.find(u=>u.id===name)
+assert.notEqual(registration.signupCity,'ForgedCity')
+assert.equal((await owner('testModeration',{mode:'username',value:'n4z1'})).blocked,true)
+assert.equal((await owner('testModeration',{mode:'text',value:'fucking brilliant'})).blocked,false)
+assert.equal((await owner('testModeration',{mode:'text',value:'kill yourself'})).blocked,true)
 assert.equal((await a('wallet')).coins,12)
 for (const action of ['buy','equip','adjustCoins','donate','startDraw','enterDraw','endDraw'])
   await owner(action,{},403)
@@ -404,6 +411,22 @@ await b('dmSettings',{off:true})
 await a('dmSend',{...dm,nonce:randomUUID()},403)
 await b('dmSettings',{off:false})
 await a('dmSend',{...dm,nonce:randomUUID()})
+await a('dmSend',{...dm,nonce:randomUUID(),body:'kill yourself'},400)
+const spam={map:'public',title:'Test public spot',lat:51,lon:-1}
+await b('spot',{...spam,note:'send me nudes'},400)
+await owner('pausePublic',{name:second,pause:true})
+await b('spot',spam,403)
+await b('import',{map:'public',points:[spam]},403)
+await owner('pausePublic',{name:second,pause:false})
+const firstPin=await b('spot',spam)
+const batch=Array.from({length:4},(_,i)=>({...spam,lat:52+i}))
+await b('import',{map:'public',points:[...batch,{...spam,lat:56}]},429)
+assert.equal((await owner('admin')).users.find(u=>u.id===second).burst,1)
+await b('import',{map:'public',points:batch})
+await b('spot',spam,429)
+await b('import',{map:'public',points:[{...spam,lat:56}]},429)
+await b('spot',{...spam,id:firstPin.id,title:'Updated'})
+assert.equal((await owner('admin')).users.find(u=>u.id===second).burst,5)
 await owner('block', { name: second, blocked: true })
 await b('home', {}, 401)
 console.log(

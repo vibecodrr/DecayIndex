@@ -1,4 +1,4 @@
-import { inappropriateName } from './name-policy.mjs'
+import { inappropriateName, moderationReason } from './name-policy.mjs'
 import { setupMessages, direct } from './messages.mjs'
 import { initialiseCoins, change, wallet, migrate, earn } from './economy.mjs'
 import { lookup, liveRows } from './heights.mjs'
@@ -63,6 +63,12 @@ const str = (v, max, min = 1) => {
   )
   return v.trim()
 }
+const checkedText=(...args)=>{
+  const text=str(...args)
+  ok(!moderationReason(text),'Please reword this content. Threats, hate and sexual abuse are not allowed.',400)
+  return text
+}
+const spotLimits=[{minutes:10,max:5},{minutes:60,max:20}]
 const handle = (v) => {
   const s = str(v, 24, 3).toLowerCase()
   ok(
@@ -235,6 +241,16 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
     }
     this
       .q(`CREATE TABLE IF NOT EXISTS recoveries(who TEXT PRIMARY KEY,hash TEXT UNIQUE,expires INTEGER);
+CREATE TABLE IF NOT EXISTS signup_area(member TEXT PRIMARY KEY,country TEXT,city TEXT);
+CREATE TABLE IF NOT EXISTS public_adds(member TEXT,at INTEGER);
+CREATE INDEX IF NOT EXISTS adds_by_time ON public_adds(at);
+CREATE INDEX IF NOT EXISTS adds_by_member ON public_adds(member,at);
+CREATE TABLE IF NOT EXISTS posting_pauses(member TEXT PRIMARY KEY,until_ms INTEGER);
+CREATE TRIGGER IF NOT EXISTS clear_admin_metadata AFTER DELETE ON accounts BEGIN
+  DELETE FROM signup_area WHERE member=old.id;
+  DELETE FROM public_adds WHERE member=old.id;
+  DELETE FROM posting_pauses WHERE member=old.id;
+END;
 CREATE TABLE IF NOT EXISTS spot_visits(member TEXT,spot TEXT,PRIMARY KEY(member,spot));
 CREATE TABLE IF NOT EXISTS shared_visits(spot TEXT,member TEXT,PRIMARY KEY(spot,member));
 CREATE TRIGGER IF NOT EXISTS unshare_visit AFTER DELETE ON spot_visits BEGIN DELETE FROM shared_visits WHERE spot=old.spot AND member=old.member; END;
@@ -487,6 +503,8 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
             }
             this.rate('created:'+ip, 5, day)
             q('INSERT INTO accounts(id,secret,created,sponsor,introduced) VALUES(?,?,?,?,0)',name,verified,now,code)
+            const [country,city]=JSON.parse(decodeURIComponent(req.headers.get('X-Signup-Area')||'[]'))
+            if(country||city)q('INSERT INTO signup_area VALUES(?,?,?)',name,(country||'').slice(0,2),(city||'').slice(0,100))
             if(one('SELECT count(*) n FROM pioneers').n<100){
               const og=one("SELECT id FROM ranks WHERE lower(trim(title))='og'")
               if(og){
@@ -585,7 +603,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           return reply({})
         })
       }
-      if(a.startsWith('dm'))return reply(direct({q,one,p,who,ok,str,handle,tx,now,rate:this.rate.bind(this)}))
+      if(a.startsWith('dm'))return reply(direct({q,one,p,who,ok,str:checkedText,handle,tx,now,rate:this.rate.bind(this)}))
       if (['email','resetLink','backupKey','revokeOthers'].includes(a)) {
         this.rate('email' + who, 6, 60000)
         const current = await password(who, p.current)
@@ -730,6 +748,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       if (a === 'applyMedia') {
         this.rate('mediaRequest'+who, 5, 60000)
         const username = str(p.username, 61).replace(/^@/, '')
+        ok(!inappropriateName(username),'Choose a different social username.',400)
         ok(['Instagram','TikTok','YouTube','X','GitHub'].includes(p.platform) &&
           /^[a-zA-Z0-9_.-]{1,60}$/.test(username) && !/^\.+$/.test(username),
           'Enter your username, without a link.', 400)
@@ -933,6 +952,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
                 'Enter a username without @ or a URL',
                 400,
               )
+              ok(!inappropriateName(v),'Choose a different social username.',400)
               links[key] =
                 'https://' +
                 host +
@@ -947,8 +967,8 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
             )
           }
           const display = str(p.display || id, 36),
-            bio = str(p.bio || '', 480, 0),
-            region = str(p.region || '', 60, 0)
+            bio = checkedText(p.bio || '', 480, 0),
+            region = checkedText(p.region || '', 60, 0)
           ok(!inappropriateName(display) || display===one('SELECT display FROM accounts WHERE id=?',id).display,
             'Please choose a different display name. Offensive names are not allowed.',400)
           q(
@@ -1118,7 +1138,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               id,
               x.id,
               who,
-              str(p.body, 2000),
+              checkedText(p.body, 2000),
               now,
             )
             attach(id, 'comment', p.photos)
@@ -1179,7 +1199,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         q(
           'INSERT INTO maps(id,title,owner,kind) VALUES(?,?,?,?)',
           id,
-          str(p.title, 64),
+          checkedText(p.title, 64),
           who,
           p.kind,
         )
@@ -1205,8 +1225,8 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           ok(/^#[0-9a-f]{6}$/i.test(p.color))
           q(
             'UPDATE maps SET title=?,description=?,color=?,kind=? WHERE id=?',
-            str(p.title, 64),
-            str(p.description || '', 240, 0),
+            checkedText(p.title, 64),
+            checkedText(p.description || '', 240, 0),
             p.color,
             p.shared ? 'shared' : m.kind,
             m.id,
@@ -1259,6 +1279,18 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         )
         return reply({})
       }
+      // Run inside the spot transaction so failures and duplicate imports do not consume slots.
+      const reservePublicSpot=()=>{
+        const pause=one('SELECT until_ms FROM posting_pauses WHERE member=?',who)
+        ok(!pause||pause.until_ms<=now,'Public posting is temporarily paused for your account.',403)
+        q('DELETE FROM public_adds WHERE at<=?',now-3600000)
+        for(const {minutes,max} of spotLimits){
+          const windowMs=minutes*60000
+          const usage=one('SELECT count(*) n,min(at) oldest FROM public_adds WHERE member=? AND at>?',who,now-windowMs)
+          if(usage.n>=max)ok(false,'Public map limit of '+max+' spots per '+minutes+' minutes. Try again in '+Math.ceil((usage.oldest+windowMs-now)/60e3)+' min. For imports, use smaller batches. No spots from this request were saved.',429)
+        }
+        q('INSERT INTO public_adds VALUES(?,?)',who,now)
+      }
       if (a === 'import') {
         const m = map(p.map)
         ok(
@@ -1268,11 +1300,12 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           'Invalid batch',
           400,
         )
+        if(m.kind==='public')ok(p.points.length<=spotLimits[0].max,'Import up to 5 public spots at a time.',400)
         let added = 0
         this.ctx.storage.transactionSync(() => {
           for (const x of p.points) {
             if (!validPoint(x?.lat, x?.lon)) continue
-            const title = str(x.title, 90)
+            const title = checkedText(x.title, 90)
             if (
               one(
                 'SELECT id FROM spots WHERE map=? AND lat=? AND lon=? AND title=?',
@@ -1283,13 +1316,14 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               )
             )
               continue
+            if(m.kind==='public')reservePublicSpot()
             q(
               'INSERT INTO spots(id,map,author,title,note,lat,lon,updated) VALUES(?,?,?,?,?,?,?,?)',
               random(),
               m.id,
               who,
               title,
-              str(x.note || '', 1200, 0),
+              checkedText(x.note || '', 1200, 0),
               x.lat,
               x.lon,
               now,
@@ -1316,14 +1350,15 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         }
         ok(a === 'spot' && validPoint(p.lat, p.lon), 'Check latitude (−90 to 90) and longitude (−180 to 180)', 400)
         const fields = [
-          str(p.title, 90),
-          str(p.note || '', 1200, 0),
+          checkedText(p.title, 90),
+          checkedText(p.note || '', 1200, 0),
           p.lat,
           p.lon,
           now,
         ]
         const sid = p.id || random()
         return tx(() => {
+          if (!p.id && m.kind==='public')reservePublicSpot()
           if (p.id)
             q(
               'UPDATE spots SET title=?,note=?,lat=?,lon=?,updated=? WHERE id=?',
@@ -1365,7 +1400,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         if(kit){
           ok(Array.isArray(p.gear) && p.gear.length>=1 && p.gear.length<=10,'Add 1 to 10 products',400)
           for(const item of p.gear){
-            const name=str(item?.name,100)
+            const name=checkedText(item?.name,100)
             let link=''
             if(item.link){
               let url
@@ -1383,8 +1418,8 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
             id,
             parent,
             who,
-            parent ? '' : str(p.title, 120),
-            str(p.body, 5000),
+            parent ? '' : checkedText(p.title, 120),
+            checkedText(p.body, 5000),
             now,kit,JSON.stringify(gear),
           )
           attach(id, 'post', p.photos)
@@ -1408,16 +1443,36 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         return reply({})
       }
       ok(admin)
+      if(a==='testModeration'){
+        ok(owner)
+        const mode=p.mode
+        ok(['username','display','text'].includes(mode),'Choose a test type',400)
+        const value=str(p.value,5000)
+        const format=mode==='username'&&!/^[a-z0-9_-]{3,24}$/i.test(value)?'Use 3–24 letters, numbers, underscores or hyphens':
+          mode==='display'&&value.length>36?'Display names allow 36 characters':''
+        const reason=moderationReason(value,mode)
+        return reply({blocked:!!(format||reason),reason:[format,reason].filter(Boolean).join(' · ')})
+      }
+      if(a==='pausePublic'){
+        ok(owner && typeof p.pause==='boolean')
+        const id=handle(p.name)
+        ok(id!==who && one('SELECT id FROM accounts WHERE id=?',id))
+        if(p.pause)q('INSERT OR REPLACE INTO posting_pauses VALUES(?,?)',id,now+86400000)
+        else q('DELETE FROM posting_pauses WHERE member=?',id)
+        return reply({})
+      }
       if (a === 'admin')
         return reply({
+          spotLimits,
+          recentPublic:q("SELECT id,title,author,updated FROM spots WHERE map='public' ORDER BY updated DESC LIMIT 12"),
           pioneers:one('SELECT count(*) n FROM pioneers').n,
           pendingReports:owner?one("SELECT count(*) n FROM requests WHERE resolved IS NULL AND category IN ('Safety','Copyright','Appeal','Bug','Content')").n:undefined,
           pendingRequests:owner?one("SELECT count(*) n FROM requests WHERE resolved IS NULL AND category NOT IN ('Safety','Copyright','Appeal','Bug','Content')").n:undefined,
           mediaRequests: owner ? q("SELECT who,platform,username,media_requests.created FROM media_requests JOIN accounts ON accounts.id=who WHERE state='pending' AND blocked=0 ORDER BY media_requests.created") : [],
           users: !can('members') ? [] : q(
-            (owner ? 'SELECT u.recovery,' : 'SELECT ') +
-              'u.id,staff,display,avatar,badges,blocked,seen,created,sponsor,' + (staff ? 'coins,' : '') + 'region,accent,introduced,(SELECT COUNT(*) FROM comments WHERE author=u.id) comments,(SELECT COUNT(*) FROM ratings WHERE member=u.id) ratings,(SELECT COUNT(*) FROM follows WHERE target=u.id) followers,(SELECT COUNT(*) FROM accounts WHERE sponsor=u.id) referrals,(SELECT COUNT(*) FROM posts WHERE author=u.id) posts,(SELECT COUNT(*) FROM spots WHERE author=u.id) spots,(SELECT COUNT(*) FROM maps WHERE owner=u.id) maps,(SELECT COUNT(*) FROM sessions WHERE who=u.id AND expires>?) sessions FROM accounts u ORDER BY created DESC',
-            now,
+            (owner ? 'SELECT u.recovery,g.city signupCity,g.country signupCountry,p.until_ms pauseUntil,coalesce(a.n,0) recentPins,coalesce(a.burst,0) burst,' : 'SELECT ') +
+              'u.id,staff,display,avatar,badges,blocked,seen,created,sponsor,' + (staff ? 'coins,' : '') + 'region,accent,introduced,(SELECT COUNT(*) FROM comments WHERE author=u.id) comments,(SELECT COUNT(*) FROM ratings WHERE member=u.id) ratings,(SELECT COUNT(*) FROM follows WHERE target=u.id) followers,(SELECT COUNT(*) FROM accounts WHERE sponsor=u.id) referrals,(SELECT COUNT(*) FROM posts WHERE author=u.id) posts,(SELECT COUNT(*) FROM spots WHERE author=u.id) spots,(SELECT COUNT(*) FROM maps WHERE owner=u.id) maps,(SELECT COUNT(*) FROM sessions WHERE who=u.id AND expires>?) sessions FROM accounts u LEFT JOIN signup_area g ON g.member=u.id LEFT JOIN posting_pauses p ON p.member=u.id LEFT JOIN (SELECT member,count(*) n,sum(at>?) burst FROM public_adds WHERE at>? GROUP BY member) a ON a.member=u.id ORDER BY created DESC',
+            now,now-600000,now-3600000,
           ),
           ranks: ranks(),
           posters: posters(),
@@ -1449,7 +1504,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       }
       if (a === 'staff') ok(false,'Only DecayIndex can administer the site.')
       if (a === 'rank') {
-        const name = str(p.title, 24)
+        const name = checkedText(p.title, 24)
         if(p.id && one("SELECT id FROM ranks WHERE id=? AND lower(trim(title))='og'",str(p.id,64)))
           ok(name.trim().toLowerCase()==='og','Keep the OG role name for automatic awards.',400)
         const gradient = p.gradient ?? ''
@@ -1604,7 +1659,12 @@ export default {
       const size=Number(req.headers.get('content-length'))
       if(!Number.isSafeInteger(size)||size<=0||size>3500000||req.headers.has('content-encoding'))
         return reply({error:'Invalid request size'},413)
-      const result=await env.HUB.getByName('community-v6').fetch(req)
+      // Overwrite browser-supplied values at the trusted edge before forwarding.
+      const internal=new Request(req)
+      internal.headers.set('X-Signup-Area',encodeURIComponent(JSON.stringify([
+        req.cf?.country || '',req.cf?.city || ''
+      ])))
+      const result=await env.HUB.getByName('community-v6').fetch(internal)
       if(!cross) return result
       const response=new Response(result.body,result)
       for(const [key,value] of Object.entries(cors)) response.headers.set(key,value)

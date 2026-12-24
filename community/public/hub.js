@@ -392,7 +392,7 @@ function auth(tab = incoming ? 'join' : 'login', message = '', adult=false) {
         (login ? 'Your password' : 'At least 12 characters') +
         '"><button type="button" class="plain" id="show">Show</button></div>' +
         (login ? '' : field('affiliate','Affiliate code · optional',24,incoming,'text',false) +
-          '<label class="termsCheck"><input type="checkbox" required name="terms" value="uk1"> I agree to the <a href="/terms" target="_blank" rel="noopener">Terms & safety rules</a>.</label><p class="notice">Your username and public contributions are visible to members. Read our <a href="/privacy" target="_blank" rel="noopener">privacy notice</a>. Cloudflare checks signups for abuse.</p>'+
+          '<label class="termsCheck"><input type="checkbox" required name="terms" value="uk1"> I agree to the <a href="/terms" target="_blank" rel="noopener">Terms & safety rules</a>.</label><p class="notice">Your username and public contributions are visible to members. Read our <a href="/privacy" target="_blank" rel="noopener">privacy notice</a>. For abuse prevention, we save Cloudflare’s approximate signup city and country for owner review.</p>'+
           '<div id="challenge" aria-live="polite">Loading security check…</div>') +
         '<p role="alert" id="error" hidden></p>',
       login ? 'Sign in   →' : 'Create account   →',
@@ -2469,6 +2469,56 @@ function bulkRoles(d,role) {
   })
   draw()
 }
+function signupArea(u){
+  let country=u.signupCountry
+  if(country)try{country=new Intl.DisplayNames(['en'],{type:'region'}).of(country)}catch{}
+  return [u.signupCity,country].filter(Boolean).join(', ')||'Unavailable'
+}
+function adminInsights(box,d){
+  const today=new Date()
+  today.setHours(0,0,0,0)
+  const days=Array.from({length:7},(_,i)=>{
+    const day=new Date(today),end=new Date(today)
+    day.setDate(today.getDate()+i-6)
+    end.setDate(today.getDate()+i-5)
+    return [day.toLocaleDateString('en-GB',{weekday:'short',day:'numeric'}),d.users.filter(u=>u.created>=day&&u.created<end).length]
+  })
+  const counts=new Map()
+  for(const u of d.users)if(u.signupCountry){
+    const country=signupArea({signupCountry:u.signupCountry})
+    counts.set(country,(counts.get(country)||0)+1)
+  }
+  function bars(title,rows){
+    const peak=Math.max(1,...rows.map(r=>r[1]))
+    return '<article class="adminGraph"><h3>'+title+'</h3>'+rows.map(([label,n])=>
+      '<div><span>'+esc(label)+'</span><progress max="'+peak+'" value="'+n+'"></progress><b>'+n+'</b></div>').join('')+'</article>'
+  }
+  box.innerHTML='<div class="stats">'+metric(d.users.filter(u=>u.seen>Date.now()-86400000).length,'Active · 24h')+
+    metric(days[6][1],'Joined today')+metric(d.users.filter(u=>u.created>=today.getTime()&&u.sponsor).length,'Referred today')+'</div>'+
+    bars('New accounts · 7 days',days)+bars('Signup countries · Top 10',[...counts].sort((a,b)=>b[1]-a[1]).slice(0,10))+
+    '<small>Estimated from signup networks. '+d.users.filter(u=>!u.signupCountry).length+' accounts have no country recorded.</small>'
+}
+function moderationPanel(box,d){
+  const paused=u=>u.pauseUntil>Date.now()
+  const recent=d.users.filter(u=>u.recentPins||paused(u)).sort((a,b)=>b.recentPins-a.recentPins)
+  box.innerHTML='<article><h3>Test the filter</h3><p>Check wording without posting or saving it. Ordinary swearing is allowed. Rules check for hate, threats and sexual abuse.</p>'+
+    form('policyTest','<select name="mode" aria-label="Check as"><option value="username">Username</option><option value="display">Display name</option><option value="text">Message or post</option></select>'+
+      '<textarea required name="value" maxlength="5000" placeholder="Enter a sample" aria-label="Sample text"></textarea>','Check sample')+
+    '<output id="policyResult" aria-live="polite"></output></article>'+
+    '<article><h3>Public map activity</h3><p>Per account · '+d.spotLimits.map(l=>l.max+' new spots in '+l.minutes+' min').join(' · ')+
+    '. Imports count too. Edits and private maps are excluded.</p><small>Pause new public spots for 24 hours from Members → Manage.</small></article>'+
+    (recent.map(u=>'<article>'+byline(u)+'<p>'+u.burst+' in 10 min · '+u.recentPins+' in 1 hour'+(paused(u)?' · Paused':u.burst>=5||u.recentPins>=20?' · At limit':'')+'</p></article>').join('')||'<small>No recent additions or active pauses.</small>')+
+    '<h3>Recently updated public spots</h3>'+d.recentPublic.map((x,i)=>item('reviewPublic'+i,x.title,'@'+x.author+' · '+date(x.updated))).join('')
+  d.recentPublic.forEach((x,i)=>on('reviewPublic'+i,()=>placePage(x.id)))
+  const result=$('policyResult'),formEl=$('policyTest')
+  formEl.oninput=()=>{result.textContent='';delete result.dataset.blocked}
+  submit('policyTest',async p=>{
+    const r=await api('testModeration',p)
+    if(formEl.elements.value.value!==p.value||formEl.elements.mode.value!==p.mode)return
+    result.dataset.blocked=String(r.blocked)
+    result.textContent=r.blocked?'Blocked · '+r.reason:'Allowed · No rule matched'
+  })
+}
 async function admin(section = 'members') {
   const n = ++sequence,
     d = await api('admin')
@@ -2493,6 +2543,7 @@ async function admin(section = 'members') {
         ...(allowed('members') ? [['members', 'Members']] : []),
         ...(user.owner
           ? [
+              ['insights','Insights'],['moderation','Moderation'],
               ['media', 'Media' + (d.mediaRequests?.length ? ' · ' + d.mediaRequests.length : '')],
               ['ranks', 'Roles'],
               ['requests','Requests · '+d.pendingRequests],
@@ -2508,7 +2559,7 @@ async function admin(section = 'members') {
   )
   on('example', openExample)
   on('refresh', () => admin(section))
-  for (const id of ['members', 'media', 'ranks','requests','reports'])
+  for (const id of ['members', 'media', 'ranks','requests','reports','insights','moderation'])
     on(id, () => admin(id))
   const run = async (action, p) => {
     await api(action, p)
@@ -2517,19 +2568,23 @@ async function admin(section = 'members') {
     notify('Changes saved')
   }
   const box = $('adminBody')
+  if(section==='insights')return adminInsights(box,d)
+  if(section==='moderation')return moderationPanel(box,d)
   if(section==='reports')return requestQueue(box,true)
   if(section==='requests')return requestQueue(box)
   if (section === 'media') {
     mediaQueue(box, d, run)
   } else if (section === 'members') {
     box.innerHTML =
-      '<input id="lookup" placeholder="Search names, regions or roles"><select aria-label="Member status" id="statusFilter"><option value="">All members</option><option value="active">Active this week</option><option value="suspended">Suspended</option><option value="new">Joined this week</option></select><div id="accounts"></div>'
+      '<input id="lookup" placeholder="Name, city, country or role"><select aria-label="Member status" id="statusFilter"><option value="">All members</option><option value="active">Active this week</option><option value="suspended">Suspended</option><option value="new">Joined this week</option><option value="posting">Added spots this hour</option><option value="paused">Public posting paused</option></select><select id="adminSort" aria-label="Sort accounts"><option value="created">Newest first</option><option value="seen">Recently active</option><option value="recentPins">Public spots this hour</option><option value="referrals">Most referrals</option></select><small id="adminCount"></small><div id="accounts"></div>'
     function draw() {
+      const sort=$('adminSort').value
+      d.users.sort((a,b)=>b[sort]-a[sort])
       $('accounts').innerHTML = d.users
         .map((u, i) =>
-          [u.id, u.display, u.region, ...d.ranks.filter(r => JSON.parse(u.badges).includes(r.id)).map(r => r.title)]
+          [u.id, u.display, u.region, u.signupCountry,signupArea(u), ...d.ranks.filter(r => JSON.parse(u.badges).includes(r.id)).map(r => r.title)]
             .join(' ').toLowerCase().includes($('lookup').value.trim().toLowerCase()) &&
-          ({ active: !u.blocked && u.seen > Date.now() - 604800000, suspended: !!u.blocked,
+          ({ posting:u.recentPins>0,paused:u.pauseUntil>Date.now(),active: !u.blocked && u.seen > Date.now() - 604800000, suspended: !!u.blocked,
             new: u.created > Date.now() - 604800000, '': true })[$('statusFilter').value]
             ? '<article>' +
               byline(u) +
@@ -2539,15 +2594,16 @@ async function admin(section = 'members') {
               u.spots +
               ' spots · ' +
               u.posts +
-              ' posts</small>' +
+              ' posts</small>' + (u.pauseUntil>Date.now()?'<small>Posting paused</small>':'') +
               btn('manage' + i, 'Manage', '') +
               '</div></article>'
             : '',
         )
         .join('')
+      $('adminCount').textContent=$('accounts').childElementCount+' of '+d.users.length+' members'
       d.users.forEach((u, i) => on('manage' + i, () => manage(u)))
     }
-    $('statusFilter').onchange = $('lookup').oninput = draw
+    $('adminSort').onchange = $('statusFilter').onchange = $('lookup').oninput = draw
     draw()
     function manage(u) {
       const own = u.id === user.who
@@ -2566,8 +2622,12 @@ async function admin(section = 'members') {
           date(u.created) +
           '<br>Last active ' +
           (u.seen ? new Date(u.seen).toLocaleString('en-GB') : 'Never') +
+          '<br>Approx. signup location · '+esc(signupArea(u))+
+          '<br>Public spots · '+u.burst+' in 10 min · '+u.recentPins+' in 1 hour'+
           '<br>Joined via ' +
           esc(u.sponsor || 'Direct') + '</p>' +
+          (!own&&user.owner? (u.pauseUntil>Date.now()?'<small>Paused until '+new Date(u.pauseUntil).toLocaleString('en-GB')+'</small>':'')+
+            btn('pausePublic',u.pauseUntil>Date.now()?'Resume public posting':'Pause public spots · 24h'):'')+
           (user.staff ? '<div class="card"><b>' + u.coins + ' coins</b>' + '</div>' : '') +
           (user.owner && !own && u.recovery
             ? '<div class="card">Recovery address · ' +
@@ -2609,6 +2669,11 @@ async function admin(section = 'members') {
       )
 
       if (!user.owner) return
+      on('pausePublic',()=>{
+        const pause=!(u.pauseUntil>Date.now())
+        if(confirm((pause?'Pause new public spots for 24 hours for @':'Resume public posting for @')+u.id+'?'))
+          run('pausePublic',{name:u.id,pause})
+      })
       on('resetLink', () => issueReset(u))
       on('editUser', async () =>
         editProfile((await api('profile', { name: u.id })).person, () =>
@@ -2810,7 +2875,7 @@ async function route(initialHome) {
   if (k === 'members') return people()
   if (k === 'admin' && user.admin)
     return admin(
-      (user.owner ? ['members', 'media', 'ranks','requests','reports'] : user.who==='decayindex'?['members','reports']:['members']).includes(id)
+      (user.owner ? ['members', 'media', 'ranks','requests','reports','insights','moderation'] : user.who==='decayindex'?['members','reports']:['members']).includes(id)
         ? id
         : 'members',
     )

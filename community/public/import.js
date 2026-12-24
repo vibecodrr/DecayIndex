@@ -230,6 +230,7 @@ async function importMap() {
       on('commit', async () => {
         const button = $('commit')
         let id = $('dest').value
+        if(id==='public'&&points.length>5)return notify('Choose a private map or import up to 5 public spots at a time.')
         if (
           id !== 'new' &&
           user.maps.find((x) => x.id === id)?.kind !== 'private' &&
