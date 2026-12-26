@@ -57,6 +57,15 @@ try {
   assert.equal(await page.locator('#modal').isVisible(),false)
 
   await page.evaluate(()=>maps('public'))
+  await page.evaluate(()=>document.getElementById('spotFilters').click())
+  for(const key of ['risk0','risk4','nomine'])await page.check('#spotChoices input[value="'+key+'"]')
+  const expected=await page.evaluate(async()=>(await api('map',{map:'public'})).spots
+    .filter(x=>[0,4].includes(x.risk||0)&&x.author!==user.who).length)
+  assert.equal(Number((await page.textContent('#applySpots')).split(' ')[1]),expected)
+  await page.click('#applySpots')
+  assert.equal(await page.locator('#pinList .item').count(),Math.min(40,expected))
+  await page.evaluate(()=>document.getElementById('clearFilters').click())
+  assert.equal(await page.locator('#activeFilters button').count(),0)
   await page.context().grantPermissions(['geolocation'])
   await page.context().setGeolocation({latitude:51,longitude:0,accuracy:5})
   await page.click('#locate')

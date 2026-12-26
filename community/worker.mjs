@@ -1016,7 +1016,10 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         return {
           id: m.id,
           spots: q(
-            `SELECT s.*, EXISTS(SELECT 1 FROM spot_visits WHERE member=? AND spot=s.id) visited, (SELECT round(avg(stars),1) FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=s.id AND member<>s.author AND blocked=0) average, (SELECT json_group_array(id) FROM images WHERE parent=s.id) photos FROM spots s WHERE map=? ORDER BY updated DESC`,
+            `SELECT s.*, EXISTS(SELECT 1 FROM spot_visits WHERE member=?1 AND spot=s.id) visited,
+             EXISTS(SELECT 1 FROM ratings WHERE member=?1 AND spot=s.id) reviewed,
+             EXISTS(SELECT 1 FROM comments WHERE spot=s.id) discussed,
+             (SELECT round(avg(stars),1) FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=s.id AND member<>s.author AND blocked=0) average, (SELECT json_group_array(id) FROM images WHERE parent=s.id) photos FROM spots s WHERE map=? ORDER BY updated DESC`,
             who, m.id,
           ).map((x) => ({ ...x, photos: JSON.parse(x.photos) })),
           manage: manages(m),

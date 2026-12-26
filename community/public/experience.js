@@ -130,15 +130,56 @@ function tour(first) {
 function pinColour(x,m) {
   return x.risk ? riskColors[x.risk] : m.kind === 'public' ? riskColors[0] : m.color || riskColors[0]
 }
+// Keep each map's choices for this page session, including trips to spot pages.
+const mapFilters=new Map()
+const placeTypes=[
+  ['Industrial',/\b(?:mills?|factories|factory|industrial|warehouses?|works|foundry|power stations?|plants?|refinery|brewer(?:y|ies))\b/i],
+  ['Homes & estates',/\b(?:houses?|homes?|mansions?|manors?|estates?|flats?|apartments?|cottages?|villas?)\b/i],
+  ['Hospitals & care',/\b(?:hospitals?|asylums?|clinics?|sanatoriums?|care homes?|infirmary)\b/i],
+  ['Schools & colleges',/\b(?:schools?|colleges?|universit(?:y|ies)|academ(?:y|ies))\b/i],
+  ['Military',/\b(?:raf|military|army|barracks|airbases?|forts?|defen[cs]e|bunkers?)\b/i],
+  ['Underground',/\b(?:tunnels?|mines?|bunkers?|caves?|catacombs?|underground|shafts?)\b/i],
+  ['Transport',/\b(?:rail(?:way)?s?|airports?|airfields?|depots?|bridges?|viaducts?|docks?|shipyards?|trains?|bus stations?)\b/i],
+  ['Leisure & hotels',/\b(?:pubs?|hotels?|cinemas?|theatres?|clubs?|leisure|pools?|theme parks?|stadiums?)\b/i],
+  ['Shops & offices',/\b(?:shops?|retail|offices?|malls?|stores?|supermarkets?|shopping cent(?:re|er)s?)\b/i],
+  ['Religion',/\b(?:church(?:es)?|chapels?|abbey|monastery|cathedrals?|convents?)\b/i],
+  ['Farms & rural',/\b(?:farms?|farmhouses?|barns?|silos?|stables?)\b/i],
+  ['Historic ruins',/\b(?:ruins?|castles?|palaces?|fortresses?|historic|medieval)\b/i],
+]
+function placeTags(x){
+  const text=x.title+' '+(x.note||'')
+  return placeTypes.flatMap(([,pattern],i)=>pattern.test(text)?[i]:[])
+}
+function spotFilterGroups(publicMap){
+  const pair=(title,key,yes,no,test)=>[title,[[key,yes,test],['no'+key,no,r=>!test(r)]]]
+  return [
+    ['Reported difficulty',riskNames.map((label,i)=>['risk'+i,label,({x})=>(x.risk||0)===i])],
+    ['Place type · estimated',[...placeTypes.map(([label],i)=>['kind'+i,label,r=>r.tags.includes(i)]),['other','Other / unknown',r=>!r.tags.length]]],
+    ...(publicMap?[pair('My visits','visited','Been here','Not marked',r=>r.x.visited)]:[]),
+    pair('Added by','mine','My pins','Other members',r=>r.x.author===user.who),
+    pair('Photos','photo','With photos','No photos',r=>r.x.photos?.length),
+    pair('Notes','notes','With notes','No notes',r=>r.x.note?.trim()),
+    pair('Discussion','comments','With comments','No comments',r=>r.x.discussed),
+    ...(publicMap?[
+      ['Community rating',[
+        ['great','4+ stars',r=>r.x.average>=4],
+        ['mid','3 to <4 stars',r=>r.x.average>=3&&r.x.average<4],
+        ['low','Under 3 stars',r=>r.x.average>0&&r.x.average<3],
+        ['none','No ratings',r=>!r.x.average]]],
+      pair('My ratings','reviewed','Rated by me','Not rated by me',r=>r.x.reviewed)
+    ]:[]),
+    ['Last updated',['Last 24 hours','1–7 days','7–30 days','30+ days'].map((label,i)=>
+      ['age'+i,label,({x},c,now)=>{const days=(now-x.updated)/86400000;return (days<1?0:days<7?1:days<30?2:3)===i}])],
+    ['Distance from centre',['Under 1 km','1–5 km','5–20 km','20–50 km','50+ km'].map((label,i)=>
+      ['km'+i,label,({x},centre)=>{const km=centre.distanceTo([x.lat,x.lon])/1000;return (km<1?0:km<5?1:km<20?2:km<50?3:4)===i}])]
+  ]
+}
 function filtersMarkup() {
   return '<div class="mapSummary"><h2 id="visibleTotal" aria-live="polite"></h2>' +
     '<select id="sortPins" aria-label="Sort spots"><option value="recent">Latest</option><option value="rating">Top rated</option><option value="near">Nearest to centre</option></select></div>' +
     '<input id="filter" type="search" aria-label="Filter pins" placeholder="Search spots or @member">' +
-    '<div class="row"><select id="difficulty" aria-label="Difficulty"><option value="">All difficulties</option>' +
-    riskNames.map((name,i) => '<option value="' + i + '">' + name + '</option>').join('') +
-    '</select><select aria-label="Spot filters" id="spotType"><option value="">All pins</option>' +
-    (active==='public'?'<option value="visited">Been here</option><option value="unvisited">Not visited</option>':'')+
-    '<option value="photo">With photos</option><option value="mine">My pins</option><option value="rated">4+ stars</option></select></div>' +
+    '<button type="button" id="spotFilters" class="wide" aria-haspopup="dialog">Filters</button>'+
+    '<div id="activeFilters"></div>'+
     '<div class="mapActions">' + btn('fitPins','Show matches on map') +
     btn('clearFilters','Clear','plain') + '</div>'+(active==='public'?btn('bulkVisits','Manage visits · My spots'):'')+'<div id="pinList"></div>' + btn('morePins','Show more spots')
 }
@@ -194,7 +235,32 @@ function editVisits(own,refresh) {
   render()
 }
 function bindFilters(spots, m) {
-  const search = $('filter'), difficulty = $('difficulty'), type = $('spotType'), order = $('sortPins')
+  const search=$('filter'), order=$('sortPins')
+  const state=mapFilters.get(m.id)||{keys:[],query:'',sort:'recent'}
+  search.value=state.query
+  order.value=state.sort
+  const groups=spotFilterGroups(m.kind==='public')
+  const labels=new Map(groups.flatMap(([title,options])=>options.map(([key,label])=>[key,label])))
+  let picked=new Set(state.keys.filter(key=>labels.has(key)))
+  on('spotFilters',()=>{
+    popup('Filter spots','<small>Match any choice within a section and all selected sections.</small>'+
+      '<div id="spotChoices">'+groups.map(([title,options])=>
+        '<fieldset><legend>'+esc(title)+'</legend>'+options.map(([key,label])=>
+          '<label><input type="checkbox" value="'+key+'" '+(picked.has(key)?'checked':'')+'>'+esc(label)+'</label>').join('')+'</fieldset>').join('')+
+      '<small>Place types are estimated from titles and notes. Distance is measured from the map centre.</small></div>'+
+      '<div class="row">'+btn('resetSpots','Clear','plain')+btn('applySpots','Apply','primary')+'</div>')
+    const choices=[...$('spotChoices').querySelectorAll('input')]
+    const selection=()=>new Set(choices.filter(c=>c.checked).map(c=>c.value))
+    function preview(){
+      const draft=selection(), n=matching(draft).length
+      $('applySpots').textContent='Show '+n+(n===1?' spot':' spots')
+      $('resetSpots').disabled=!draft.size
+    }
+    $('spotChoices').onchange=preview
+    on('resetSpots',()=>{for(const c of choices)c.checked=false;preview()})
+    on('applySpots',()=>{picked=selection();$('modal').close();if(list.isConnected)draw()})
+    preview()
+  })
   const list = $('pinList'), pins = new Map()
   if ($('bulkVisits')) {
     const own=spots.filter(x=>x.author===user.who)
@@ -209,7 +275,7 @@ function bindFilters(spots, m) {
     }))
   }
   const entries = spots.map(x => ({
-    x, colour:pinColour(x,m),
+    x, colour:pinColour(x,m), tags:placeTags(x),
     text:[x.title,x.note,'@'+x.author].join(' ').toLowerCase(),
   }))
   let results, shown, pending
@@ -238,20 +304,30 @@ function bindFilters(spots, m) {
     }
     $('morePins').hidden = shown >= results.length
   }
+  function matching(keys){
+    const query=search.value.trim().toLowerCase(), centre=map.getCenter(), now=Date.now()
+    const tests=groups.map(([,options])=>options.filter(([key])=>keys.has(key))).filter(g=>g.length)
+    return entries.filter(entry=>entry.text.includes(query)&&tests.every(g=>g.some(([,label,test])=>test(entry,centre,now))))
+  }
   function draw() {
-    const q = search.value.trim().toLowerCase(), centre = map.getCenter()
-    results = entries.filter(({x,text}) => text.includes(q) &&
-      (!difficulty.value || (x.risk || 0) === Number(difficulty.value)) &&
-      (!type.value || (type.value==='visited'?x.visited:type.value==='unvisited'?!x.visited:type.value === 'photo' ? x.photos?.length : type.value === 'mine' ? x.author === user.who : x.average >= 4)))
+    const q=search.value.trim()
+    mapFilters.set(m.id,{keys:[...picked],query:search.value,sort:order.value})
+    $('spotFilters').textContent=picked.size?'Filters · '+picked.size:'Filters'
+    $('activeFilters').innerHTML=[...picked].map(key=>'<button type="button" data-key="'+key+'" aria-label="Remove '+esc(labels.get(key))+'">'+esc(labels.get(key))+' ×</button>').join('')
+    $('activeFilters').onclick=e=>{
+      if(picked.delete(e.target.dataset.key))draw()
+    }
+    results=matching(picked)
     if (order.value === 'rating') results.sort((a,b) => b.x.average - a.x.average)
     if (order.value === 'near') {
+      const centre=map.getCenter()
       for (const r of results) r.distance = centre.distanceTo([r.x.lat,r.x.lon])
       results.sort((a,b) => a.distance - b.distance)
     }
     const count = results.length
     $('visibleTotal').textContent = (count === spots.length ? count : count+' of '+spots.length) +
       (spots.length === 1 ? ' spot' : ' spots')
-    $('clearFilters').hidden = !(q || difficulty.value || type.value || order.value !== 'recent')
+    $('clearFilters').hidden = !(q || picked.size || order.value !== 'recent')
     $('fitPins').hidden = !count
     $('fitPins').textContent = count === spots.length ? 'Show all on map' : 'Show matches on map'
     list.innerHTML = count ? '' : empty('No matching pins','Try another search or clear the filters.')
@@ -263,22 +339,24 @@ function bindFilters(spots, m) {
     cancelAnimationFrame(pending)
     pending = requestAnimationFrame(() => { if (search.isConnected) draw() })
   }
-  difficulty.onchange = type.onchange = order.onchange = draw
+  order.onchange = draw
   on('morePins', more)
   on('fitPins', () => {
     $('grip')?.dispatchEvent(new Event('lower'))
     fitSpots(results.map(r => r.x))
   })
   on('clearFilters', () => {
-    search.value = difficulty.value = type.value = ''
+    search.value = ''
+    picked.clear()
     order.value = 'recent'
     draw()
   })
   draw()
-  map.on('moveend',plot)
+  const moved=()=>order.value==='near'||[...picked].some(k=>k.startsWith('km'))?draw():plot()
+  map.on('moveend',moved)
   stopPlot = () => {
     cancelAnimationFrame(pending)
-    map.off('moveend', plot)
+    map.off('moveend', moved)
   }
 }
 

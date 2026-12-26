@@ -2883,3 +2883,13 @@ form[aria-busy] button:disabled {cursor:progress;opacity:.72}
 #typeChoices input{appearance:auto;accent-color:var(--lime);flex:none;width:20px;height:20px;min-height:0;margin:0;padding:0}
 #typeChoices i{width:9px;height:9px;flex:none;border-radius:50%}
 #applyTypes{flex:1}
+
+#spotChoices{max-height:52dvh;overflow:auto;overscroll-behavior:contain;margin:12px 0}
+#spotChoices fieldset{border:0;margin:0 0 14px;padding:0;display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+#spotChoices legend{padding:6px 0;font-weight:700}
+#spotChoices label,#activeFilters button{display:inline-flex;align-items:center;gap:6px;border:1px solid #ffffff25;border-radius:16px;background:#ffffff09;font:inherit;font-size:14px;padding:9px 11px;margin:0;cursor:pointer;color:inherit}
+#spotChoices input{appearance:auto;accent-color:var(--lime);width:16px;height:16px;min-height:0;flex:none;margin:0;padding:0}
+#spotChoices label:has(:checked),#activeFilters button{background:color-mix(in srgb,var(--lime) 12%,transparent);color:var(--lime);border-color:var(--lime)}
+#activeFilters{display:flex;overflow:auto;gap:6px}
+#activeFilters button{flex:none;min-height:34px;margin-bottom:8px}
+#applySpots{flex:1}
