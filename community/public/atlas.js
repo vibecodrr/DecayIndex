@@ -56,7 +56,7 @@ function openAtlas(open) {
   panel('high', '<div class="row"><h2>Climb</h2>'+btn('wholeWorld','World view','plain')+'</div>'+
     '<div id="totalHigh" aria-live="polite">Loading structures…</div>'+
     '<div class="row">'+btn('tallMasts','Tall masts · 200 m+')+btn('superTall','600 m+')+'</div>'+
-    '<select id="highType" aria-label="Structure type"></select>'+
+    '<button type="button" id="highType" class="wide" aria-haspopup="dialog"></button>'+
     '<select id="gridQuality" hidden aria-label="Pylon documentation"><option value="0">All electrical records</option><option value="3">Design and material listed</option><option value="1">Design listed</option><option value="2">Material listed</option><option value="4">Name or reference listed</option><option value="7">All three details listed</option></select>'+
     '<div class="row"><input type="search" placeholder="Filter this view" id="highFilter" aria-label="Filter structures"><select id="highOrder" aria-label="Sort"><option value="distance">Nearest</option><option value="height">Tallest</option></select></div>'+
     '<select id="heightBand" aria-label="Minimum height above ground"><option value="-1">All heights</option><option value="0">Ground heights only</option><option value="30">30 m and taller</option><option value="100">100 m and taller</option><option value="200">200 m and taller</option><option value="300">300 m and taller</option><option value="400">400 m and taller</option><option value="500">500 m and taller</option><option value="600">600 m and taller</option></select>'+
@@ -77,13 +77,49 @@ function openAtlas(open) {
     k==='transmission_tower'?'power':'other'
   const kindName = k => k==='tower_structure'?'Tower':k[0].toUpperCase()+k.slice(1).replaceAll('_',' ')
   const type=$('highType'), filter=$('highFilter'), order=$('highOrder'), list=$('highList')
-  type.innerHTML=Object.entries(groups).map(([key,[label]])=>'<option value="'+key+'">'+label+'</option>').join('')
-  type.add(new Option('Electrical pylons · reference only','grid'))
-  type.add(new Option('Masts & towers','tall'),1)
-  type.add(new Option('Guyed masts only','guyed'),2)
-  const matches=(group,k)=>type.value==='all'||type.value===group||
-    (type.value==='guyed'&&k==='guyed_mast')||
-    (type.value==='tall'&&['mast','guyed_mast','radio_tower','communication_tower','tower_structure'].includes(k))
+  const options={tall:['Masts & towers','#c2fa80'],guyed:['Guyed masts','#c2fa80'],...groups,grid:['Electrical pylons · reference only','#fedb91']}
+  delete options.all
+  let types=new Set()
+  const gridOnly=()=>types.size===1&&types.has('grid')
+  const includesGrid=()=>!types.size||types.has('grid')
+  function typeLabel(){
+    const labels=[...types].map(key=>options[key][0])
+    type.textContent=labels.length>2?'Structure types':labels.length?labels.join(' · '):'All structures'
+    type.title=labels.join(', ')||'All structures'
+    type.setAttribute('aria-label','Structure types: '+type.title)
+    type.dataset.count=labels.length||'All'
+  }
+  typeLabel()
+  type.onclick=()=>{
+    popup('Structure types','<small>Show any selected type. Leave all unchecked to show everything.</small>'+
+      '<div id="typeChoices">'+Object.entries(options).map(([key,[label,color]])=>
+        '<label><input type="checkbox" value="'+key+'" '+(types.has(key)?'checked':'')+'><i style="background:'+color+'"></i>'+esc(label)+'</label>').join('')+'</div>'+
+      '<div class="row">'+btn('resetTypes','Clear','plain')+btn('applyTypes','Apply','primary')+'</div>')
+    const checks=[...$('typeChoices').querySelectorAll('input')]
+    const chosen=()=>checks.filter(c=>c.checked).map(c=>c.value)
+    function preview(){
+      const keys=chosen()
+      $('applyTypes').textContent=keys.length?'Apply · '+keys.length:'Show all'
+      $('resetTypes').disabled=!keys.length
+    }
+    $('typeChoices').onchange=preview
+    on('resetTypes',()=>{for(const c of checks)c.checked=false;preview()})
+    on('applyTypes',()=>{
+      const next=new Set(chosen())
+      $('modal').close()
+      if(!type.isConnected)return
+      const wasGrid=gridOnly(), hadGrid=includesGrid()
+      types=next
+      const reload=!drawing||wasGrid!==gridOnly()||hadGrid!==includesGrid()
+      typeLabel()
+      if(reload){$('gridQuality').value='0';changeHeight()}
+      else {limit=30;display()}
+    })
+    preview()
+  }
+  const matches=(group,k)=>!types.size||types.has(group)||
+    (types.has('guyed')&&k==='guyed_mast')||
+    (types.has('tall')&&['mast','guyed_mast','radio_tower','communication_tower','tower_structure'].includes(k))
   $('moreHigh').hidden=$('atlasRetry').hidden=true
   const previousMin=map.getMinZoom(), previousSnap=map.options.zoomSnap
   map.setMinZoom(0)
@@ -228,7 +264,7 @@ function openAtlas(open) {
         context.shadowBlur=7
         context.fill()
         context.shadowBlur=0
-        context.strokeStyle=drawing?.grid?'#ffd166':type.value==='all'?'#bdfa79':groups[group][1]
+        context.strokeStyle=drawing?.grid?'#ffd166':!types.size?'#bdfa79':groups[group][1]
         context.lineWidth=2
         context.stroke()
         context.fillStyle='#f6fff0'
@@ -270,7 +306,7 @@ function openAtlas(open) {
       $('coverage').textContent=(drawing.zoom?'Zoom to street level to load this layer. ':'')+'Electrical infrastructure · Heights unknown. Stay clear.'
       return
     }
-    const pylons=type.value==='all'&&!filter.value.trim()&&$('heightBand').value==='-1'?drawing.pylons:[]
+    const pylons=includesGrid()&&!filter.value.trim()&&$('heightBand').value==='-1'?drawing.pylons:[]
     const summary=!!overview
     filter.disabled=order.disabled=summary
     filter.placeholder=summary?'Zoom in to search names':'Filter this view'
@@ -305,7 +341,7 @@ function openAtlas(open) {
   async function update(version) {
     try {
       $('atlasRetry').hidden=true
-      const gridMode=type.value==='grid'
+      const gridMode=gridOnly()
       $('gridQuality').hidden=!gridMode
       $('heightBand').hidden=filter.parentElement.hidden=gridMode
       $('heightBand').disabled=filter.disabled=order.disabled=gridMode
@@ -329,7 +365,7 @@ function openAtlas(open) {
       const chunks=index.chunks.filter(c=>c.north>=bounds.getSouth() && c.south<=bounds.getNorth() &&
         [0,360,-360].some(offset=>intersects(c.west+offset,c.east+offset)))
       const threshold=Number($('heightBand').value)
-      const includePylons=type.value==='all'&&threshold<0
+      const includePylons=includesGrid()&&threshold<0
       const gridTask=includePylons?pylonView(bounds,centre).then(data=>data.zoom?pylonOverview(bounds,centre):data.rows).catch(()=>null):[]
       const tallView=chunks.length>8&&threshold>=100
       const overview=chunks.length>8&&!tallView?await atlasFile(index.overview):null
@@ -421,13 +457,14 @@ function openAtlas(open) {
     clearDots()
     current=[]
     renderList()
-    $('totalHigh').textContent='Filtering heights…'
+    $('totalHigh').textContent='Updating filters…'
     schedule()
   }
   $('gridQuality').onchange=display
   $('heightBand').onchange=changeHeight
   function preset(height,group){
-    type.value=group
+    types=new Set([group])
+    typeLabel()
     order.value='height'
     $('heightBand').value=String(height)
     changeHeight()
@@ -435,10 +472,6 @@ function openAtlas(open) {
   }
   on('tallMasts',()=>preset(200,'radio'))
   on('superTall',()=>preset(600,'tall'))
-  type.onchange=()=>{
-    if(!drawing||type.value==='all'||!!drawing.grid!==(type.value==='grid')){filter.value='';$('gridQuality').value='0';changeHeight();return}
-    limit=30;display()
-  }
   order.onchange=()=>{limit=30;display()}
   filter.oninput=()=>{clearTimeout(inputTimer);inputTimer=setTimeout(()=>{limit=30;display()},130)}
   map.on('click',pick).on('movestart zoomstart',moving).on('moveend terrainopen terrainclose resize',schedule)
