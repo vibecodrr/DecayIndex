@@ -132,29 +132,17 @@ function pinColour(x,m) {
 }
 // Keep each map's choices for this page session, including trips to spot pages.
 const mapFilters=new Map()
-const placeTypes=[
-  ['Industrial',/\b(?:mills?|factories|factory|industrial|warehouses?|works|foundry|power stations?|plants?|refinery|brewer(?:y|ies))\b/i],
-  ['Homes & estates',/\b(?:houses?|homes?|mansions?|manors?|estates?|flats?|apartments?|cottages?|villas?)\b/i],
-  ['Hospitals & care',/\b(?:hospitals?|asylums?|clinics?|sanatoriums?|care homes?|infirmary)\b/i],
-  ['Schools & colleges',/\b(?:schools?|colleges?|universit(?:y|ies)|academ(?:y|ies))\b/i],
-  ['Military',/\b(?:raf|military|army|barracks|airbases?|forts?|defen[cs]e|bunkers?)\b/i],
-  ['Underground',/\b(?:tunnels?|mines?|bunkers?|caves?|catacombs?|underground|shafts?)\b/i],
-  ['Transport',/\b(?:rail(?:way)?s?|airports?|airfields?|depots?|bridges?|viaducts?|docks?|shipyards?|trains?|bus stations?)\b/i],
-  ['Leisure & hotels',/\b(?:pubs?|hotels?|cinemas?|theatres?|clubs?|leisure|pools?|theme parks?|stadiums?)\b/i],
-  ['Shops & offices',/\b(?:shops?|retail|offices?|malls?|stores?|supermarkets?|shopping cent(?:re|er)s?)\b/i],
-  ['Religion',/\b(?:church(?:es)?|chapels?|abbey|monastery|cathedrals?|convents?)\b/i],
-  ['Farms & rural',/\b(?:farms?|farmhouses?|barns?|silos?|stables?)\b/i],
-  ['Historic ruins',/\b(?:ruins?|castles?|palaces?|fortresses?|historic|medieval)\b/i],
-]
-function placeTags(x){
-  const text=x.title+' '+(x.note||'')
-  return placeTypes.flatMap(([,pattern],i)=>pattern.test(text)?[i]:[])
+const placeTypes=["Industrial","Homes & estates","Hospitals & care","Schools & colleges","Military","Underground","Transport","Leisure & hotels","Shops & offices","Religion","Farms & rural","Historic ruins","Other"]
+const spotTypeLabel=key=>placeTypes.includes(key)?key:'Uncategorised'
+function placePicker(key){
+  return '<label for="placeType">Place type</label><select id="placeType" name="placeType">'+
+    ['',...placeTypes].map(id=>'<option value="'+esc(id)+'" '+(id===key?'selected':'')+'>'+esc(spotTypeLabel(id))+'</option>').join('')+'</select>'
 }
 function spotFilterGroups(publicMap){
   const pair=(title,key,yes,no,test)=>[title,[[key,yes,test],['no'+key,no,r=>!test(r)]]]
   return [
     ['Reported difficulty',riskNames.map((label,i)=>['risk'+i,label,({x})=>(x.risk||0)===i])],
-    ['Place type · estimated',[...placeTypes.map(([label],i)=>['kind'+i,label,r=>r.tags.includes(i)]),['other','Other / unknown',r=>!r.tags.length]]],
+    ['Place type',[...placeTypes,''].map((key,i)=>['kind'+i,spotTypeLabel(key),r=>(r.x.placeType||'')===key])],
     ...(publicMap?[pair('My visits','visited','Been here','Not marked',r=>r.x.visited)]:[]),
     pair('Added by','mine','My pins','Other members',r=>r.x.author===user.who),
     pair('Photos','photo','With photos','No photos',r=>r.x.photos?.length),
@@ -247,7 +235,7 @@ function bindFilters(spots, m) {
       '<div id="spotChoices">'+groups.map(([title,options])=>
         '<fieldset><legend>'+esc(title)+'</legend>'+options.map(([key,label])=>
           '<label><input type="checkbox" value="'+key+'" '+(picked.has(key)?'checked':'')+'>'+esc(label)+'</label>').join('')+'</fieldset>').join('')+
-      '<small>Place types are estimated from titles and notes. Distance is measured from the map centre.</small></div>'+
+      '<small>Distance is measured from the map centre.</small></div>'+
       '<div class="row">'+btn('resetSpots','Clear','plain')+btn('applySpots','Apply','primary')+'</div>')
     const choices=[...$('spotChoices').querySelectorAll('input')]
     const selection=()=>new Set(choices.filter(c=>c.checked).map(c=>c.value))
@@ -275,8 +263,8 @@ function bindFilters(spots, m) {
     }))
   }
   const entries = spots.map(x => ({
-    x, colour:pinColour(x,m), tags:placeTags(x),
-    text:[x.title,x.note,'@'+x.author].join(' ').toLowerCase(),
+    x, colour:pinColour(x,m),
+    text:[x.title,x.note,spotTypeLabel(x.placeType),'@'+x.author].join(' ').toLowerCase(),
   }))
   let results, shown, pending
   function plot() {
@@ -286,7 +274,7 @@ function bindFilters(spots, m) {
     const batch = results.slice(shown,shown+40)
     list.insertAdjacentHTML('beforeend',batch.map(({x},i) =>
       item('spot'+(shown+i), (x.visited?'✓ ':'')+x.title,
-        riskNames[x.risk || 0]+' · '+(x.average ? '★ '+x.average+' · ' : '')+'@'+x.author+' · '+ date(x.updated))
+        spotTypeLabel(x.placeType)+' · '+riskNames[x.risk || 0]+' · '+(x.average ? '★ '+x.average+' · ' : '')+'@'+x.author+' · '+ date(x.updated))
     ).join(''))
     for (const {x,colour} of batch) {
       const row = $('spot'+shown++)

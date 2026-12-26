@@ -183,11 +183,13 @@ await b('spot', {
   lat: 53.479,
   lon: -2.24,
   title: 'Test',
+  placeType:'Hospitals & care',
   photos: [photo],
 })
 const pin = (await a('map', { map })).spots[0]
 assert.deepEqual((await a('home', {includeMap:map})).snapshot.spots[0], pin)
 assert.equal(pin.risk, 3)
+assert.equal(pin.placeType,'Hospitals & care')
 assert.equal(await b.media(pin.photos[0]), 200)
 await a('spot', { ...pin, title: 'Updated' })
 assert.equal((await b('map', { map })).spots[0].title, 'Updated')
@@ -209,6 +211,13 @@ const pub = await a('spot', {
   risk: 4,
 })
 assert.equal((await b('placePage', pub)).spot.risk, 4)
+const oldSpot=(await a('placePage',pub)).spot
+assert.equal(oldSpot.placeType,'')
+await b('spot',{...oldSpot,placeType:'Industrial'},403)
+await a('spot',{...oldSpot,placeType:'invalid'},400)
+await a('spot',{...oldSpot,placeType:'Transport'})
+assert.equal((await b('placePage',pub)).spot.placeType,'Transport')
+assert.equal((await b('map',{map:'public'})).spots.find(x=>x.id===pub.id).placeType,'Transport')
 await b('spot', { ...pin, title: 'No' }, 403)
 assert.equal(await b.media(pin.photos[0]), 403)
 assert.equal(await a.media(pin.photos[0]), 200)

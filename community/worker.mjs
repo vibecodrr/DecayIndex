@@ -68,6 +68,7 @@ const checkedText=(...args)=>{
   ok(!moderationReason(text),'Please reword this content. Threats, hate and sexual abuse are not allowed.',400)
   return text
 }
+const validPlaceTypes=new Set(["","Industrial","Homes & estates","Hospitals & care","Schools & colleges","Military","Underground","Transport","Leisure & hotels","Shops & offices","Religion","Farms & rural","Historic ruins","Other"])
 const spotLimits=[{minutes:1,max:5},{minutes:60,max:100}]
 const handle = (v) => {
   const s = str(v, 24, 3).toLowerCase()
@@ -231,7 +232,7 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
       ranks: ["gradient TEXT DEFAULT ''", "symbol TEXT DEFAULT 'check'", "permissions TEXT DEFAULT '[]'"],
       maps: ["color TEXT DEFAULT '#c3ef87'", "description TEXT DEFAULT ''"],
       members: ['manager INTEGER DEFAULT 0'],
-      spots: ['risk INTEGER DEFAULT 0'],
+      spots: ['risk INTEGER DEFAULT 0', "placeType TEXT NOT NULL DEFAULT ''"],
       posts: ["kit TEXT NOT NULL DEFAULT ''","gear TEXT NOT NULL DEFAULT '[]'"],
     })) {
       const existing = this.q('PRAGMA table_info(' + table + ')')
@@ -1386,6 +1387,10 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               400,
             )
             q('UPDATE spots SET risk=? WHERE id=?', p.risk, sid)
+          }
+          if (p.placeType!==undefined) {
+            ok(validPlaceTypes.has(p.placeType),'Choose a valid place type',400)
+            q('UPDATE spots SET placeType=? WHERE id=?',p.placeType,sid)
           }
           if (p.photos) attach(sid, 'spot', p.photos)
           if(!p.id && m.kind==='public')

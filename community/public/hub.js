@@ -1510,6 +1510,7 @@ function editSpot(x) {
           '</select>'
         : '') +
         field('title', 'Name', 90, x.title || x.name || '') +
+        placePicker(x.placeType) +
         field('note', 'Field notes', 1200, x.note || '', 'note', false) +
         '<div id="riskPick"><label>Difficulty / reported risk</label><select name="risk">' +
         riskNames
@@ -1556,7 +1557,7 @@ function editSpot(x) {
       esc(m.title) +
       '</small><h2>' +
       esc(p.title) +
-      '</h2><p>@' +
+      '</h2><small>'+esc(spotTypeLabel(p.placeType))+'</small><p>@' +
       esc(x.id ? x.author : user.who) +
       ' · ' +
       (+p.lat).toFixed(5) +
@@ -3100,7 +3101,7 @@ async function placePage(id) {
       btn('reportSpot','Report','plain')+btn('copySpot', 'Copy pin', 'plain') +
       '</div><h2>' +
       esc(x.title) +
-      '</h2><button data-profile="' +
+      '</h2><p class="accent">'+esc(spotTypeLabel(x.placeType))+'</p><button data-profile="' +
       x.author +
       '">@' +
       x.author +
