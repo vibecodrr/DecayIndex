@@ -1,1 +1,51 @@
-@font-face{font-family:Manrope;src:url(/manrope.woff2)}*{box-sizing:border-box}body{margin:0;background:#0d1210;color:#eef4ee;font:16px/1.7 Manrope,system-ui,sans-serif;color-scheme:dark}main{max-width:740px;margin:auto;padding:26px 20px 96px}a{color:#cefb91;text-underline-offset:4px;overflow-wrap:anywhere}a:focus-visible{outline:3px solid white;outline-offset:4px}header,nav,details{display:flex;align-items:center;flex-wrap:wrap;gap:18px}header a{display:flex;align-items:center;gap:9px;color:white;text-decoration:none;font-size:21px;font-weight:800;letter-spacing:-1px}nav{margin:24px 0 38px;padding:14px 0;border-block:1px solid #39493f;font-size:14px}nav a[aria-current]{color:white;text-decoration:none}h1,h2{line-height:1.15;letter-spacing:-.045em}h1{font-size:clamp(36px,7vw,58px);margin:10px 0 22px}h2{font-size:24px;margin:36px 0 12px}small{color:#c4cfc6}p,li{color:#d5dfd8}aside{background:#1b2b21;padding:20px;border-radius:16px}ul{padding-left:20px}li+li{margin-top:10px}strong{color:white}
+@font-face{font-family:Manrope;src:url(/manrope.woff2) format('woff2');font-weight:200 800;font-display:swap}
+@font-face{font-family:Space;src:url(/space-grotesk.woff2) format('woff2');font-weight:300 700;font-display:swap}
+*{box-sizing:border-box}
+:root{color-scheme:dark;--accent:#ccfc84;--rule:#eafff020;scroll-padding-top:25px}
+body{margin:0;background:#0d1411;color:#f3f8f4;font:16px/1.74 Manrope,system-ui,sans-serif}
+body:before{position:absolute;content:"";inset:0 0 auto;height:390px;z-index:-1;opacity:.48;
+  background:linear-gradient(180deg,#18231588,#0d1411 96%),url(/contours.svg) center/600px}
+main{max-width:802px;margin:auto;padding:calc(38px + env(safe-area-inset-top,0px)) max(22px,env(safe-area-inset-right,0px)) calc(75px + env(safe-area-inset-bottom,0px)) max(22px,env(safe-area-inset-left,0px))}
+a{color:var(--accent);text-underline-offset:4px;overflow-wrap:anywhere;text-decoration-color:#ccfc8490}
+a:hover{text-decoration-color:currentColor}
+:focus-visible{outline:2px solid white;outline-offset:4px}
+header,nav{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+header a{display:inline-flex;align-items:center;gap:8px;color:white;text-decoration:none;font:700 26px/1 Space,sans-serif;letter-spacing:-1.3px}
+header a span{color:var(--accent)}
+header a.contact{margin-left:auto;font:700 14px Manrope,sans-serif;letter-spacing:0;padding:10px 16px;border:1px solid var(--rule);border-radius:25px;background:#ffffff08}
+nav{margin:26px 0 44px;padding:6px;gap:4px;background:#17221ef2;border:1px solid var(--rule);border-radius:22px;font-size:14px}
+nav a{color:#c9d6d1;text-align:center;flex:1;text-decoration:none;font-weight:700;padding:10px 5px;border-radius:16px}
+nav a:hover,header a.contact:hover{background:#fff1}
+nav a[aria-current],nav a[aria-current]:hover{background:#ccfc84;color:#0f1d11}
+h1,h2{font-family:Space,system-ui,sans-serif;line-height:1.1;letter-spacing:-.05em;text-wrap:balance}
+h1{font-size:clamp(38px,8vw,68px);margin:11px 0 26px}
+h2{font-size:clamp(24px,5vw,30px);margin:40px 0 14px;padding-top:26px;border-top:1px solid var(--rule)}
+h2:target{color:var(--accent)}
+main>small{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#b8c9bf}
+p,li{color:#d0dcd4}
+aside{background:linear-gradient(120deg,#283e2f,#19251e);border:1px solid #c6ff9b35;padding:22px;border-radius:21px}
+ul{padding-left:21px}
+li{padding-left:6px}
+li + li{margin-top:17px}
+li::marker{color:var(--accent)}
+strong{color:white}
+.contents{display:block;margin:21px 0 0}
+.contents summary{color:var(--accent);cursor:pointer;font-weight:750;font-size:15px;min-height:40px}
+.contents>div{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}
+.contents a{font-size:14px;color:#dce6df;text-decoration:none;border-left:2px solid #c7fe883e;padding:5px 12px}
+.contents a:hover{border-color:var(--accent)}
+@media(max-width:555px){
+ body{font-size:15px}
+ main{padding:calc(20px + env(safe-area-inset-top,0px)) 17px calc(30px + env(safe-area-inset-bottom,0px))}
+ header{gap:6px}
+ header a{font-size:21px;gap:5px}
+ header img{width:32px;height:32px}
+ header a.contact{font-size:12px;padding:9px 10px}
+ nav{margin:20px 0 30px;padding:4px;gap:2px;border-radius:18px}
+ nav a{display:flex;justify-content:center;align-items:center;font-size:12px;line-height:1.35;min-height:50px;border-radius:14px;padding:6px 2px;text-wrap:balance}
+ h2{margin-top:26px;padding-top:20px}
+ aside{padding:16px}
+ .contents>div{grid-template-columns:1fr}
+ .contents a{padding:9px 12px}
+ ul{padding-left:16px}
+}

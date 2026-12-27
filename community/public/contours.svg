@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 350" fill="none">
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M16 13v6m-3-3h6" stroke="#d5ffe6" opacity=".16"/>
+    </pattern>
+    <path id="curve" d="M-40 207C83 185 38 42 186 99s136-101 232-70c107 35 16 136 165 128 34-2 91-63 146 1"/>
+  </defs>
+  <path fill="url(#grid)" d="M0 0h680v350H0z"/>
+  <g stroke="#c6f7d7" opacity=".23" stroke-width=".9">
+    <use href="#curve" transform="translate(0 -150) skewX(6)"/>
+    <use href="#curve" transform="translate(4 -127) skewX(6)"/>
+    <use href="#curve" transform="translate(8 -104) skewX(5)"/>
+    <use href="#curve" transform="translate(9 -81) skewX(3)"/>
+    <use href="#curve" transform="translate(8 -58) skewX(1)"/>
+    <use href="#curve" transform="translate(5 -35) skewX(-1)"/>
+    <use href="#curve" transform="translate(1 -12) skewX(-2)"/>
+    <use href="#curve" transform="translate(-3 11) skewX(-4)"/>
+    <use href="#curve" transform="translate(-7 34) skewX(-5)"/>
+    <use href="#curve" transform="translate(-9 57) skewX(-6)"/>
+    <use href="#curve" transform="translate(-9 80) skewX(-6)"/>
+    <use href="#curve" transform="translate(-6 103) skewX(-5)"/>
+    <use href="#curve" transform="translate(-3 126) skewX(-4)"/>
+    <use href="#curve" transform="translate(2 149) skewX(-2)"/>
+    <use href="#curve" transform="translate(6 172) skewX(0)"/>
+    <use href="#curve" transform="translate(8 195) skewX(2)"/>
+    <use href="#curve" transform="translate(9 218) skewX(3)"/>
+    <use href="#curve" transform="translate(7 241) skewX(5)"/>
+    <use href="#curve" transform="translate(4 264) skewX(6)"/>
+    <use href="#curve" transform="translate(-1 287) skewX(6)"/>
+  </g>
+</svg>

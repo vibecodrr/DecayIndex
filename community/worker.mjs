@@ -1,3 +1,4 @@
+import { setupLibrary, library, hasUpdates, updates } from './library.mjs'
 import { inappropriateName, moderationReason } from './name-policy.mjs'
 import { setupMessages, direct } from './messages.mjs'
 import { initialiseCoins, change, wallet, migrate, earn } from './economy.mjs'
@@ -99,7 +100,7 @@ async function remote(url, opts, time = 9500) {
   const r = await fetch(url, {
     ...opts,
     headers: {
-      'User-Agent': 'DecayIndexCommunity/1.0 (https://decayindex.co.uk)',
+      'User-Agent': 'DecayIndexCommunity/1.1 (https://decayindex.co.uk)',
       ...opts?.headers,
     },
     signal: AbortSignal.timeout(time),
@@ -223,6 +224,7 @@ CREATE TRIGGER IF NOT EXISTS clearspot AFTER DELETE ON spots BEGIN DELETE FROM i
       accounts: [
         'staff INTEGER DEFAULT 0',
         'introduced INTEGER DEFAULT 1',
+        'readUntil INTEGER NOT NULL DEFAULT 0',
         'coins INTEGER DEFAULT 0',
         "cosmetics TEXT DEFAULT '{}'",
         "links TEXT DEFAULT '{}'",
@@ -272,6 +274,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       CREATE TABLE IF NOT EXISTS agreements(who TEXT PRIMARY KEY,version TEXT,accepted INTEGER)`)
     this.q("CREATE INDEX IF NOT EXISTS topic_feed ON posts(parent,kit,created)")
     setupMessages(this.q)
+    setupLibrary(this.q)
     initialiseCoins(this.q)
     migrate(ctx,this.q,this.one)
     this.q("CREATE TABLE IF NOT EXISTS backup_keys(who TEXT PRIMARY KEY,hash TEXT UNIQUE); CREATE TRIGGER IF NOT EXISTS invalidate_key AFTER UPDATE OF secret,blocked ON accounts BEGIN DELETE FROM backup_keys WHERE who=old.id; END;")
@@ -674,7 +677,10 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
       })
       if (['spot','post','import','newMap','share','updateProfile','rateSpot','follow'].includes(a))
         this.rate('write:'+who,45,60000)
-      if (a === 'check') return reply({ who })
+      if (a === 'check') return reply({
+        who, newUpdates:hasUpdates(one,user,now),
+        unread:one('SELECT count(*) n FROM threads WHERE member=? AND unread>0',who).n
+      })
       if (a === 'lab') {
         ok(p.memberId === who, 'Sign in again', 401)
         this.rate('lab' + who, 120, 60000)
@@ -876,6 +882,31 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
             ? one('SELECT ' + fields + ',blocked FROM accounts WHERE id=?', id)
             : profile(id)
         ok(person, 'Member unavailable', 404)
+        const offset=p.offset??0
+        ok(Number.isSafeInteger(offset) && offset>=0 && offset<=1000000,'Invalid page',400)
+        const images = '(SELECT json_group_array(id ORDER BY rowid) FROM images WHERE parent=x.id) AS photos'
+        const unpack=x=>({...x,photos:JSON.parse(x.photos)})
+        const publicPosts=()=>q(
+          `SELECT x.id,x.title,x.body,x.created,x.parent,x.kit,${images} FROM posts x
+           WHERE author=? ORDER BY created DESC,x.rowid DESC LIMIT 30 OFFSET ?`,id,offset,
+        ).map(unpack)
+        const publicSpots=()=>q(
+          `SELECT x.id,x.title,x.updated,x.placeType,x.risk,${images} FROM spots x
+           WHERE x.map='public' AND author=? ORDER BY updated DESC,x.rowid DESC LIMIT 30 OFFSET ?`,id,offset,
+        ).map(unpack)
+        // Join through public contributions only, never profile art, private
+        // map pins, DMs or media from a map the viewer hasn't joined.
+        const album=()=>q(
+          `SELECT i.id,work.target,work.kind,work.title FROM (
+            SELECT id,CASE WHEN parent='' THEN id ELSE parent END target,
+              'forum' kind,title,created stamp FROM posts WHERE author=?
+            UNION ALL
+            SELECT id,id target,'places' kind,title,updated stamp FROM spots WHERE author=? AND map='public'
+          ) work JOIN images i ON i.parent=work.id
+          ORDER BY work.stamp DESC,i.rowid DESC LIMIT 37 OFFSET ?`,id,id,offset)
+        if(p.section==='posts')return reply({posts:publicPosts()})
+        if(p.section==='spots')return reply({spots:publicSpots()})
+        if(p.section==='photos')return reply({photos:album()})
         return reply({
           person,
           mediaState: id === who ? mediaState() : undefined,
@@ -890,14 +921,9 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           ).n,
           ranks: ranks(),
           posters: posters(),
-          posts: q(
-            'SELECT id,title,body,created,parent FROM posts WHERE author=? ORDER BY created DESC LIMIT 30',
-            id,
-          ).map(gallery),
-          spots: q(
-            "SELECT id,title,updated FROM spots WHERE map='public' AND author=? ORDER BY updated DESC LIMIT 30",
-            id,
-          ).map(gallery),
+          posts:publicPosts(),
+          spots:publicSpots(),
+          photos:album(),
           counts: one(
             "SELECT (SELECT count(*) FROM spots WHERE map='public' AND author=?) spots,(SELECT count(*) FROM posts WHERE author=?) posts",
             id,
@@ -1017,7 +1043,8 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         return {
           id: m.id,
           spots: q(
-            `SELECT s.*, EXISTS(SELECT 1 FROM spot_visits WHERE member=?1 AND spot=s.id) visited,
+            `SELECT s.*, EXISTS(SELECT 1 FROM bookmarks WHERE member=?1 AND spot=s.id) saved,
+             EXISTS(SELECT 1 FROM spot_visits WHERE member=?1 AND spot=s.id) visited,
              EXISTS(SELECT 1 FROM ratings WHERE member=?1 AND spot=s.id) reviewed,
              EXISTS(SELECT 1 FROM comments WHERE spot=s.id) discussed,
              (SELECT round(avg(stars),1) FROM ratings JOIN accounts ON accounts.id=ratings.member WHERE spot=s.id AND member<>s.author AND blocked=0) average, (SELECT json_group_array(id) FROM images WHERE parent=s.id) photos FROM spots s WHERE map=? ORDER BY updated DESC`,
@@ -1043,6 +1070,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           welcome: !user.introduced,
           mediaState: mediaState(),
           owner,
+          newUpdates:hasUpdates(one,user,now),
           unread:one('SELECT count(*) n FROM threads WHERE member=? AND unread>0',who).n,
           coins:user.coins,
           staff,
@@ -1061,6 +1089,14 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         })
       }
 
+      if (a==='library'||a==='updates'||a==='readUpdates') {
+        this.rate('collections:'+who,90,60000)
+        if(a==='library')return reply(library({q,who,p,ok,str}))
+        if(a==='updates')return reply(updates(q,user,now))
+        ok(Number.isSafeInteger(p.until)&&p.until>=0&&p.until<=now,'Invalid update time',400)
+        q('UPDATE accounts SET readUntil=max(readUntil,?) WHERE id=?',p.until,who)
+        return reply({ok:true})
+      }
       if (a === 'bulkVisits') {
         ok(typeof p.visited==='boolean' && Array.isArray(p.ids) && p.ids.length>0 && p.ids.length<=500 &&
           p.ids.every(id=>typeof id==='string' && id.length<=64),'Choose up to 500 spots',400)
@@ -1078,10 +1114,17 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         })
         return reply({visited:p.visited})
       }
-      if (['placePage', 'comment', 'uncomment', 'setVisited', 'rateSpot'].includes(a)) {
+      if (['placePage', 'comment', 'uncomment', 'setVisited', 'rateSpot', 'bookmark'].includes(a)) {
         const x = one('SELECT * FROM spots WHERE id=?', str(p.id, 64))
         ok(x, 'Place unavailable', 404)
         const m = map(x.map)
+        if (a === 'bookmark') {
+          ok(typeof p.saved==='boolean','Choose a bookmark state',400)
+          this.rate('bookmark:'+who,90,60000)
+          if(p.saved) q('INSERT OR IGNORE INTO bookmarks VALUES(?,?,?)',who,x.id,now)
+          else q('DELETE FROM bookmarks WHERE member=? AND spot=?',who,x.id)
+          return reply({saved:p.saved})
+        }
         if (a === 'setVisited') {
           ok(m.kind === 'public')
           ok(typeof p.visited==='boolean','Choose a visit status',400)
@@ -1120,6 +1163,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         if (a === 'placePage')
           return reply({
             spot: gallery(x),
+            saved:!!one("SELECT 1 FROM bookmarks WHERE member=? AND spot=?",who,x.id),
             visitors:m.kind==='public'?this.q("SELECT v.member FROM shared_visits v JOIN accounts a ON a.id=v.member WHERE v.spot=? AND a.blocked=0 ORDER BY v.member",x.id).map(r=>r.member):[],
             visited:!!one("SELECT 1 FROM spot_visits WHERE member=? AND spot=?",who,x.id),
             rating: one(
@@ -1179,7 +1223,35 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           (SELECT json_group_array(id ORDER BY rowid) FROM images WHERE parent=p.id) AS photos,
           (SELECT count(*) FROM likes WHERE post=p.id) AS likes,
           EXISTS(SELECT 1 FROM likes WHERE post=p.id AND member=?) AS liked`
-        const rows = (a === 'forum' ? q(
+        // Keep legacy feeds intact. The 1.1 client searches the whole board and
+        // only fetches the authors and media IDs needed for the current page.
+        const browsing = a === 'forum' && p.browse === true && p.withAuthors === true
+        const browse = () => {
+          const where = ["p.parent=''", "(p.kit!='')=?"]
+          const args = [who,p.kit === true ? 1 : 0]
+          const term = str(p.search ?? '',100,0)
+          if (term) {
+            where.push("instr(lower(p.title || ' ' || p.body || ' @' || p.author || ' ' || p.kit || ' ' || coalesce(p.gear,'')),lower(?)) > 0")
+            args.push(term)
+          }
+          if (p.kit && p.category) {
+            where.push("p.kit=?")
+            args.push(str(p.category,32))
+          }
+          if (p.mine === true) {
+            where.push('p.author=?')
+            args.push(who)
+          }
+          if (p.unanswered === true) where.push("NOT EXISTS(SELECT 1 FROM posts r WHERE r.parent=p.id)")
+          if (p.photos === true) where.push("EXISTS(SELECT 1 FROM images WHERE parent=p.id)")
+          const offset = p.offset ?? 0
+          ok(Number.isSafeInteger(offset) && offset>=0 && offset<=1000000,'Invalid page',400)
+          const order = p.order === 'likes' ? 'likes DESC,' : p.order === 'replies' ? 'replies DESC,' : ''
+          return q(`SELECT ${details}, (SELECT count(*) FROM posts WHERE parent=p.id) AS replies
+            FROM posts p WHERE ${where.join(' AND ')}
+            ORDER BY ${order} p.created DESC,p.rowid DESC LIMIT 21 OFFSET ?`,...args,offset)
+        }
+        const rows = (browsing ? browse() : a === 'forum' ? q(
           `SELECT ${details}, (SELECT count(*) FROM posts WHERE parent=p.id) AS replies
            FROM posts p WHERE parent='' AND (kit!='')=? ORDER BY created DESC LIMIT 150`,
           who, p.kit === true ? 1 : 0,
@@ -1188,12 +1260,14 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           who, str(p.id, 64), p.id,
         )).map(x => ({...x,photos:JSON.parse(x.photos)}))
         if (p.withAuthors !== true) return reply(rows)
+        const more = browsing && rows.length > 20
+        if (more) rows.pop()
         const ids = [...new Set(rows.map(row => row.author))]
         const users = ids.length ? q(
           'SELECT ' + fields + ' FROM accounts WHERE blocked=0 AND id IN (SELECT value FROM json_each(?))',
           JSON.stringify(ids),
         ) : []
-        return reply({ rows, users, ranks: ranks(), posters: posters() })
+        return reply({ rows, users, ranks: ranks(), posters: posters(), more })
       }
       if (a === 'import') this.rate('import' + who, 150, 60000)
       else if (a==='admin'||a==='testModeration') {
@@ -1325,7 +1399,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               continue
             if(m.kind==='public')reservePublicSpot()
             q(
-              'INSERT INTO spots(id,map,author,title,note,lat,lon,updated) VALUES(?,?,?,?,?,?,?,?)',
+              'INSERT INTO spots(id,map,author,title,note,lat,lon,updated,placeType,risk) VALUES(?,?,?,?,?,?,?,?,?,?)',
               random(),
               m.id,
               who,
@@ -1334,6 +1408,8 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
               x.lat,
               x.lon,
               now,
+              validPlaceTypes.has(x.placeType)?x.placeType:'',
+              Number.isInteger(x.risk)&&x.risk>=0&&x.risk<=5?x.risk:0,
             )
             added++
           }
@@ -1472,6 +1548,15 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
         else q('DELETE FROM posting_pauses WHERE member=?',id)
         return reply({})
       }
+      // Fetch one recovery address only when the owner starts a manual
+      // verification. Browsing or filtering the admin list needs no emails.
+      if(a==='adminRecovery'){
+        ok(owner)
+        const id=handle(p.name)
+        const contact=one('SELECT recovery FROM accounts WHERE id=?',id)
+        ok(id!==who&&contact?.recovery,'Recovery address unavailable',404)
+        return reply({recovery:contact.recovery})
+      }
       if (a === 'admin')
         return reply({
           spotLimits,
@@ -1481,7 +1566,7 @@ CREATE TRIGGER IF NOT EXISTS clearrecovery AFTER UPDATE OF secret,recovery,block
           pendingRequests:owner?one("SELECT count(*) n FROM requests WHERE resolved IS NULL AND category NOT IN ('Safety','Copyright','Appeal','Bug','Content')").n:undefined,
           mediaRequests: owner ? q("SELECT who,platform,username,media_requests.created FROM media_requests JOIN accounts ON accounts.id=who WHERE state='pending' AND blocked=0 ORDER BY media_requests.created") : [],
           users: !can('members') ? [] : q(
-            (owner ? 'SELECT u.recovery,g.city signupCity,g.country signupCountry,p.until_ms pauseUntil,coalesce(a.n,0) recentPins,coalesce(a.burst,0) burst,' : 'SELECT ') +
+            (owner ? 'SELECT length(coalesce(u.recovery,\'\'))>0 hasRecovery,g.city signupCity,g.country signupCountry,p.until_ms pauseUntil,coalesce(a.n,0) recentPins,coalesce(a.burst,0) burst,' : 'SELECT ') +
               'u.id,staff,display,avatar,badges,blocked,seen,created,sponsor,' + (staff ? 'coins,' : '') + 'region,accent,introduced,(SELECT COUNT(*) FROM comments WHERE author=u.id) comments,(SELECT COUNT(*) FROM ratings WHERE member=u.id) ratings,(SELECT COUNT(*) FROM follows WHERE target=u.id) followers,(SELECT COUNT(*) FROM accounts WHERE sponsor=u.id) referrals,(SELECT COUNT(*) FROM posts WHERE author=u.id) posts,(SELECT COUNT(*) FROM spots WHERE author=u.id) spots,(SELECT COUNT(*) FROM maps WHERE owner=u.id) maps,(SELECT COUNT(*) FROM sessions WHERE who=u.id AND expires>?) sessions FROM accounts u LEFT JOIN signup_area g ON g.member=u.id LEFT JOIN posting_pauses p ON p.member=u.id LEFT JOIN (SELECT member,count(*) n,sum(at>?) burst FROM public_adds WHERE at>? GROUP BY member) a ON a.member=u.id ORDER BY created DESC',
             now,now-spotLimits[0].minutes*60000,now-3600000,
           ),
@@ -1627,7 +1712,7 @@ export default {
     if(!local && ![root,app].includes(url.origin)) return new Response('Unknown host',{status:404})
     const legacy = /; wv\)/.test(req.headers.get('User-Agent')||'') &&
       !req.headers.get('User-Agent').includes('DecayIndexApp/')
-    const memberRoute = /^\/(maps|finder|climb|high-points|forum|kit|members|admin|profile|places|invites|wallet|badges|messages)(\/[-\w]+)?\/?$/
+    const memberRoute = /^\/(maps|finder|climb|high-points|forum|kit|members|admin|profile|places|invites|wallet|badges|messages|library|updates)(\/[-\w]+)?\/?$/
     if(req.method==='GET'){
       if(url.origin===root && !legacy && url.searchParams.get("standalone")!=="1" && (memberRoute.test(url.pathname)||url.pathname==='/lab/'))
         return Response.redirect(app+url.pathname+url.search,302)
@@ -1725,6 +1810,13 @@ export default {
       return new HTMLRewriter()
         .on('html', { element(el) { el.setAttribute('class', 'launching') } })
         .on('link[as="image"]', { element(el) { el.remove() } })
+        .on('head', { element(el) {
+          // Prefetch the member map engine while the main scripts load.
+          el.prepend('<link rel="preconnect" href="https://decayindex.co.uk" crossorigin="use-credentials">'+
+            '<link rel="preload" as="script" href="/leaflet.js?v=ux128">'+
+            '<link rel="preload" as="style" href="/leaflet.css?v=ux128">'+
+            '<link rel="preload" as="script" href="/map-ui.js?v=110a">',{html:true})
+        } })
         .transform(res)
     }
     return res

@@ -91,7 +91,7 @@ async function parseMarkers(file) {
   ).trim()
   const points = []
   let skipped = 0
-  function add(lat, lon, name, note) {
+  function add(lat, lon, name, note, metadata={}) {
     if (
       lat == null ||
       lon == null ||
@@ -108,6 +108,8 @@ async function parseMarkers(file) {
     points.push({
       lat: +(+lat).toFixed(6),
       lon: +(+lon).toFixed(6),
+      ...(placeTypes.includes(metadata.placeType)?{placeType:metadata.placeType}:{}),
+      ...(Number.isInteger(metadata.risk)&&metadata.risk>=0&&metadata.risk<=5?{risk:metadata.risk}:{}),
       title:
         String(name || 'Imported marker')
           .trim()
@@ -161,6 +163,7 @@ async function parseMarkers(file) {
           p.note ||
           p.address ||
           p.location?.address,
+        p.decayIndex||{},
       )
     }
   } else {
@@ -186,10 +189,69 @@ async function parseMarkers(file) {
   ]
   return { points: unique, skipped: skipped + points.length - unique.length }
 }
+// Only a user gesture on an export button can launch the Android system picker.
+// The activity reads small pieces from the active document through a one-use ID.
+let activeBackup
+function androidBackup(data,button){
+  if(activeBackup)return notify('Finish saving the current backup first.')
+  const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('')
+  activeBackup={data,id,button,expiry:setTimeout(()=>window.diBackupResult(id,'expired'),300000)}
+  button.disabled=true
+  location.assign('decayindex://backup?id='+id)
+}
+window.diBackupChunk=(id,at)=>{
+  if(!activeBackup || id!==activeBackup.id || !Number.isSafeInteger(at) || at<0 || at>activeBackup.data.length)return null
+  const text=activeBackup.data
+  let end=at+49152
+  if(/[\ud800-\udbff]/.test(text.charAt(end-1)))end--
+  return text.slice(at,end)
+}
+window.diBackupResult=(id,result)=>{
+  if(activeBackup?.id!==id)return
+  clearTimeout(activeBackup.expiry)
+  activeBackup.button.disabled=false
+  activeBackup=null
+  if(result==='expired')notify('Save timed out. Try exporting again.')
+}
+window.addEventListener('pagehide',()=>{if(activeBackup)window.diBackupResult(activeBackup.id,'cancelled')})
+// Only a map owner can back up a private map. Build the file in the browser.
+// Photos, account identifiers, reactions and other members’ pins stay out.
+function exportMap(m,spots){
+  if(m.kind!=='private'||m.owner!==user.who)return
+  if(androidBuild && androidBuild<10)return popup('Update the Android app',
+    '<p>To save map files, install version 1.1 over your current app or open DecayIndex in your browser.</p>'+
+    '<a class="primary download" href="https://decayindex.co.uk/android.apk" download>Download update</a>')
+  const mine=spots.filter(s=>s.author===user.who)
+  const chunkSize=1500
+  const downloads=Array.from({length:Math.ceil(mine.length/chunkSize)},(_,i)=>mine.slice(i*chunkSize,(i+1)*chunkSize))
+  popup('Export private pins','<p><b>'+esc(m.title)+'</b></p><p>Download '+mine.length+(mine.length===1?' pin':' pins')+
+    ' as GeoJSON. Each file includes your pin names, exact coordinates, notes, place types and risk levels.</p>'+
+    '<p>Only pins you created are included. Photos, comments and ratings stay on DecayIndex. Keep the files private.</p>'+
+    downloads.map((_,i)=>btn('saveMapFile'+i,downloads.length>1?'Download part '+(i+1)+' of '+downloads.length:'Download GeoJSON','primary')).join(''))
+  downloads.forEach((rows,i)=>on('saveMapFile'+i,e=>{
+    const features=rows.map(s=>({
+      type:'Feature',geometry:{type:'Point',coordinates:[s.lon,s.lat]},
+      properties:{name:s.title,description:s.note||'',decayIndex:{placeType:s.placeType||'',risk:s.risk||0}}
+    }))
+    const data=JSON.stringify({type:'FeatureCollection',features})
+    if(androidBuild>=10)return androidBackup(data,e.currentTarget)
+    const file=new Blob([data],{type:'application/geo+json'})
+    const url=URL.createObjectURL(file)
+    const link=document.createElement('a')
+    link.href=url
+    link.download='DecayIndex-'+new Date().toISOString().slice(0,10)+(downloads.length>1?'-'+(i+1):'')+'.geojson'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(()=>URL.revokeObjectURL(url),60000)
+  }))
+}
 async function importMap() {
   popup(
     'Import markers',
-    '<p>Choose a Google My Maps, Google Earth, Map Marker or other export. Supports KML, KMZ, GPX waypoints, GeoJSON and CSV with coordinates. Photos and routes stay out.</p><input id="exportFile" type="file" accept=".kml,.kmz,.gpx,.json,.geojson,.csv"><div id="preview"></div>',
+    '<p>Use a file from Google My Maps, Google Earth, Map Marker or DecayIndex. Photos and routes stay out.</p>'+
+    '<label class="importFile">'+icon('upload')+'<span><b>Choose a marker file</b><small>KML, KMZ, GPX, GeoJSON or CSV · 16 MB</small></span>'+
+    '<input id="exportFile" type="file" accept=".kml,.kmz,.gpx,.json,.geojson,.csv"></label><div id="preview" role="status"></div>',
   )
   const input = $('exportFile')
   input.onchange = async () => {
@@ -229,7 +291,8 @@ async function importMap() {
         btn('commit', 'Import ' + points.length + ' markers', 'primary')
       on('commit', async () => {
         const button = $('commit')
-        let id = $('dest').value
+        const destination=$('dest')
+        let id = destination.value
         if(id==='public'&&points.length>5)return notify('Choose a private map or import up to 5 public spots at a time.')
         if (
           id !== 'new' &&
@@ -242,7 +305,7 @@ async function importMap() {
         button.disabled = true
         input.disabled = true
         $('dest').disabled = true
-        let added = 0
+        let added = 0,processed=0
         try {
           if (id === 'new') {
             id = (
@@ -257,12 +320,18 @@ async function importMap() {
             ).id
           }
           for (let i = 0; i < points.length; i += 40) {
+            if(!button.isConnected||!$('modal').open)break
             button.textContent = 'Importing ' + i + ' / ' + points.length
             const r = await api('import', {
               map: id,
               points: points.slice(i, i + 40),
             })
             added += r.added
+            processed+=Math.min(40,points.length-i)
+          }
+          if(!button.isConnected||!$('modal').open){
+            notify('Import stopped · '+added+' added, '+(points.length-processed)+' remaining.')
+            return
           }
           $('modal').close()
           await maps(id)
@@ -270,6 +339,7 @@ async function importMap() {
             added + ' added · ' + (points.length - added) + ' already saved',
           )
         } catch (e) {
+          if(!button.isConnected||!$('modal').open)return notify(added+' added. '+e.message)
           $('modal').close()
           await maps(id === 'new' ? active : id)
           notify(added + ' added. ' + e.message + ' Retry in the same map.')

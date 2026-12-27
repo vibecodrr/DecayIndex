@@ -20,15 +20,30 @@ export function direct({q,one,p,who,ok,str,handle,tx,now,rate}) {
     return {}
   }
   if(p.action==='dmSettings')return toggle('')
+  // Suggestions are limited to public profile fields of visible members.
+  const query=()=>str(p.search??'',60,0).replace(/^@/,'').trim().toLowerCase()
+  if(p.action==='dmPeople'){
+    const term=query()
+    const users=q(`SELECT id,display,avatar,accent FROM accounts
+      WHERE blocked=0 AND id<>? AND (instr(id,?)>0 OR instr(lower(display),?)>0)
+      ORDER BY id=? DESC,instr(id,?)=1 DESC,
+        EXISTS(SELECT 1 FROM follows WHERE member=? AND target=accounts.id) DESC,id LIMIT 8`,
+      who,term,term,term,term,who)
+    return {users}
+  }
   if(p.action==='dmInbox'){
     const before=Number.isSafeInteger(p.before)?p.before:Number.MAX_SAFE_INTEGER
-    const threads=q(`SELECT peer,latest,unread,body,sent,display,avatar,accent FROM threads t
+    const term=query()
+    const threads=q(`SELECT peer,latest,unread,body,sent,sender,display,avatar,accent FROM threads t
       JOIN messages m ON m.id=t.latest JOIN accounts a ON a.id=t.peer
-      WHERE t.member=? AND latest<? AND blocked=0 ORDER BY latest DESC LIMIT 30`,who,before)
+      WHERE t.member=? AND latest<? AND blocked=0 AND
+        (?='' OR instr(peer,?)>0 OR instr(lower(display),?)>0)
+      ORDER BY latest DESC LIMIT 30`,who,before,term,term,term)
     return {threads,off:muted(who,''),unread:unread()}
   }
   const peer=handle(p.name)
-  ok(peer!==who && one('SELECT id FROM accounts WHERE id=? AND blocked=0',peer),'Member unavailable',404)
+  const person=one('SELECT id,display,avatar,accent FROM accounts WHERE id=? AND blocked=0',peer)
+  ok(peer!==who && person,'Member unavailable',404)
   if(p.action==='dmBlock')return toggle(peer)
   const blocked=muted(who,peer), disabled=blocked||muted(peer,who)||muted(who,'')||muted(peer,'')
   const pair=[who,peer].sort().join(':')
@@ -55,5 +70,5 @@ export function direct({q,one,p,who,ok,str,handle,tx,now,rate}) {
     : q('SELECT id,sender,body,sent FROM messages WHERE pair=? AND id<? ORDER BY id DESC LIMIT 50',pair,before).reverse()
   if(!p.before && rows.length)
     q('UPDATE threads SET unread=0 WHERE member=? AND peer=? AND unread>0 AND latest<=?',who,peer,rows.at(-1).id)
-  return {rows,blocked,disabled,unread:unread()}
+  return {rows,blocked,disabled,unread:unread(),person:incremental||p.before?undefined:person}
 }

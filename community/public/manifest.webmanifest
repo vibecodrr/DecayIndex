@@ -3,6 +3,7 @@
   "name": "DecayIndex",
   "short_name": "DecayIndex",
   "lang": "en-GB",
+  "description": "Explore community maps, bookmark places privately and share field notes with your team.",
   "start_url": "/login",
   "scope": "/",
   "display": "standalone",

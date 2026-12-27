@@ -4,13 +4,13 @@
     name="viewport"
     content="width=device-width,initial-scale=1"
   />
-  <link rel="icon" href="/mark.svg" /><title>DecayIndex · UK Explorer</title>
+  <link rel="icon" href="/mark.svg" /><title>DecayIndex · Research tools</title>
   <link rel="stylesheet" href="/leaflet.css" /><link
     rel="stylesheet"
-    href="style.css"
+    href="style.css?v=110a"
   />
   <header>
-    <a href="/finder" class="return">← Community</a
+    <a href="/finder" class="return">← Finder</a
     ><strong
       ><img src="/mark.svg" width="34" height="34" alt="" />Decay<span
         >Index</span
@@ -46,28 +46,29 @@
       ><input
         id="place"
         required
-        placeholder="Search places · UK scans only"
-        aria-label="Search worldwide" autocomplete="off" type="search"
-      /><button>↵</button>
+        placeholder="Search UK places"
+        aria-label="Place or coordinates. UK scans only" autocomplete="off" type="search"
+      /><button aria-label="Search"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
       <div id="hits" aria-live="polite"></div>
     </form>
     <div id="tools">
       <button id="layer">Street map</button><button id="draw">Draw area</button>
     </div>
-    <aside id="panel"></aside>
-    <div id="toast" hidden></div>
+    <button id="labExpand" aria-expanded="false" aria-controls="panel">Expand panel ↑</button>
+    <aside id="panel" aria-label="Research"></aside>
+    <div id="toast" role="status" hidden></div>
   </main>
-  <dialog id="settings">
+  <dialog id="settings" aria-labelledby="setupTitle">
     <form id="keys">
       <button type="button" id="close" aria-label="Close">×</button
-      ><label>CONFIGURATION</label>
-      <h2>Research sources</h2>
+      ><small>OPTIONAL PROVIDERS</small>
+      <h2 id="setupTitle">Research sources</h2>
       <p>
         Keys are kept in this tab for your session. The hosted service forwards
         them to your chosen providers.
       </p>
       <p>Optional providers may charge you. <a href="/privacy" target="_blank" rel="noopener">Data use</a> · <a href="/cookies" target="_blank" rel="noopener">Storage</a></p>
-      <label><input type="checkbox" id="keepScan"> Save Deep scan progress on this device until cleared. Enable in a future session to resume. Turning off clears saved progress.</label>
+      <label class="localOpt"><input type="checkbox" id="keepScan"><span>Keep Deep scan progress on this device<small>Enable next time to resume. Turning this off clears progress.</small></span></label>
       <button type="button" id="forgetScan">Clear saved scan</button>
       <div id="inputs"></div>
       <p id="saveState" aria-live="polite" class="hint"></p>
@@ -81,6 +82,7 @@
       <button class="primary">Done</button>
     </form>
   </dialog>
+  <script src="/preferences.js?v=110a"></script>
   <script src="/leaflet.js"></script>
-  <script src="start.js?v=world130"></script>
+  <script src="start.js?v=110a"></script>
 </html>

@@ -14,7 +14,25 @@ const link = (url, title) =>
       ' ↗</a>'
     : ''
 const panel = $('panel')
-const mobile = () => innerWidth <= 820
+const narrowScreen=matchMedia('(max-width: 639px), (max-width:820px) and (min-height:501px)')
+const mobile=()=>narrowScreen.matches
+const sideWidth=()=>mobile()?0:innerWidth<900?300:370
+function expandPanel(expanded){
+  document.body.classList.toggle('expanded',expanded)
+  $('labExpand').setAttribute('aria-expanded',String(expanded))
+  $('labExpand').textContent=expanded?'Show map ↓':'Expand panel ↑'
+}
+$('labExpand').onclick=()=>expandPanel(!document.body.classList.contains('expanded'))
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('settings').open&&!$('hits').childElementCount&&e.target.id!=='place') expandPanel(false)
+})
+window.diBack=()=>{
+  if($('settings').open){finishSettings();return true}
+  if(!$('pano').hidden){closePano();return true}
+  if($('hits').childElementCount){$('hits').replaceChildren();searchVersion++;return true}
+  if(document.body.classList.contains('expanded')){expandPanel(false);return true}
+  return false
+}
 let env = configured,
   saved = JSON.parse(sessionStorage['sites-' + memberId] || '[]'),
   data,
@@ -134,7 +152,7 @@ function saveKeys() {
   const patch = changes
   changes = {}
   if (!Object.keys(patch).length) return saving
-  $('saveState').textContent = 'Saving securely…'
+  $('saveState').textContent = 'Saving for this tab…'
   saving = saving.then(async () => {
     try {
       env = await api('settings', { changes: patch })
@@ -154,6 +172,7 @@ function saveKeys() {
 $('setup').onclick = () => {
   showSettings()
   $('settings').showModal()
+  $('keys').scrollTop=0
 }
 async function finishSettings() {
   if ((await saveKeys()) === false) return
@@ -187,6 +206,7 @@ async function panorama(x) {
   try {
     const response = await api('panorama', { lat: x.lat, lon: x.lon })
     if (seq !== panoSeq) return
+    expandPanel(false)
     $('pano').hidden = false
     document.body.classList.add('showStreet')
     $('streetFrame').src = response.url
@@ -205,9 +225,10 @@ map.attributionControl.setPrefix(false)
 const zoomControl = L.control
   .zoom({ position: mobile() ? 'topleft' : 'bottomright' })
   .addTo(map)
-matchMedia('(max-width: 820px)').addEventListener('change', () =>
-  zoomControl.setPosition(mobile() ? 'topleft' : 'bottomright'),
-)
+narrowScreen.addEventListener('change',()=>{
+  expandPanel(false)
+  zoomControl.setPosition(mobile()?'topleft':'bottomright')
+})
 L.control.scale({ position: 'bottomright', imperial: false }).addTo(map)
 const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   attribution:
@@ -240,19 +261,19 @@ $('layer').onclick = () => {
 const markers = L.layerGroup().addTo(map)
 const centre = () =>
   map.containerPointToLatLng([
-    map.getSize().x / 2 + (mobile() ? 0 : 185),
+    map.getSize().x / 2 + sideWidth()/2,
     map.getSize().y / 2 + (mobile() ? 32 : 0),
   ])
 function focus(ll, z) {
   const point = map
     .project(ll, z)
-    .subtract([mobile() ? 0 : 185, mobile() ? 32 : 0])
+    .subtract([sideWidth()/2, mobile() ? 32 : 0])
   map.setView(map.unproject(point, z), z, { animate: false })
 }
 function select(bounds) {
   if (selection) selection.remove()
   selection = L.rectangle(bounds, {
-    color: '#c1fa68',
+    color: document.documentElement.style.getPropertyValue('--lime')||'#ccfc84',
     weight: 2,
     fillOpacity: 0.09,
     interactive: false,
@@ -264,7 +285,7 @@ function select(bounds) {
       direction: 'top',
       className: 'area',
     })
-    .openTooltip(selection.getBounds().getNorthWest())
+    .openTooltip([selection.getBounds().getNorth(),selection.getBounds().getCenter().lng])
 }
 function size() {
   const b = selection.getBounds()
@@ -282,22 +303,31 @@ map.on('dragend', () => {
     area()
   }
 })
+function fitArea(bounds){
+  const margin=mobile()?15:24
+  const top=mobile()?125:innerHeight<501?84:104
+  map.fitBounds(bounds,{
+    paddingTopLeft:[sideWidth()+margin,Math.min(map.getSize().y*.36,top)],
+    paddingBottomRight:[margin,Math.min(map.getSize().y*.18,50)],
+    maxZoom:18,animate:false
+  })
+}
+map.on('resize',({oldSize,newSize})=>{
+  // A keyboard changes the height only. Keep the user's selection steady there.
+  if(oldSize.x!==newSize.x && mode==='area' && selection)fitArea(selection.getBounds())
+})
 function preset(m) {
   const c =
     mode === 'area' && selection ? selection.getBounds().getCenter() : centre()
   fixedSize = m
   const bounds = c.toBounds(m)
-  const padding = {
-    paddingTopLeft: [mobile() ? 15 : 400, 125],
-    paddingBottomRight: [30, 55],
-  }
-  map.fitBounds(bounds, { ...padding, maxZoom: 18, animate: false })
+  fitArea(bounds)
   select(bounds)
   area()
 }
 function render(html) {
   panel.innerHTML = html
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+  if (document.documentElement.classList.contains('motionOn')&&!liteMode())
     panel.animate(
       [
         { transform: 'translateY(8px)', opacity: 0.72 },
@@ -370,7 +400,7 @@ function area() {
       '</h2><p>' +
       description +
       '</p>' +
-      '<div class="row"><label>Area width</label><span class="mono">' +
+      '<div class="row"><label>Search width</label><span class="mono">Area · ' +
       Number(size()).toFixed(2) +
       ' km²</span></div>' +
       '<div class="segment widths">' +
@@ -627,6 +657,7 @@ function visualHeader() {
 }
 
 $('draw').onclick = () => {
+  expandPanel(false)
   if (mode === 'draw') return area()
   change('draw')
   $('draw').classList.add('active')
@@ -704,6 +735,7 @@ async function searchPlaces(suggest) {
         $('place').value = p.display_name
         searchPin?.remove()
         $('place').blur()
+        expandPanel(false)
         focus([+p.lat, +p.lon], 16)
         searchPin=L.marker([+p.lat,+p.lon],{icon:L.divIcon({className:'resultPin',iconSize:[26,36],iconAnchor:[13,36],html:'<span style="display:block;width:24px;height:24px;border:3px solid white;border-radius:50% 50% 0 50%;transform:rotate(45deg);background:#fa5159;box-shadow:0 3px 8px #0009"></span>'}),title:p.display_name}).addTo(map)
         mode = 'search'
@@ -1067,7 +1099,7 @@ function list(book) {
   }
   if (!book) {
     map.fitBounds(selection.getBounds(), {
-      paddingTopLeft: [mobile() ? 18 : 398, 100],
+      paddingTopLeft: [sideWidth()+18, 100],
       paddingBottomRight: [30, 55],
       maxZoom: 18,
       animate: false,
@@ -1078,7 +1110,7 @@ function list(book) {
       rows.map((x) => [x.lat, x.lon]),
       {
         maxZoom: 17,
-        paddingTopLeft: [mobile() ? 20 : 390, 100],
+        paddingTopLeft: [sideWidth()+20, 100],
         paddingBottomRight: [25, 30],
       },
     )
@@ -1390,14 +1422,15 @@ let deepJob = null,
   deepPage = 0
 $('saved').onclick = () => list(true)
 $('explore').onclick = () => preset(defaultWidth())
-focus([53.479, -2.225], 16)
-preset(defaultWidth())
+const finderArea=receiveArea('research',memberId)
+focus(finderArea?[finderArea.lat,finderArea.lon]:[53.479,-2.225],16)
+preset(finderArea?finderArea.km*1000:defaultWidth())
+document.querySelector('header .return').addEventListener('click',()=>{
+  const pos=mode==='area'&&selection?selection.getBounds().getCenter():centre()
+  sendAreaTo('finder',memberId,{lat:pos.lat,lon:pos.wrap().lng,km:(fixedSize||5000)/1000})
+})
 
-if (
-  matchMedia(
-    '(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)',
-  ).matches
-) {
+if (document.documentElement.classList.contains('motionOn')&&!liteMode() && matchMedia('(hover:hover) and (pointer:fine)').matches) {
   let frame, point
   document.addEventListener(
     'pointermove',
@@ -1541,7 +1574,7 @@ function deepView() {
   ])
   fixedSize = null
   map.fitBounds(selection.getBounds(), {
-    paddingTopLeft: [mobile() ? 16 : 400, 100],
+    paddingTopLeft: [sideWidth()+16, 100],
     paddingBottomRight: [30, 45],
     maxZoom: 18,
     animate: false,

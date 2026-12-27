@@ -15,7 +15,7 @@ fetch(location.hostname==='app.decayindex.co.uk'?'https://decayindex.co.uk/api':
     )
     configured = Object.keys(providerKeys)
     const js = document.createElement('script')
-    js.src = '/lab/app.js?v=world130'
+    js.src = '/lab/app.js?v=110a'
     document.body.appendChild(js)
   })
   .catch(() => location.replace('/'))

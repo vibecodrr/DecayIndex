@@ -1,9 +1,3 @@
-// These preferences belong to this browser, including the signed-out screen.
-const palettes = {
-  'Radioactive Green': '#ccfc84', 'Solar Yellow': '#ffdf67',
-  'Signal Red': '#ff827c', 'Glacier Blue': '#83c6ff',
-  'Ultraviolet': '#c3a2ff', 'Tangerine': '#ffad6e',
-}
 const roleGrants = {
   members: 'View member statistics and activity',
   forum: 'Remove forum posts and replies',
@@ -12,20 +6,6 @@ const roleGrants = {
 let exampleMode = false
 function allowed(key) {
   return user.owner || (user.permissions ? user.permissions.includes(key) : user.admin)
-}
-function liteMode() {
-  return localStorage.getItem('di-performance') === 'lite' ||
-    (!localStorage.getItem('di-performance') && (navigator.deviceMemory <= 4 || navigator.hardwareConcurrency <= 4))
-}
-function applyPreferences() {
-  const root = document.documentElement
-  const theme = palettes[localStorage.getItem('di-theme')] || palettes['Radioactive Green']
-  root.style.setProperty('--lime', theme)
-  root.classList.toggle('tinted', theme !== palettes['Radioactive Green'])
-  const enabled = localStorage.getItem('decayindex-motion') !== 'off'
-  root.classList.toggle('motionOn', enabled)
-  root.classList.toggle('motionOff', !enabled)
-  root.classList.toggle('lite', liteMode())
 }
 function preferencesMarkup() {
   const choice = localStorage.getItem('di-theme') || 'Radioactive Green'
@@ -53,16 +33,14 @@ function bindPreferences() {
     applyPreferences()
   }
 }
-function adminSummary(d) {
-  const total = key => d.users.reduce((n,u) => n + (u[key] || 0), 0)
-  const week = Date.now() - 604800000
-  return (allowed('members') ? '<div class="stats">' +
-    metric(d.users.filter(u => u.seen >= week).length, 'Active · 7 days') +
-    metric(d.users.filter(u => u.created >= week).length, 'Joined · 7 days') +
-    metric(total('sessions'), 'Live sessions') +
-    '</div><div class="stats">' + metric(total('maps'), 'Maps') +
-    metric(total('spots'), 'Spots') + metric(total('posts'), 'Posts & replies') + '</div>' : '') +
-    btn('example', 'Example Account · preview new member')
+function adminSummary(d){
+  const now=Date.now(),week=now-604800000
+  const active=d.users.filter(u=>u.seen>=week&&!u.blocked).length
+  const joined=d.users.filter(u=>u.created>=week).length
+  const waiting=(d.pendingReports||0)+(d.pendingRequests||0)+(d.mediaRequests?.length||0)
+  return '<div class="adminPulse">'+
+    [[d.users.length,'Accounts'],[active,'Active · 7d'],[joined,'New · 7d'],[waiting,'Pending']].map(([n,label])=>
+      '<div><b>'+Number(n).toLocaleString('en-GB')+'</b><span>'+label+'</span></div>').join('')+'</div>'
 }
 function roleOptions(r) {
   const rights = JSON.parse(r.permissions || '[]').filter(key => key in roleGrants)
@@ -84,6 +62,8 @@ function exampleData(action, p) {
     case 'home': return { who:me.id, me, maps:[publicMap], inbox:[], referrals:[], ranks:[], permissions:[] }
     case 'map': return { spots:[], members:[] }
     case 'profile': return { person:me, ranks:[], spots:[], posts:[], followers:0, counts:{spots:0,posts:0} }
+    case 'updates':return {rows:[],readUntil:0}
+    case 'library':return {rows:[],more:false}
     case 'directory': return { users:[me], following:[], ranks:[] }
     case 'forum': return p.withAuthors ? {rows:[],users:[],ranks:user.ranks,posters:[]} : []
     default: throw Error('Example Account is read-only. Exit preview to use live data.')
@@ -104,8 +84,9 @@ async function openExample() {
 }
 function tour(first) {
   const slides = [
-    ['maps','Welcome to DecayIndex','Start with the community map. Use My location to centre it or search for a UK town. Open Layers for satellite, streets and 3D terrain.'],
-    ['layers','Choose who sees a pin','Tap the map to preview a pin. Use + Map for a private collection or invite editors to a shared map. Import your own marker files at any time.'],
+    ['maps','Welcome to DecayIndex','Start with the community map. Search for a place worldwide or use My location. Switch between satellite, streets and 3D in Layers.'],
+    ['library','Make a private shortlist','Use the bookmark on a spot to save it privately. Open My places for saved pins, places you’ve visited and spots you’ve added.'],
+    ['layers','Choose who sees a pin','Tap the map to preview a pin. Use the plus next to the map name for a private collection or invite editors to a shared map. Import your own marker files at any time.'],
     ['finder','Read the evidence','Spot Finder compares local reports and records. Climb shows mapped structures. Check permissions and conditions. Risk colours are member reports, never clearance to enter.'],
     ['forum','Meet the community','Open the four-square menu for all features. Share photos in the forum, follow members and set your colours and motion in Account settings.'],
   ]
@@ -134,6 +115,8 @@ function pinColour(x,m) {
 const mapFilters=new Map()
 const placeTypes=["Industrial","Homes & estates","Hospitals & care","Schools & colleges","Military","Underground","Transport","Leisure & hotels","Shops & offices","Religion","Farms & rural","Historic ruins","Other"]
 const spotTypeLabel=key=>placeTypes.includes(key)?key:'Uncategorised'
+const placeSymbols=['factory','home','care','book','admin','tunnel','rail','lodging','store','church','farm','heritage','pin']
+const placeTypeIcon=key=>icon(placeSymbols[placeTypes.indexOf(key)]||'pin')
 function placePicker(key){
   return '<label for="placeType">Place type</label><select id="placeType" name="placeType">'+
     ['',...placeTypes].map(id=>'<option value="'+esc(id)+'" '+(id===key?'selected':'')+'>'+esc(spotTypeLabel(id))+'</option>').join('')+'</select>'
@@ -141,9 +124,11 @@ function placePicker(key){
 function spotFilterGroups(publicMap){
   const pair=(title,key,yes,no,test)=>[title,[[key,yes,test],['no'+key,no,r=>!test(r)]]]
   return [
+    ['Map area',[['inView','In view',r=>r.inView]]],
     ['Reported difficulty',riskNames.map((label,i)=>['risk'+i,label,({x})=>(x.risk||0)===i])],
     ['Place type',[...placeTypes,''].map((key,i)=>['kind'+i,spotTypeLabel(key),r=>(r.x.placeType||'')===key])],
     ...(publicMap?[pair('My visits','visited','Been here','Not marked',r=>r.x.visited)]:[]),
+    pair('My collection','saved','Saved','Not saved',r=>r.x.saved),
     pair('Added by','mine','My pins','Other members',r=>r.x.author===user.who),
     pair('Photos','photo','With photos','No photos',r=>r.x.photos?.length),
     pair('Notes','notes','With notes','No notes',r=>r.x.note?.trim()),
@@ -163,13 +148,17 @@ function spotFilterGroups(publicMap){
   ]
 }
 function filtersMarkup() {
-  return '<div class="mapSummary"><h2 id="visibleTotal" aria-live="polite"></h2>' +
-    '<select id="sortPins" aria-label="Sort spots"><option value="recent">Latest</option><option value="rating">Top rated</option><option value="near">Nearest to centre</option></select></div>' +
-    '<input id="filter" type="search" aria-label="Filter pins" placeholder="Search spots or @member">' +
-    '<button type="button" id="spotFilters" class="wide" aria-haspopup="dialog">Filters</button>'+
+  const quick=[['inView','In view','frame'],['saved','Saved','library'],['photo','Photos','camera'],['mine','Mine','user']]
+  if(active==='public')quick.push(['visited','Visited','check'])
+  return '<div class="filterBar"><input id="filter" type="search" autocomplete="off" aria-label="Filter pins" placeholder="Filter spots">'+
+    '<button type="button" id="spotFilters" class="action" aria-haspopup="dialog">'+icon('filter')+'<span>Filters</span></button></div>'+
+    '<div id="pinQuick" class="chipRail">'+quick.map(([key,label,symbol])=>'<button type="button" data-quick="'+key+'" aria-pressed="false">'+icon(symbol)+label+'</button>').join('')+'</div>'+
     '<div id="activeFilters"></div>'+
-    '<div class="mapActions">' + btn('fitPins','Show matches on map') +
-    btn('clearFilters','Clear','plain') + '</div>'+(active==='public'?btn('bulkVisits','Manage visits · My spots'):'')+'<div id="pinList"></div>' + btn('morePins','Show more spots')
+    '<div class="mapSummary"><h2 id="visibleTotal" aria-live="polite"></h2>'+
+    '<select id="sortPins" aria-label="Sort spots"><option value="recent">Latest</option><option value="rating">Top rated</option><option value="near">Nearest</option><option value="title">A–Z</option><option value="old">Oldest</option></select>'+
+    actionButton('fitPins','frame','Fit spots on map','iconOnly',true)+'</div>'+
+    '<div class="listOptions">'+(active==='public'?btn('bulkVisits','Manage visits','plain'):'')+btn('clearFilters','Clear all','plain')+'</div>'+
+    '<div id="pinList" class="spotCards"></div>'+btn('morePins','Show more spots')
 }
 function editVisits(own,refresh) {
   popup('My spot visits',
@@ -223,6 +212,7 @@ function editVisits(own,refresh) {
   render()
 }
 function bindFilters(spots, m) {
+  const normalise=s=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
   const search=$('filter'), order=$('sortPins')
   const state=mapFilters.get(m.id)||{keys:[],query:'',sort:'recent'}
   search.value=state.query
@@ -231,13 +221,27 @@ function bindFilters(spots, m) {
   const labels=new Map(groups.flatMap(([title,options])=>options.map(([key,label])=>[key,label])))
   let picked=new Set(state.keys.filter(key=>labels.has(key)))
   on('spotFilters',()=>{
-    popup('Filter spots','<small>Match any choice within a section and all selected sections.</small>'+
+    popup('Filter spots','<input type="search" id="findFilter" placeholder="Find a filter" aria-label="Find a filter" maxlength="48" autocomplete="off">'+
       '<div id="spotChoices">'+groups.map(([title,options])=>
         '<fieldset><legend>'+esc(title)+'</legend>'+options.map(([key,label])=>
-          '<label><input type="checkbox" value="'+key+'" '+(picked.has(key)?'checked':'')+'>'+esc(label)+'</label>').join('')+'</fieldset>').join('')+
+          '<label><input type="checkbox" value="'+key+'" '+(picked.has(key)?'checked':'')+'>'+
+          (key.startsWith('risk')?'<i class="riskPoint" style="--risk:'+riskColors[+key.slice(4)]+'"></i>':'')+
+          esc(label)+'</label>').join('')+'</fieldset>').join('')+
+      '<p id="noFilters" hidden>No matching filters.</p>'+
       '<small>Distance is measured from the map centre.</small></div>'+
       '<div class="row">'+btn('resetSpots','Clear','plain')+btn('applySpots','Apply','primary')+'</div>')
     const choices=[...$('spotChoices').querySelectorAll('input')]
+    $('findFilter').oninput=e=>{
+      const value=normalise(e.target.value.trim())
+      let found=0
+      for(const group of document.querySelectorAll('#spotChoices fieldset')){
+        const show=normalise(group.querySelector('legend').textContent).includes(value)
+        for(const label of group.querySelectorAll('label'))label.hidden=!show&&!normalise(label.textContent).includes(value)
+        group.hidden=!group.querySelector('label:not([hidden])')
+        if(!group.hidden)found++
+      }
+      $('noFilters').hidden=found>0
+    }
     const selection=()=>new Set(choices.filter(c=>c.checked).map(c=>c.value))
     function preview(){
       const draft=selection(), n=matching(draft).length
@@ -264,48 +268,62 @@ function bindFilters(spots, m) {
   }
   const entries = spots.map(x => ({
     x, colour:pinColour(x,m),
-    text:[x.title,x.note,spotTypeLabel(x.placeType),'@'+x.author].join(' ').toLowerCase(),
+    text:normalise([x.title,x.note,spotTypeLabel(x.placeType),'@'+x.author].join(' ')),
   }))
   let results, shown, pending
+  function removeCanvas(){
+    currentSpotCanvas?.destroy()
+    currentSpotCanvas=null
+  }
   function plot() {
+    if(!reliefMap&&results.length>350){
+      currentSpotCanvas ||= spotCanvas(x=>placePage(x.id))
+      if(currentSpotCanvas){
+        for(const pin of pins.values())layer.removeLayer(pin)
+        pins.clear()
+        currentSpotCanvas.paint(results)
+        return
+      }
+    }
+    removeCanvas()
     plotDots(pins, results, entry => entry.x, entry => entry.colour, x => placePage(x.id))
   }
   function more() {
     const batch = results.slice(shown,shown+40)
-    list.insertAdjacentHTML('beforeend',batch.map(({x},i) =>
-      item('spot'+(shown+i), (x.visited?'✓ ':'')+x.title,
-        spotTypeLabel(x.placeType)+' · '+riskNames[x.risk || 0]+' · '+(x.average ? '★ '+x.average+' · ' : '')+'@'+x.author+' · '+ date(x.updated))
-    ).join(''))
-    for (const {x,colour} of batch) {
-      const row = $('spot'+shown++)
-      row.style.borderLeft = '4px solid '+colour
-      row.onclick = () => placePage(x.id)
-      if (x.photos?.length) {
-        const image = new Image()
-        image.loading = 'lazy'
-        image.decoding = 'async'
-        image.className = 'spotThumb'
-        image.alt = ''
-        image.src = mediaBase+x.photos[0]
-        row.prepend(image)
-      }
+    list.insertAdjacentHTML('beforeend',batch.map(({x,distance},i)=>spotCard(x,'spot'+(shown+i),'',order.value==='near'?distance:undefined)).join(''))
+    for (const {x} of batch) {
+      const link=wireSpot(x,'spot'+shown++,()=>{
+        if(picked.has('saved')||picked.has('nosaved'))draw()
+      })
+      const light=on=>currentSpotCanvas?currentSpotCanvas.highlight(x,on):pins.get(x)?.getElement?.()?.classList.toggle('pinHighlight',on)
+      link.onpointerenter=link.onfocus=()=>light(true)
+      link.onpointerleave=link.onblur=()=>light(false)
     }
     $('morePins').hidden = shown >= results.length
   }
   function matching(keys){
-    const query=search.value.trim().toLowerCase(), centre=map.getCenter(), now=Date.now()
+    const words=normalise(search.value.trim()).split(/\s+/), centre=map.getCenter(), now=Date.now()
+    if(keys.has('inView')){
+      const bounds=reliefMap?L.latLngBounds(reliefMap.getBounds().toArray().map(([x,y])=>[y,x])):map.getBounds()
+      const middle=bounds.getCenter().lng
+      for(const r of entries)r.inView=bounds.contains([r.x.lat,nearestLongitude(r.x.lon,middle)])
+    }
     const tests=groups.map(([,options])=>options.filter(([key])=>keys.has(key))).filter(g=>g.length)
-    return entries.filter(entry=>entry.text.includes(query)&&tests.every(g=>g.some(([,label,test])=>test(entry,centre,now))))
+    return entries.filter(entry=>words.every(word=>entry.text.includes(word))&&tests.every(g=>g.some(([,label,test])=>test(entry,centre,now))))
   }
   function draw() {
     const q=search.value.trim()
     mapFilters.set(m.id,{keys:[...picked],query:search.value,sort:order.value})
-    $('spotFilters').textContent=picked.size?'Filters · '+picked.size:'Filters'
-    $('activeFilters').innerHTML=[...picked].map(key=>'<button type="button" data-key="'+key+'" aria-label="Remove '+esc(labels.get(key))+'">'+esc(labels.get(key))+' ×</button>').join('')
+    $('spotFilters').querySelector('span').textContent=picked.size?'Filters · '+picked.size:'Filters'
+    const quick=$('pinQuick')
+    quick.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(picked.has(b.dataset.quick))))
+    $('activeFilters').innerHTML=[...picked].filter(key=>!quick.querySelector('[data-quick="'+key+'"]')).map(key=>'<button type="button" data-key="'+key+'" aria-label="Remove '+esc(labels.get(key))+'">'+esc(labels.get(key))+' ×</button>').join('')
     $('activeFilters').onclick=e=>{
       if(picked.delete(e.target.dataset.key))draw()
     }
     results=matching(picked)
+    if (order.value === 'title')results.sort((a,b)=>a.x.title.localeCompare(b.x.title))
+    if (order.value === 'old')results.reverse()
     if (order.value === 'rating') results.sort((a,b) => b.x.average - a.x.average)
     if (order.value === 'near') {
       const centre=map.getCenter()
@@ -313,12 +331,14 @@ function bindFilters(spots, m) {
       results.sort((a,b) => a.distance - b.distance)
     }
     const count = results.length
+    list.visibleIds=new Set(results.map(r=>r.x.id))
+    if($('sheetCaption'))$('sheetCaption').textContent=count+(count===1?' spot':' spots')
     $('visibleTotal').textContent = (count === spots.length ? count : count+' of '+spots.length) +
       (spots.length === 1 ? ' spot' : ' spots')
     $('clearFilters').hidden = !(q || picked.size || order.value !== 'recent')
     $('fitPins').hidden = !count
-    $('fitPins').textContent = count === spots.length ? 'Show all on map' : 'Show matches on map'
-    list.innerHTML = count ? '' : empty('No matching pins','Try another search or clear the filters.')
+    $('fitPins').title=count===spots.length?'Fit all spots on map':'Fit matches on map'
+    list.innerHTML = count ? '' : blankState('finder','No matching spots','Move the map, try another search or clear your filters.')
     shown = 0
     more()
     plot()
@@ -326,6 +346,12 @@ function bindFilters(spots, m) {
   search.oninput = () => {
     cancelAnimationFrame(pending)
     pending = requestAnimationFrame(() => { if (search.isConnected) draw() })
+  }
+  $('pinQuick').onclick=e=>{
+    const key=e.target.closest('[data-quick]')?.dataset.quick
+    if(!key)return
+    if(!picked.delete(key)){picked.delete('no'+key);picked.add(key)}
+    draw()
   }
   order.onchange = draw
   on('morePins', more)
@@ -340,11 +366,12 @@ function bindFilters(spots, m) {
     draw()
   })
   draw()
-  const moved=()=>order.value==='near'||[...picked].some(k=>k.startsWith('km'))?draw():plot()
-  map.on('moveend',moved)
+  const moved=()=>picked.has('inView')||order.value==='near'||[...picked].some(k=>k.startsWith('km'))?draw():plot()
+  map.on('moveend terrainopen terrainclose',moved)
   stopPlot = () => {
+    removeCanvas()
     cancelAnimationFrame(pending)
-    map.off('moveend', moved)
+    map.off('moveend terrainopen terrainclose', moved)
   }
 }
 
@@ -522,10 +549,17 @@ async function openTerrain() {
     view.on('moveend', refreshRelief)
     view.on('style.load', refreshRelief)
     view.addControl(new gl.AttributionControl({compact:true}), 'bottom-right')
-    view.once('load', () => {
-      const attribution = $('relief').querySelector('details.maplibregl-ctrl-attrib')
-      if (attribution?.open) attribution.querySelector('summary').click()
-    })
+    // Initialise the compact attribution button as soon as providers appear.
+    // The initial load event can take seconds on mobile. Leave user toggles alone.
+    const attribution = $('relief').querySelector('details.maplibregl-ctrl-attrib')
+    function compactCredit(){
+      if(!attribution?.classList.contains('maplibregl-compact'))return
+      view.off('render',compactCredit)
+      if(attribution.open && attribution.classList.contains('maplibregl-compact-show'))
+        attribution.querySelector('summary').click()
+    }
+    view.on('render',compactCredit)
+    compactCredit()
     view.addControl(new gl.NavigationControl({visualizePitch:true}))
     followTerrain()
     view.on('webglcontextlost',fail)

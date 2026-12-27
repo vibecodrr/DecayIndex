@@ -1328,7 +1328,7 @@ header a.return {
 :root {
   --ink: #f4f7f0;
   --dim: #b2bfb4;
-  --accent: #ccfc84;
+  --accent: var(--lime,#ccfc84);
   color-scheme: dark;
 }
 body,
@@ -1406,7 +1406,7 @@ header .active,
 #panel .active,
 #panel .segment .active,
 #panel #filters .active {
-  background: #ccfc84;
+  background: var(--lime,#ccfc84);
   color: #14220e;
 }
 #panel .result:hover span,
@@ -1418,7 +1418,7 @@ header .active span {
 dialog a,
 header strong span,
 #panel .coverage b {
-  color: #ccfc84;
+  color: var(--lime,#ccfc84);
 }
 #panel select option {
   background: #17201b;
@@ -1437,7 +1437,7 @@ dialog:hover,
   border: 1px solid #ffffff21;
 }
 #settings .field:focus-within {
-  border-color: #ccfc84;
+  border-color: var(--lime,#ccfc84);
 }
 #settings .field input {
   color: #fff;
@@ -1453,8 +1453,115 @@ dialog:hover,
   color: #14220e;
 }
 #settings #saveState {
-  color: #ccfc84;
+  color: var(--lime,#ccfc84);
 }
 #settings .field .thin {
   color: #ffbdac;
+}
+
+/* The research workspace uses the same colours, type and motion settings as Maps. */
+@supports (height:100dvh) {body{height:100dvh}}
+:root {--accent:var(--lime,#ccfc84);accent-color:var(--accent)}
+:where(button,a,input,select,summary):focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+header, #search,#panel,#settings,#hits:not(:empty),#tools,#toast {
+  border-color:#d7fbe62b;
+  background:linear-gradient(145deg,#25362df2,#101a16f5);
+  box-shadow:0 12px 34px #03070333,inset 0 1px 0 #e5fff412;
+}
+header {box-shadow:0 1px #ffffff1e;background:#101a16}
+header a.return {display:inline-flex;white-space:nowrap;align-items:center;justify-content:center;border-radius:16px;background:#fff1;padding:8px 11px;min-height:36px}
+#tools {border-radius:23px;padding:4px;gap:4px}
+#tools button {box-shadow:none;border:0;border-radius:18px;background:transparent;font-weight:750}
+#tools button:hover {color:var(--accent);background:#ffffff14}
+#tools button.active {color:#0a1b0f;background:var(--accent)}
+#panel,#search,#settings {border-radius:22px}
+#panel,#hits,#keys {overscroll-behavior:contain;scrollbar-color:#a4b9a34d transparent;scrollbar-width:thin}
+#panel {scroll-padding-top:12px}
+#panel .segment {gap:3px}
+#panel .segment button {padding-inline:4px}
+#search button {display:grid;place-items:center;padding:0;color:var(--accent)}
+#search span {border-color:#afbeb8}
+#search span:after {background:#afbeb8}
+#hits {top:calc(100% + 5px);overflow-y:auto;max-height:min(42vh,330px)}
+#hits button {padding:11px 14px;white-space:normal;line-height:1.38;min-height:40px;font-size:13px;border-bottom-color:#fff2}
+#hits button:hover,#hits button:focus-visible {background:#ffffff14;color:var(--accent)}
+#map .leaflet-control-zoom a {color:#f6fff9;background:#102119e8;width:36px;height:36px;line-height:36px;border-color:#fff3}
+#map .leaflet-tooltip.area {font:700 11px Manrope,system-ui,sans-serif;color:#eefbea;background:#0e1c18d9;border:1px solid #fff2;padding:5px 9px}
+#settings {max-width:min(94%,520px);padding:0}
+#settings #keys {max-height:90dvh;padding:24px 24px 18px;scroll-padding-block:55px 72px;margin:0}
+#settings #close {display:grid;place-items:center;width:34px;height:34px;padding:0;color:white;background:#ffffff15}
+#settings h2 {font-size:28px;margin:10px 0;line-height:1.15;color:#fff}
+#settings #keys>small {letter-spacing:.1em;color:var(--accent);font-weight:800;font-size:11px}
+#settings #keys p {font-size:14px;line-height:1.56}
+#settings .localOpt {display:flex;align-items:flex-start;gap:10px;font-size:14px;line-height:1.4;margin:16px 0 6px}
+#settings #keepScan {flex:none;margin:1px 0;width:18px;height:18px}
+#settings .localOpt small {font-weight:500;color:#bfcfc4;font-size:13px;display:block;letter-spacing:0;text-transform:none;margin-top:3px}
+#settings #forgetScan {font-size:13px;min-height:36px;padding:8px 12px;margin:3px 0 12px 28px}
+#settings .setting .field {border-radius:15px}
+#settings .setting input {font-size:15px}
+#settings .setting .row {margin-bottom:5px}
+#settings #keys .primary {position:static;font-size:15px;margin-top:15px}
+#settings #saveState:not(:empty) {position:sticky;bottom:0;padding:10px 12px;background:#18291f;border-radius:12px;font-size:13px}
+#labExpand {display:none}
+.motionOff *, .motionOff *:before,.motionOff *:after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+.lite :is(header,#search,#panel,#settings,#hits,#tools,#toast) {backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none;background-color:#0d1813}
+@media(max-width:820px){
+  header a.return {font-size:12px;padding:7px 9px}
+  #panel h2 {font-size:24px}
+  #panel p {font-size:14px}
+  #tools {top:58px;right:3%;padding:3px}
+  #tools button {height:34px;padding:0 10px;font-size:12px}
+  #search input,#settings .setting input {font-size:16px}
+  #search {height:43px;gap:9px}
+  #search button {width:32px;height:32px}
+  #streetFrame {min-height:0}
+  #settings #keys {padding:18px}
+}
+@media(max-width:639px),(max-width:820px) and (min-height:501px) {
+  #panel,.showStreet #panel {bottom:0;height:46%;max-height:none;padding:46px 14px max(18px,env(safe-area-inset-bottom));border-radius:22px 22px 0 0}
+  #labExpand {display:block;position:absolute;left:50%;width:128px;margin-left:-64px;height:32px;padding:0;
+    z-index:1002;bottom:calc(46% - 39px);border:1px solid #fff3;background:#102119f5;color:#e6eee9;font-size:12px;box-shadow:0 4px 11px #0002}
+  body.expanded #panel {height:calc(100% - 64px);padding-top:48px}
+  body.expanded #labExpand {bottom:calc(100% - 104px)}
+  body.expanded #tools {visibility:hidden}
+  body.expanded #panel .configGroup {margin-bottom:13px}
+  #map .leaflet-top {top:95px}
+  #map .leaflet-bottom.leaflet-right {bottom:calc(3.571% + 1px)}
+  #map .leaflet-control-attribution {font-size:9px;color:white;background:#000a;line-height:1.2;padding:2px 5px}
+  #map .leaflet-control-attribution a {color:#fff}
+  #panel,#labExpand {transition:height .3s cubic-bezier(.22,.8,.17,1),bottom .3s cubic-bezier(.22,.8,.17,1)}
+  #panel {background:#111c17;backdrop-filter:none;-webkit-backdrop-filter:none}
+  #toast {bottom:49%}
+  body.expanded #toast {bottom:15px}
+}
+@media(max-width:355px) {
+  header,header nav {gap:2px}
+  header a.return,header nav button,#setup {font-size:11px;padding-inline:6px}
+  #search input {letter-spacing:-.035em}
+  #panel .segment button {font-size:12px}
+  #panel .row {flex-wrap:wrap}
+}
+@media(min-width:640px) and (max-width:899px) and (max-height:500px) {
+  header {height:46px}
+  main {height:calc(100dvh - 46px)}
+  #map {height:100%}
+  #search,#panel,.showStreet #panel {left:8px;width:286px;bottom:auto;border-radius:16px}
+  #search {top:8px;height:42px}
+  #panel,.showStreet #panel {top:57px;max-height:calc(100% - 65px);padding:12px}
+  .showStreet #panel {top:8px;max-height:calc(100% - 16px)}
+  #panel .segment button {font-size:12px}
+  #panel h2 {font-size:21px}
+  #tools {top:8px;right:10px}
+  #pano {padding:6px 8px 8px 303px;bottom:0}
+  #streetFrame {min-height:0}
+  #map .leaflet-bottom.leaflet-right {bottom:0}
+  #map .leaflet-control-attribution {max-width:calc(100vw - 308px);font-size:9px}
+  #panel .row {flex-wrap:wrap}
+}
+
+#settings #keys small {padding:0;background:none;border:0;border-radius:0;max-width:100%}
+#setup:focus-visible, #settings :focus-visible {outline-color:var(--accent);outline-offset:-2px}
+@media(min-width:640px) and (max-width:899px) and (max-height:500px){
+  #map .leaflet-control-attribution {background:#0b130fc9;color:#fff;padding:2px 5px}
+  #map .leaflet-control-attribution a {color:#fff}
 }

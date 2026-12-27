@@ -53,20 +53,23 @@ function atlasFile(file) {
   return task
 }
 function openAtlas(open) {
-  panel('high', '<div class="row"><h2>Climb</h2>'+btn('wholeWorld','World view','plain')+'</div>'+
-    '<div id="totalHigh" aria-live="polite">Loading structures…</div>'+
-    '<div class="row">'+btn('tallMasts','Tall masts · 200 m+')+btn('superTall','600 m+')+'</div>'+
-    '<button type="button" id="highType" class="wide" aria-haspopup="dialog"></button>'+
-    '<select id="gridQuality" hidden aria-label="Pylon documentation"><option value="0">All electrical records</option><option value="3">Design and material listed</option><option value="1">Design listed</option><option value="2">Material listed</option><option value="4">Name or reference listed</option><option value="7">All three details listed</option></select>'+
-    '<div class="row"><input type="search" placeholder="Filter this view" id="highFilter" aria-label="Filter structures"><select id="highOrder" aria-label="Sort"><option value="distance">Nearest</option><option value="height">Tallest</option></select></div>'+
-    '<select id="heightBand" aria-label="Minimum height above ground"><option value="-1">All heights</option><option value="0">Ground heights only</option><option value="30">30 m and taller</option><option value="100">100 m and taller</option><option value="200">200 m and taller</option><option value="300">300 m and taller</option><option value="400">400 m and taller</option><option value="500">500 m and taller</option><option value="600">600 m and taller</option></select>'+
-    '<small id="coverage"></small><div class="sourceLinks">'+
+  panel('high', '<div class="atlasHead"><h2>Climb</h2>'+btn('clearHigh','Reset','plain')+actionButton('wholeWorld','globe','World','plain')+'</div>'+
+    '<div class="atlasStatus"><div id="totalHigh" aria-live="polite">Loading structures…</div><button type="button" class="plain" id="atlasInfo">Sources</button></div>'+
+    '<div class="atlasSelect"><button type="button" id="highType" aria-haspopup="dialog"></button>'+
+    '<select id="heightBand" aria-label="Minimum height above ground"><option value="-1">Height</option><option value="0">Known</option>'+
+    [30,100,200,300,400,500,600].map(m=>'<option value="'+m+'">'+m+' m+</option>').join('')+'</select>'+
+    '<select id="gridQuality" hidden aria-label="Pylon documentation"><option value="0">All pylons</option><option value="3">Design and material listed</option><option value="1">Design listed</option><option value="2">Material listed</option><option value="4">Name or reference listed</option><option value="7">All three details listed</option></select>'+
+    '</div><small id="coverage"></small>'+
+    '<div class="atlasSelect atlasQuery"><input type="search" placeholder="Filter results" id="highFilter" aria-label="Filter structures">'+
+    '<select id="highOrder" aria-label="Sort"><option value="distance">Nearest</option><option value="height">Tallest</option></select></div>'+
+    '<div class="atlasShortcuts">'+btn('tallMasts','Masts · 200 m+','')+btn('superTall','Towers · 600 m+','')+'</div>'+
+    '<p class="atlasCaution">'+icon('admin')+'<span>View from public places. Stay clear of electrical equipment. Do not climb structures.</span></p>'+
+    '<div id="highList"></div>'+btn('moreHigh','Show more')+btn('atlasRetry','Retry catalogue'))
+  const sourceLinks='<div class="sourceLinks">'+
     ext('https://www.openstreetmap.org/copyright','© OpenStreetMap contributors · ODbL')+' · '+
     ext('https://gmwid.geomermaids.com/','GMWID')+' · '+ext('https://www.wikidata.org/','Wikidata')+' · '+
     ext('https://wireless2.fcc.gov/UlsApp/AsrSearch/asrRegistrationSearch.jsp','FCC ASR')+' · '+
-    ext('https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dailydof/','FAA')+' · '+ext('https://www.data.gouv.fr/datasets/donnees-sur-les-installations-radioelectriques-de-plus-de-5-watts-1','ANFR · Nov 2026')+'</div>'+
-    '<p class="mapHint">Survey records vary by region and may be outdated. For viewing from public places only. Do not climb or enter infrastructure.</p>'+
-    '<div id="highList"></div>'+btn('moreHigh','Show more')+btn('atlasRetry','Retry catalogue'))
+    ext('https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dailydof/','FAA')+' · '+ext('https://www.data.gouv.fr/datasets/donnees-sur-les-installations-radioelectriques-de-plus-de-5-watts-1','ANFR · Nov 2026')+'</div>'
   const groups = {
     all:['All structures','#fff'],cranes:['Cranes','#ffc36a'],radio:['Masts & communications','#c2fa80'],
     stacks:['Chimneys & stacks','#ff897a'],water:['Water & cooling towers','#73dbff'],
@@ -84,10 +87,11 @@ function openAtlas(open) {
   const includesGrid=()=>!types.size||types.has('grid')
   function typeLabel(){
     const labels=[...types].map(key=>options[key][0])
-    type.textContent=labels.length>2?'Structure types':labels.length?labels.join(' · '):'All structures'
+    type.textContent=labels.length>1?labels.length+' types':labels.length?labels[0].split(' · ')[0]:'All structures'
     type.title=labels.join(', ')||'All structures'
     type.setAttribute('aria-label','Structure types: '+type.title)
     type.dataset.count=labels.length||'All'
+    type.setAttribute('aria-pressed',String(labels.length>0))
   }
   typeLabel()
   type.onclick=()=>{
@@ -110,7 +114,7 @@ function openAtlas(open) {
       if(!type.isConnected)return
       const wasGrid=gridOnly(), hadGrid=includesGrid()
       types=next
-      const reload=!drawing||wasGrid!==gridOnly()||hadGrid!==includesGrid()
+      const reload=!drawing||drawing.projection||wasGrid!==gridOnly()||hadGrid!==includesGrid()
       typeLabel()
       if(reload){$('gridQuality').value='0';changeHeight()}
       else {limit=30;display()}
@@ -125,6 +129,39 @@ function openAtlas(open) {
   map.setMinZoom(0)
   const pins=new Map(), live=new Map()
   let generation=0, timer, liveTimer, inputTimer, index, limit=30, current=[], drawing, terrain
+  // Reuse the same worker while Climb is active. The old rendering path
+  // remains available on engines without workers and for 3D projections.
+  let engine,job,jobId=0,disabledEngine=false
+  function stopEngine(){
+    job?.finish(null)
+    engine?.terminate()
+    engine=null
+  }
+  function workerOverview(chunks,threshold,grid){
+    if(!engine){
+      engine=new Worker('/cluster-engine.js?v=110a')
+      engine.onmessage=({data})=>{
+        if(data.id===job?.id)job.finish(data.failed?null:data)
+      }
+      engine.onerror=()=>stopEngine()
+    }
+    job?.finish(null)
+    const {x:width,y:height}=map.getSize(),origin=map.getPixelBounds().min
+    const zoom=map.getZoom(),id=++jobId
+    return new Promise(resolve=>{
+      const finish=result=>{
+        if(job?.id!==id)return
+        clearTimeout(job.timeout)
+        job=null
+        resolve(result)
+      }
+      job={id,finish,timeout:setTimeout(()=>finish(null),24000)}
+      engine.postMessage({id,overview:index.overview,bands:threshold>=0?index.bands:null,
+        threshold,grid,chunks,width,height,originX:origin.x,originY:origin.y,
+        scale:map.options.crs.scale(zoom),spacing:zoom<7?92:78,
+        groups:index.kinds.map(k=>matches(category(k),k)?category(k):null)})
+    })
+  }
   const canvas=document.createElement('canvas')
   canvas.className='atlasCanvas leaflet-zoom-hide'
   const context=canvas.getContext('2d')
@@ -144,7 +181,10 @@ function openAtlas(open) {
   }
   function renderList() {
     const first=current.slice(0,limit)
-    list.innerHTML=first.map((x,i)=>item('atlasRow'+i,x.name,x.distance.toFixed(1)+' km · '+x.info)).join('')
+    list.innerHTML=first.map((x,i)=>'<button class="atlasRow" type="button" id="atlasRow'+i+'">'+
+      '<i style="--tone:'+(groups[x.category]?.[1]||'#bdf67c')+'">'+icon('high')+'</i><span><b>'+esc(x.name)+'</b>'+
+      '<small>'+x.distance.toFixed(1)+' km · '+esc(x.source||x.info||'Survey record')+'</small></span>'+
+      (x.height>0?'<strong>'+x.height.toLocaleString('en-GB')+' m</strong>':icon('arrow'))+'</button>').join('')
     first.forEach((x,i)=>on('atlasRow'+i,()=>open(x)))
     $('moreHigh').hidden=current.length<=limit
   }
@@ -174,22 +214,25 @@ function openAtlas(open) {
     else if(nearest.record)open(nearest.record)
   }
   // Broad views draw directly to a single surface. Keep one hit target per touch cell.
-  function paint(points, overview, bands, pylons=[]) {
+  function paint(points, overview, bands, pylons=[],projection) {
     const gl=reliefMap
     const {x:w,y:h}=map.getSize()
     const host=gl?$('relief'):pane
     if(canvas.parentNode!==host)host.append(canvas)
     L.DomUtil.setPosition(canvas,gl?L.point(0,0):map.containerPointToLayerPoint([0,0]))
-    canvas.width=w; canvas.height=h
+    const dpi=Math.min(liteMode()?1.5:2,window.devicePixelRatio||1,Math.sqrt(5000000/(w*h)))
+    canvas.style.width=w+'px';canvas.style.height=h+'px'
+    canvas.width=Math.round(w*dpi);canvas.height=Math.round(h*dpi)
+    context.setTransform(dpi,0,0,dpi,0,0)
     const scale=map.options.crs.scale(map.getZoom())
     const origin=map.getPixelBounds().min
     const zoom=map.getZoom()
     const radius=zoom<5?1.7:zoom<9?2.2:zoom<12?2.8:4
     const spacing=zoom<7?92:zoom<10?78:zoom<13?62:zoom<14?48:0
     const columns=spacing?Math.ceil(w/spacing)+1:0
-    const selected=spacing?new Array(columns*(Math.ceil(h/spacing)+1)):[]
+    const selected=projection?projection.clusters.map(x=>({...x})):spacing?new Array(columns*(Math.ceil(h/spacing)+1)):[]
     const cells=new Map()
-    let count=0
+    let count=projection?.count||0
     function dot(lat,lon,group,record,rank=0) {
       let x,y
       if(gl) {
@@ -213,7 +256,9 @@ function openAtlas(open) {
         prev.y+=(y-prev.y)*weight/prev.n
       }
     }
-    if(overview){
+    if(projection){
+      // Clusters already have projected positions and weights.
+    }else if(overview){
       const cats=index.kinds.map(category),threshold=Number($('heightBand').value)
       const enabled=index.kinds.map((k,i)=>matches(cats[i],k))
       for(const c of points)for(let i=c.start*5;i<(c.start+c.length)*5;i+=5){
@@ -227,6 +272,7 @@ function openAtlas(open) {
     context.lineWidth=zoom<9?1:1.4
     context.strokeStyle='rgba(6,20,22,.82)'
     const visible=[]
+    const accent=getComputedStyle(document.documentElement).getPropertyValue('--lime').trim()||'#bdfa79'
     const bins=new Map()
     for(const point of selected){
       if(!point)continue
@@ -261,10 +307,10 @@ function openAtlas(open) {
         tint.addColorStop(1,'#0c211c')
         context.fillStyle=tint
         context.shadowColor='rgba(0,0,0,.6)'
-        context.shadowBlur=7
+        context.shadowBlur=liteMode()?0:6
         context.fill()
         context.shadowBlur=0
-        context.strokeStyle=drawing?.grid?'#ffd166':!types.size?'#bdfa79':groups[group][1]
+        context.strokeStyle=drawing?.grid?'#ffd166':!types.size?accent:groups[group]?.[1]||'#bdfa79'
         context.lineWidth=2
         context.stroke()
         context.fillStyle='#f6fff0'
@@ -295,14 +341,18 @@ function openAtlas(open) {
   }
   function display() {
     if(!drawing || !list.isConnected)return
-    const {chunks,overview,rows,centre}=drawing
+    const {chunks,overview,rows,centre,projection}=drawing
+    const gridMode=gridOnly()
+    $('clearHigh').hidden=!(types.size||filter.value||$('heightBand').value!=='-1'||order.value!=='distance'||$('gridQuality').value!=='0')
+    filter.parentElement.hidden=gridMode||!!overview
+    $('heightBand').hidden=gridMode
     if(drawing.grid){
       clearDots()
       current=[]
       renderList()
       const mask=Number($('gridQuality').value)
       const count=paint(mask?rows.filter(row=>(row.flags&mask)===mask):rows)
-      $('totalHigh').textContent=(drawing.zoom&&mask?'Zoom in':count.toLocaleString()+' in view')+' · '+drawing.grid.total.toLocaleString()+' pylons worldwide'
+      $('totalHigh').textContent=(drawing.zoom&&mask?'Zoom in':count.toLocaleString()+' in view')+' · Pylons'
       $('coverage').textContent=(drawing.zoom?'Zoom to street level to load this layer. ':'')+'Electrical infrastructure · Heights unknown. Stay clear.'
       return
     }
@@ -314,7 +364,7 @@ function openAtlas(open) {
     let count
     if(summary){
       current=[]
-      count=paint(chunks,overview,drawing.bands,pylons)
+      count=paint(chunks,overview,drawing.bands,pylons,projection)
     }else{
       const q=filter.value.trim().toLowerCase()
       const merged=new Map(rows.map(x=>[x.recordId?.startsWith('A')||x.recordId?.startsWith('F')?x.recordId:x.url,x]))
@@ -333,8 +383,9 @@ function openAtlas(open) {
       if(pylons.length||count>1200||drawing.tallView||map.getZoom()<14)count=paint(current,null,null,pylons)
       else plotDots(pins,current,x=>x,x=>groups[x.category][1],open)
     }
-    $('totalHigh').textContent=count.toLocaleString()+' in view · '+index.total.toLocaleString()+' structures worldwide'+(pylons.length?' + pylons':'')
-    $('coverage').textContent=summary?'Tap a count to zoom in. Individual dots appear at zoom 14.':drawing.status
+    const power=projection?projection.pylons:pylons.length
+    $('totalHigh').textContent=count.toLocaleString('en-GB')+' in view'+(power?' · incl. pylons':'')
+    $('coverage').textContent=summary?(projection?.gridFailed?'Pylon layer unavailable. ':'')+'Tap a number to zoom in. Dots appear at zoom 14.':drawing.status
     renderList()
     if(!current.length&&!summary&&!pylons.length)list.innerHTML='<p>No matches here. Try zooming out or clearing the filters.</p>'
   }
@@ -366,6 +417,19 @@ function openAtlas(open) {
         [0,360,-360].some(offset=>intersects(c.west+offset,c.east+offset)))
       const threshold=Number($('heightBand').value)
       const includePylons=includesGrid()&&threshold<0
+      if(chunks.length>8&&threshold<100)filter.value=''
+      if(chunks.length>8&&threshold<100&&map.getZoom()<9&&!reliefMap&&!disabledEngine&&window.Worker){
+        let projection
+        try{projection=await workerOverview(chunks,threshold,includePylons)}catch{}
+        if(version!==generation)return
+        if(projection){
+          drawing={chunks:[],overview:true,projection,pylons:[],centre}
+          display()
+          return
+        }
+        disabledEngine=true
+        stopEngine()
+      }
       const gridTask=includePylons?pylonView(bounds,centre).then(data=>data.zoom?pylonOverview(bounds,centre):data.rows).catch(()=>null):[]
       const tallView=chunks.length>8&&threshold>=100
       const overview=chunks.length>8&&!tallView?await atlasFile(index.overview):null
@@ -440,6 +504,24 @@ function openAtlas(open) {
     hits.clear()
     drawing=null
   }
+  on('atlasInfo',async()=>{
+    const ready=pendingDialog()
+    const grid=await atlasFile('grid/index.json?v=quality138').catch(()=>null)
+    if(!ready())return
+    popup('Climb coverage','<div class="catalogueCount"><b>'+(index?index.total.toLocaleString('en-GB'):'—')+'</b> structure records<b>'+
+      (grid?grid.total.toLocaleString('en-GB'):'—')+'</b> electrical reference records</div>'+
+      '<p>Data coverage varies. Individual records may overlap or be out of date. Heights are above ground where known. Counts at a distance use an overview grid.</p>'+
+      '<p>For viewing from public places only. Do not climb or enter infrastructure.</p>'+sourceLinks)
+  })
+  on('clearHigh',()=>{
+    types.clear()
+    filter.value=''
+    $('gridQuality').value='0'
+    $('heightBand').value='-1'
+    order.value='distance'
+    typeLabel()
+    changeHeight()
+  })
   on('wholeWorld',()=>{
     filter.value=''
     $('grip')?.dispatchEvent(new Event('lower'))
@@ -477,6 +559,7 @@ function openAtlas(open) {
   map.on('click',pick).on('movestart zoomstart',moving).on('moveend terrainopen terrainclose resize',schedule)
   stopPlot=()=>{
     generation++
+    stopEngine()
     clearTimeout(timer);clearTimeout(liveTimer);clearTimeout(inputTimer)
     map.off('click',pick).off('movestart zoomstart',moving).off('moveend terrainopen terrainclose resize',schedule)
     terrain?.off('click',pick)

@@ -30,7 +30,6 @@ const ext = (url, label) =>
       esc(label) +
       ' ↗</a>'
     : ''
-applyPreferences()
 
 const date = (t) =>
   new Date(t).toLocaleDateString('en-GB', {
@@ -52,7 +51,11 @@ document.addEventListener('visibilitychange',async()=>{
   if((!appHost&&!installed)||document.hidden||!user||exampleMode)return
   try {
     const result=await api('check', {}, true)
-    if(result.who!==user.who){sessionStorage.clear();signInPage()}
+    if(result.who!==user.who){sessionStorage.clear();return signInPage()}
+    if(!exampleMode && !document.hidden){
+      updateDot(result.newUpdates)
+      unreadIndicator(result.unread||0)
+    }
   } catch {
     if(navigator.onLine && !document.hidden) notify('Could not verify this session. Refresh to retry.')
   }
@@ -73,6 +76,7 @@ function notify(s) {
   if (!$('toast')) {
     const t = document.createElement('div')
     t.id = 'toast'
+    t.setAttribute('role','status')
     root.append(t)
   }
   root.append($('toast'))
@@ -80,12 +84,15 @@ function notify(s) {
   $('toast').hidden = false
   timer = setTimeout(() => {
     if ($('toast')) $('toast').hidden = true
-  }, 4500)
+  }, Math.min(6000,2000+String(s).length*30))
 }
 let pendingActions = 0, activityDelay
-async function api(action, p = {}, quiet = false) {
+async function api(action, p = {}, quiet = false, signal) {
   if (exampleMode) return exampleData(action, p)
   const controller = new AbortController()
+  const cancel=()=>controller.abort()
+  if(signal?.aborted)cancel()
+  else signal?.addEventListener('abort',cancel,{once:true})
   const timeout = setTimeout(() => controller.abort(),
     ['heights','find','import'].includes(action) ? 120000 : 35000)
   if (!quiet && ++pendingActions === 1)
@@ -106,6 +113,7 @@ async function api(action, p = {}, quiet = false) {
     throw Error('Couldn’t reach DecayIndex. Please try again shortly.')
   } finally {
     clearTimeout(timeout)
+    signal?.removeEventListener('abort',cancel)
     if (!quiet && --pendingActions === 0) {
       clearTimeout(activityDelay)
       $('loadingBar').hidden = true
@@ -142,6 +150,7 @@ const btn = (id, title, c = 'wide') =>
   '">' +
   esc(title) +
   '</button>'
+let nextField = 0
 const field = (
   key,
   label,
@@ -149,12 +158,13 @@ const field = (
   value = '',
   type = 'text',
   required = true,
+  id = 'field-' + ++nextField,
 ) =>
-  '<label>' +
+  '<label for="'+id+'">' +
   esc(label) +
   '</label>' +
   (type === 'note'
-    ? '<textarea name="' +
+    ? '<textarea id="'+id+'" name="' +
       key +
       '" maxlength="' +
       max +
@@ -163,7 +173,7 @@ const field = (
       '>' +
       esc(value) +
       '</textarea>'
-    : '<input name="' +
+    : '<input id="'+id+'" name="' +
       key +
       '" type="' +
       type +
@@ -210,6 +220,38 @@ window.addEventListener('unhandledrejection', (e) => {
   notify(e.reason.message || 'Please try again')
 })
 const icons = {
+  home:'M3 11l9-8 9 8v10h-7v-7h-4v7H3z',
+  factory:'M3 21V10l6 3V9l6 4V3h4l2 18zM7 17h1m4 0h1m4 0h1',
+  care:'M3 5h18v16H3zM9 5V2h6v3m-3 4v8m-4-4h8',
+  book:'M12 5Q7 2 2 5v15q5-3 10 0 5-3 10 0V5Q17 2 12 5v15',
+  tunnel:'M3 20v-8a9 9 0 0 1 18 0v8H3zm5 0v-8a4 4 0 0 1 8 0v8',
+  rail:'M6 18l-2 4m14-4 2 4M5 3h14v14H5zM5 11h14m-7-8v8m-4 3h1m6 0h1',
+  lodging:'M3 19V5m0 10h18v4m0-4v-5a2 2 0 0 0-2-2h-7v7M7 7a2 2 0 1 0 .1 0',
+  store:'M2 10h20l-3-7H5zM4 10v11h16V10m-9 11v-7h5v7',
+  church:'M12 8V2m-3 3h6M3 21V13l9-5 9 5v8H3zm7 0v-5a2 2 0 1 1 4 0v5',
+  farm:'M12 22V4m0 9C2 14 4 4 4 4c7 0 8 5 8 9zm0 5c10 1 8-9 8-9-7 0-8 5-8 9z',
+  heritage:'M2 8l10-6 10 6H2zM5 11v7m5-7v7m4-7v7m5-7v7M3 21h18',
+  refresh:'M20 10a8 8 0 1 0-1.6 7.6M20 4v6h-6',
+  settings:'M12 2l1.9 2.8 3.3-.6.7 3.3L21 9l-1.4 3 1.4 3-3.1 1.5-.7 3.3-3.3-.6L12 22l-1.9-2.8-3.3.6-.7-3.3L3 15l1.4-3L3 9l3.1-1.5.7-3.3 3.3.6L12 2zM15.3 12a3.3 3.3 0 1 1-6.6 0 3.3 3.3 0 0 1 6.6 0',
+  library:'M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z',
+  updates:'M5 10a7 7 0 0 1 14 0c0 4 1 5 2 7H3c1-2 2-3 2-7M10 20a2.4 2.4 0 0 0 4 0',
+  pin:'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  lock:'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 14v3',
+  plus:'M12 5v14M5 12h14',
+  zoomIn:'M10 3a7 7 0 1 0 .1 0M15 15l6 6M7 10h6m-3-3v6',
+  zoomOut:'M10 3a7 7 0 1 0 .1 0M15 15l6 6M7 10h6',
+  copy:'M9 9h12v12H9zM5 15H3V3h12v2',
+  share:'M12 3v12M7 8l5-5 5 5M5 11H3v10h18V11h-2',
+  back:'M20 12H4m7-7-7 7 7 7',
+  more:'M5 12h.1m6.9 0h.1m6.9 0h.1',
+  filter:'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
+  frame:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M9 12h6m-3-3v6',
+  cloud:'M5 7a7 7 0 0 1 14 3 5 5 0 0 1 1 9M16 19H6a5 5 0 0 1-1-10M3 3l18 18',
+  compassArrow:'M3 10 21 3l-7 18-3-8z',
+  send:'m3 3 19 9-19 9 4-9zm4 9h14',
+  time:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2',
+  close:'M5 5l14 14M5 19 19 5',
+  arrow:'M5 12h14m-6-6 6 6-6 6',
   kit:'M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M8 6h8a5 5 0 0 1 5 5v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a5 5 0 0 1 5-5ZM7 22v-6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v6M9 10h6',
   maps: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15',
   finder: 'M10 4a7 7 0 1 0 .1 0M15 15l6 6',
@@ -254,8 +296,8 @@ const avatar = (u, size = 34) =>
   size +
   'px;--tint:' +
   (u.accent || '#c7fc77') +
-  '">' +
-  (!u.avatar && u.id==='decayindex' ? '<img src="/icon-512.png" alt="">' : u.avatar
+  '" data-initial="'+esc((u.display||u.id||'?').slice(0,1).toUpperCase())+'">' +
+  (!u.avatar && u.id==='decayindex' ? '<img src="/icon-192.png" alt="">' : u.avatar
     ? '<img loading="lazy" decoding="async" src="' + mediaBase + u.avatar + '" alt="">'
     : esc((u.display || u.id).slice(0, 1).toUpperCase())) +
   '</span>'
@@ -284,7 +326,7 @@ function achievements(u){
   return achievementList(u).filter(([active])=>active).map(([,title,symbol,color])=>badge({title,symbol,color})).join('')
 }
 function badgeHint(e){
-  const b=e.target.closest?.('.badges [data-badge],.nameMark')
+  const b=e.target.closest?.('.badges [data-badge],.nameMark[data-badge]')
   if(!b)return
   if(e.type==='keydown' && !['Enter',' '].includes(e.key)) return
   if(e.type==='click'||e.type==='keydown'){e.preventDefault();e.stopPropagation()}
@@ -315,15 +357,16 @@ const marks={
 function markIcon(key,color){
   return '<svg aria-hidden="true" viewBox="0 0 24 24" style="color:'+color+'">'+marks[key][2]+'</svg>'
 }
-function roleMark(r){
+function roleMark(r,interactive=true){
   const label=esc(r.title)
+  if(!interactive)return '<span class="nameMark" role="img" title="'+label+'" aria-label="'+label+'">'+markIcon(r.symbol,r.color)+'</span>'
   return '<span class="nameMark" tabindex="0" role="button" aria-label="'+label+'" data-badge="'+label+'">'+markIcon(r.symbol,r.color)+'</span>'
 }
-function identityMarks(u){
+function identityMarks(u,interactive){
   const ids=JSON.parse(u.badges||'[]')
   return Object.keys(marks).map(key=>{
     const role=(user?.ranks||[]).find(r=>r.symbol===key && ids.includes(r.id))
-    return role ? roleMark(role) : ''
+    return role ? roleMark(role,interactive) : ''
   }).join('')
 }
 function badges(u, ranks = user.ranks) {
@@ -337,10 +380,10 @@ function badges(u, ranks = user.ranks) {
     '</div>'
   )
 }
-const handleName = (u) => esc(u.display || u.id) + identityMarks(u)
+const handleName = (u,interactive=true) => esc(u.display || u.id) + identityMarks(u,interactive)
 function titlebar() {
   $('profile').innerHTML =
-    avatar(user.me) + '<span>' + handleName(user.me) + '</span>'
+    avatar(user.me) + '<span>' + handleName(user.me,false) + '</span>'
   $('wallet').innerHTML = icon('coins') + '<b>' + (user.coins || 0) + '</b>'
 }
 async function proof(name, password) {
@@ -381,16 +424,16 @@ function auth(tab = incoming ? 'join' : 'login', message = '', adult=false) {
     '</h2><p>' +
     (message ||
       (login
-        ? 'Sign in to your 18+ exploration community.'
-        : 'Choose a username and a password with at least 12 characters.')) +
+        ? 'Sign in to your maps and community.'
+        : 'Choose a public username and a private password.')) +
     '</p>' +
     form(
       'access',
-      '<label for="username">Username</label><input id="username" required autocomplete="username" name="name" autocapitalize="none" pattern="[a-zA-Z0-9_\\-]{3,24}" placeholder="Your username" title="3–24 letters, numbers, hyphens or underscores"><label for="password">Password</label><div class="pass"><input id="password" type="password" required autocomplete="' +
+      '<label for="username">Username</label><input id="username" required spellcheck="false" autocomplete="username" name="name" maxlength="24" autocapitalize="none" pattern="[a-zA-Z0-9_\\-]{3,24}" placeholder="Username" title="3–24 letters, numbers, hyphens or underscores"><label for="password">Password</label><div class="pass"><input id="password" type="password" required autocomplete="' +
         (login ? 'current' : 'new') +
         '-password" minlength="12" maxlength="128" name="password" placeholder="' +
         (login ? 'Your password' : 'At least 12 characters') +
-        '"><button type="button" class="plain" id="show">Show</button></div>' +
+        '"><button type="button" class="plain" id="show" aria-label="Show password" aria-pressed="false">Show</button></div><small id="capsHint" hidden>Caps Lock is on</small>' +
         (login ? '' : field('affiliate','Affiliate code · optional',24,incoming,'text',false) +
           '<label class="termsCheck"><input type="checkbox" required name="terms" value="uk1"> I agree to the <a href="/terms" target="_blank" rel="noopener">Terms & safety rules</a>.</label><p class="notice">Your username and public contributions are visible to members. Read our <a href="/privacy" target="_blank" rel="noopener">privacy notice</a>. For abuse prevention, we save Cloudflare’s approximate signup city and country for owner review.</p>'+
           '<div id="challenge" aria-live="polite">Loading security check…</div>') +
@@ -398,15 +441,19 @@ function auth(tab = incoming ? 'join' : 'login', message = '', adult=false) {
       login ? 'Sign in   →' : 'Create account   →',
     ) +
     (login
-      ? '<div class="switch">New here? ' +
-        btn('join', 'Create account', 'plain') +
-        btn('helpLogin', 'Forgot password?', 'plain') + '</div>'
+      ? '<div class="switch">'+btn('join','Create account','plain')+
+        btn('helpLogin','Forgot password?','plain')+'</div>'
       : btn('back', '← Back to sign in', 'plain wide'))
   on('helpLogin',()=>recoveryForm(''))
+  const password=$('password')
+  password.onkeydown=password.onkeyup=e=>{$('capsHint').hidden=!e.getModifierState?.('CapsLock')}
+  password.onblur=()=>{$('capsHint').hidden=true}
   on('show', () => {
     const p = $('password')
     p.type = p.type === 'password' ? 'text' : 'password'
     $('show').textContent = p.type === 'password' ? 'Show' : 'Hide'
+    $('show').setAttribute('aria-pressed',String(p.type!=='password'))
+    $('show').setAttribute('aria-label',$('show').textContent+' password')
   })
   if (!login) mountChallenge()
   on('back', () => auth('login'))
@@ -430,11 +477,23 @@ function auth(tab = incoming ? 'join' : 'login', message = '', adult=false) {
     }
   })
 }
+document.addEventListener('error',event=>{
+  const img=event.target
+  if(!(img instanceof HTMLImageElement))return
+  const holder=img.parentElement
+  if(holder?.matches('.avatar'))holder.textContent=holder.dataset.initial||'?'
+  else if(holder?.matches('.spotArt'))img.outerHTML=icon('pin')
+  else if(holder?.matches('.miniCover,.rowArt'))img.remove()
+  else if(holder?.matches('.zoom')){
+    holder.disabled=true
+    holder.innerHTML=icon('camera')+'<span>Photo unavailable</span>'
+  }
+},true)
 document.addEventListener('load', e=>{
   const img=e.target
   if(img.matches?.('.gallery .zoom img') && img.naturalHeight>4*img.naturalWidth)img.classList.add('stretched')
 },true)
-function photoGrid(ids = [],subject='Member photograph') {
+function photoGrid(ids = [],subject='Member photograph',sources=[]) {
   return ids.length
     ? '<div class="gallery g' +
         ids.length +
@@ -444,7 +503,8 @@ function photoGrid(ids = [],subject='Member photograph') {
             (id,i) =>
               '<button type="button" class="zoom" data-img="' +
               id +
-              '"><img loading="lazy" decoding="async" alt="'+esc(subject)+' · photo '+(i+1)+' of '+ids.length+'" src="' + mediaBase +
+              '"'+(sources[i]?' data-original="'+esc(sources[i].target)+'" data-source="'+esc(sources[i].kind)+'"':'')+
+              '><img loading="lazy" decoding="async" alt="'+esc(sources[i]?.title||subject)+' · photo '+(i+1)+' of '+ids.length+'" src="' + mediaBase +
               id +
               '"></button>',
           )
@@ -456,18 +516,27 @@ document.addEventListener('click', (e) => {
   const image = e.target.closest('[data-img]')
   if (image) {
     const viewer = $('viewer')
-    const gallery = [...(image.closest('.gallery') || image.parentElement).querySelectorAll('[data-img]')]
+    const gallery = [...(image.closest('.gallery') || image.parentElement).querySelectorAll('[data-img]:not(:disabled)')]
     let index = gallery.indexOf(image)
     viewer.innerHTML =
       '<img alt="'+esc(image.querySelector('img')?.alt||'Member photograph')+'" src="' + mediaBase +
       image.dataset.img +
       '">' +
-      btn('dismiss', 'Close', 'plain') +
+      '<div class="viewTools">'+actionButton('zoomPhoto','zoomIn','Zoom in','',true)+actionButton('dismiss','close','Close photo','',true)+'</div>'+
       (gallery.length > 1 ? '<div class="photoNav"><button aria-label="Previous photo" id="prevPhoto">‹</button><span id="photoCount" aria-live="polite"></span><button aria-label="Next photo" id="nextPhoto">›</button></div>' : '') +
-      '<select id="photoFit" aria-label="Correct stretched photo"><option value="">Original size</option><option value="0.5625">Portrait 9:16</option><option value="0.75">Portrait 3:4</option><option value="1">Square</option><option value="1.333333">Landscape 4:3</option><option value="1.777778">Landscape 16:9</option></select>'
+      '<div class="photoActions">'+(image.dataset.original?btn('viewOriginal',image.dataset.source==='places'?'View place':'View post','fit'):'')+
+      '<select id="photoFit" aria-label="Correct stretched photo"><option value="">Original size</option><option value="0.5625">Portrait 9:16</option><option value="0.75">Portrait 3:4</option><option value="1">Square</option><option value="1.333333">Landscape 4:3</option><option value="1.777778">Landscape 16:9</option></select></div>'
     viewer.showModal()
+    on('viewOriginal',()=>{
+      const {source,original}=gallery[index].dataset
+      viewer.close()
+      if(source==='places')placePage(original)
+      else thread(original)
+    })
     const photo = viewer.querySelector('img'), fit = $('photoFit')
+    const zoom=photoZoom(viewer,photo)
     fit.onchange = () => {
+      zoom.reset()
       const ratio = Number(fit.value)
       photo.style.width = ratio ? 'min(100vw,'+(ratio*100)+'dvh)' : ''
       photo.style.height = ratio ? 'min(100dvh,'+(100/ratio)+'vw)' : ''
@@ -486,6 +555,7 @@ document.addEventListener('click', (e) => {
       const next = gallery[index]
       fit.value = ''
       fit.onchange()
+      if($('viewOriginal'))$('viewOriginal').textContent=next.dataset.source==='places'?'View place':'View post'
       photo.alt = next.querySelector('img')?.alt || 'Member photograph'
       photo.src = mediaBase + next.dataset.img
       $('photoCount').textContent = (index+1)+' / '+gallery.length
@@ -495,19 +565,21 @@ document.addEventListener('click', (e) => {
     on('nextPhoto',()=>changePhoto(1))
     if ($('photoCount')) $('photoCount').textContent = (index+1)+' / '+gallery.length
     viewer.onkeydown = e => {
-      if (gallery.length < 2 || e.target === fit || !['ArrowLeft','ArrowRight'].includes(e.key)) return
+      if(e.target===fit || e.metaKey || e.ctrlKey || e.altKey)return
+      if(zoom.key(e))return
+      if (gallery.length < 2 || !['ArrowLeft','ArrowRight'].includes(e.key)) return
       e.preventDefault()
       changePhoto(e.key === 'ArrowLeft' ? -1 : 1)
     }
     let touch
-    photo.ontouchstart = e => {touch = e.touches.length === 1 ? e.touches[0] : null}
+    photo.ontouchstart = e => {touch = !zoom.active() && e.touches.length === 1 ? e.touches[0] : null}
     photo.ontouchend = e => {
       if (!touch || gallery.length < 2 || window.visualViewport?.scale > 1) return
       const end = e.changedTouches[0], dx = end.clientX - touch.clientX
       if (Math.abs(dx) > 48 && Math.abs(dx) > 1.5*Math.abs(end.clientY-touch.clientY)) changePhoto(dx < 0 ? 1 : -1)
       touch = null
     }
-    viewer.onclick = e => {if (e.target === viewer || e.target.id === 'dismiss' || (gallery.length === 1 && e.target === photo)) viewer.close()}
+    viewer.onclick = e => {if (e.target === viewer || e.target.closest('#dismiss')) viewer.close()}
   }
   const u = e.target.closest('[data-profile]')
   if (u) {
@@ -637,7 +709,9 @@ const sections = [
   ['people', 'Members', 'Follow explorers and browse their portfolios.'],
 ]
 const personal = [
-  ['reports','Reports','Report a problem and track responses.','flag'],
+  ['library','My places','Saved spots, visits and pins you added.'],
+  ['updates','Updates','Spot comments, forum replies and kit discussions.'],
+  ['reports','Reports','Track problems you report.','flag'],
   ['kit','Kit','Share your gear, compare products and ask for recommendations.'],
   ['messages','Messages','Chat privately with other members.','invite'],
   ['badges','Badge guide','Track your achievements and see how to earn each badge.','trophy'],
@@ -652,9 +726,9 @@ const featureList = [
   ['camera', 'Place pages', 'Preview pins, add photos and comments, and compare ratings with reported risk.'],
   sections[3], sections[4], ...personal,
   ['check', 'Quick login', 'Switch between up to three accounts and generate a private recovery key.'],
-  ['grid', 'Web & Android', 'Use the same maps and account on your phone and computer.'],
+  ['grid', 'On every screen', 'Install on iOS, download the Android app or use DecayIndex in a desktop browser.'],
 ]
-$('features').innerHTML = featureList.map(([key, name, text, symbol]) =>
+if(!appHost)$('features').innerHTML = featureList.map(([key, name, text, symbol]) =>
   '<article class="feature tilt reveal">' + icon(symbol || key) +
   '<h3>' + esc(name) + '</h3><p>' + esc(text) + '</p></article>'
 ).join('')
@@ -685,17 +759,19 @@ function navigation() {
     const filter = $('featureSearch')
     filter.value = ''
     $('noFeature').hidden = true
+    $('menuVersion').hidden=false
     menu.showModal()
     menu.scrollTop = 0
     if (matchMedia('(pointer:fine)').matches) filter.focus({preventScroll:true})
   })
   $('featureSearch').oninput = e => {
     const q = e.target.value.trim().toLowerCase()
+    $('menuVersion').hidden=!!q
     const container=$('destinations')
     const ranked=[...container.children].map(button=>{
       const key=button.dataset.go
       const label=button.querySelector('b').textContent.toLowerCase()
-      const alias={high:'high points',people:'explorers',messages:'dms',kit:'gear',badges:'achievements'}[key]||''
+      const alias={high:'high points',people:'explorers',messages:'dms',kit:'gear',badges:'achievements',library:'favourites favorites bookmarks saved visited pins',updates:'notifications inbox comments'}[key]||''
       const rank=!q||key===q||label===q?0:label.includes(q)||key.includes(q)||alias.includes(q)?1:
         button.textContent.toLowerCase().includes(q)?2:3
       button.hidden=rank===3
@@ -728,6 +804,7 @@ function navigation() {
 
 // Load the map engine alongside the signed-in request, never on the login page.
 let mapEngine
+const satelliteSource='https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
 function loadMapEngine() {
   if (mapEngine) return mapEngine
   function asset(style) {
@@ -745,7 +822,10 @@ function loadMapEngine() {
       }
     })
   }
-  return mapEngine = Promise.all([asset(true),asset(false)])
+  return mapEngine = Promise.all([asset(true),asset(false),loadFeature('map-ui')]).catch(e=>{
+    mapEngine=null
+    throw e
+  })
 }
 async function start() {
   if(needsApp){
@@ -771,7 +851,7 @@ async function start() {
   $('app').hidden = false
   if (!map) {
     map = L.map('map', {
-      minZoom: 1,
+      minZoom: 0,
       maxZoom: 19,
       zoomControl: false,
       preferCanvas: true,
@@ -786,7 +866,7 @@ async function start() {
     }).setView([53.479, -2.24], 13)
     map.attributionControl.setPrefix(false)
     const satellite = L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      satelliteSource,
       {
         maxZoom: 19,
         keepBuffer: liteMode() ? 1 : 3,
@@ -823,38 +903,7 @@ async function start() {
     map.on('terrainopen', () => map.removeLayer(aerial ? satellite : streets))
     map.on('terrainclose', () => (aerial ? satellite : streets).addTo(map))
     on('basemap', () => chooseLayers(aerial, switchTiles))
-    // Only change providers after an entire viewport failed.
-    let triedFallback = false,
-      warned = false
-    for (const tiles of [satellite, streets]) {
-      let received = 0,
-        failed = 0
-      tiles.on('loading', () => {
-        received = 0
-        failed = 0
-      })
-      tiles.on('tileload', () => {
-        received++
-      })
-      tiles.on('tileerror', () => {
-        failed++
-      })
-      tiles.on('load', () => {
-        if (received || failed < 2 || !map.hasLayer(tiles)) return
-        if (tiles === satellite && !triedFallback) {
-          triedFallback = true
-          requestAnimationFrame(() => {
-            if (map.hasLayer(satellite)) {
-              switchTiles()
-              notify('Satellite imagery unavailable. Showing streets.')
-            }
-          })
-        } else if (!warned) {
-          warned = true
-          notify('Tiles unavailable. Saved structure records still work.')
-        }
-      })
-    }
+    monitorBasemap(map,satellite,streets,switchTiles)
     bindLocation()
     layer = L.layerGroup().addTo(map)
     // Wait for the second tap before creating a preview during double-tap zoom.
@@ -863,7 +912,7 @@ async function start() {
     map.on('dblclick movestart dragstart zoomstart', cancelPin)
     map.on('click', (e) => {
       cancelPin()
-      if (page !== 'maps' || e.originalEvent?.detail > 1) return
+      if (page !== 'maps' || e.originalEvent?.detail > 1 || currentSpotCanvas?.openAt(e)) return
       const version = sequence
       pendingPin = setTimeout(() => {
         if (page === 'maps' && version === sequence && !$('directoryMenu').open)
@@ -872,11 +921,22 @@ async function start() {
     })
   }
   titlebar()
+  $('library').innerHTML=icon('library')
+  $('updates').innerHTML=icon('updates')
+  updateDot(user.newUpdates)
+  on('library',()=>myPlaces())
+  on('updates',showUpdates)
+  on('zoomMore',()=>reliefMap?reliefMap.zoomIn():map.zoomIn())
+  on('zoomLess',()=>reliefMap?reliefMap.zoomOut():map.zoomOut())
   $('messages').innerHTML=icon('invite')
   unreadIndicator(user.unread||0)
   on('messages',()=>messages())
   on('wallet', () => openWallet())
   navigation()
+  $('command').innerHTML=icon('finder')+'Find a feature<kbd>'+(/Mac|iPad|iPhone/.test(navigator.platform)?'⌘':'Ctrl')+' K</kbd>'
+  on('command',()=>$('openMenu').click())
+  on('releaseNotes',showRelease)
+  on('menuVersion',()=>{$('directoryMenu').close();showRelease()})
   on('brand', () => location.assign(loginBase+'/login'))
   on('profile', previewAccount)
   on('collapse', () => {
@@ -906,6 +966,7 @@ async function start() {
   $('search').querySelector('button').innerHTML = icon('finder')
   let searchPin, suggestionTimer, queryVersion=0
   const dismiss=()=>{clearTimeout(suggestionTimer); queryVersion++;$('hits').replaceChildren()}
+  $('hits').addEventListener('dismiss',dismiss)
   const query = $('search').elements.q
   let sourceMap
   resetMapSearch = (nextPage,nextMap) => {
@@ -988,7 +1049,7 @@ async function start() {
         else map.setView(pos,zoom,{animate:false})
         dismiss()
         query.blur()
-        if (page === 'finder') research(false)
+        if(page==='finder'&&$('results')?.childElementCount)research(false)
       }),
     )
     if (pair && !suggest) $('place0').click()
@@ -1067,7 +1128,7 @@ function bindLocation() {
         if (!here) fail('No location fix. Check GPS and try again.')
       }, {enableHighAccuracy:true,timeout:25000,maximumAge:0})
     }
-    if (!navigator.userAgent.includes('DecayIndexApp/9') || here) return startWatch()
+    if (androidBuild < 9 || here) return startWatch()
     function permission(e) {
       cancelPrompt()
       if (e.detail) startWatch()
@@ -1117,16 +1178,24 @@ function panel(k, html, clear = true, path) {
           k
         ] || k),
   )
-  $('mapTools').hidden = !['maps', 'high', 'finder'].includes(k)
+  if($('toast')&&page!==k)$('toast').hidden=true
+  $('app').dataset.page=k
+  $('mapZoom').hidden=$('mapTools').hidden = !['maps','high','finder'].includes(k)
+  for(const id of ['updates','library','messages','profile']){
+    if(k===id)$(id).setAttribute('aria-current','page')
+    else $(id).removeAttribute('aria-current')
+  }
   $('panel').getAnimations().filter(a=>a.id==='sheet-snap').forEach(a=>a.cancel())
   $('panel').classList.remove('expanded','dragging','peek')
   $('panel').style.removeProperty('clip-path')
   $('panel').style.removeProperty('translate')
   map.closePopup()
   page = k
+  const pageName=({maps:'Maps',kit:'Kit',people:'Members',library:'My places',updates:'Updates',messages:'Messages',high:'Climb',finder:'Spot Finder',places:'Spot',forum:'Forum',admin:'Admin',badges:'Badges',profile:'Profile'})[k]
+  document.title=(pageName?pageName+' · ':'')+'DecayIndex'
   $('app').classList.toggle(
     'full',
-    ['forum','kit', 'profile', 'people', 'admin', 'places','badges','messages'].includes(k),
+    ['forum','kit', 'profile', 'people', 'admin', 'places','badges','messages','updates','library'].includes(k),
   )
   if (!document.querySelector('#app.full'))
     requestAnimationFrame(() => {
@@ -1168,12 +1237,13 @@ function panel(k, html, clear = true, path) {
             },
           )
       })
+  const dockKey=({kit:'forum',places:'maps',updates:'openMenu',messages:'openMenu',library:'openMenu',badges:'openMenu',profile:'openMenu'})[k]||k
   document
     .querySelectorAll('#nav button')
     .forEach((x, i) => {
-      if (x.id === k) $('nav').style.setProperty('--selected', i)
-      x.classList.toggle('active', x.id === k)
-      if (x.id === k) x.setAttribute('aria-current', 'page')
+      if (x.id === dockKey) $('nav').style.setProperty('--selected', i)
+      x.classList.toggle('active', x.id === dockKey)
+      if (x.id === dockKey) x.setAttribute('aria-current', 'page')
       else x.removeAttribute('aria-current')
     })
 }
@@ -1220,27 +1290,38 @@ function pinIcon(color,visited=false) {
   dot.style.backgroundColor = color
   return L.divIcon({className: visited?'spotDot visitedDot':'spotDot', iconSize: [18, 18], html: dot})
 }
+// Pick the longitude in the world copy closest to the viewport. Stored
+// coordinates always remain in the canonical -180..180 range.
+function nearestLongitude(lon,centre) {
+  return lon+360*Math.round((centre-lon)/360)
+}
 // Keep one dot per location. Large sets share Leaflet's canvas instead of hundreds of DOM nodes.
 function plotDots(pins, rows, point, colour, open) {
   const bounds = reliefMap ? L.latLngBounds(
     reliefMap.getBounds().toArray().map(([lng,lat]) => [lat,lng])
   ).pad(.15) : map.getBounds().pad(.4)
   const visible = new Set()
+  const centre=bounds.getCenter().lng
   for (const row of rows) {
     const x = point(row)
-    if (!bounds.contains([x.lat,x.lon])) continue
+    const lon=nearestLongitude(x.lon,centre)
+    if (!bounds.contains([x.lat,lon])) continue
     visible.add(x)
-    if (pins.has(x)) continue
+    const prior=pins.get(x)
+    if(prior){
+      if(prior.getLatLng().lng!==lon)prior.setLatLng([x.lat,lon])
+      continue
+    }
     const color = colour(row)
     const select = () => open(x)
     if (rows.length <= 250 || x.visited) {
-      const pin=marker(x,select,color)
+      const pin=marker(x,select,color,lon)
       pins.set(x,pin)
       continue
     }
     const title = document.createElement('span')
     title.textContent = x.title || x.name
-    pins.set(x,L.circleMarker([x.lat,x.lon], {
+    pins.set(x,L.circleMarker([x.lat,lon], {
       radius:6, weight:1.5, color:'#142016', fillColor:color, fillOpacity:1,
       bubblingMouseEvents:false,
     }).addTo(layer).bindTooltip(title).on('click',select))
@@ -1250,12 +1331,13 @@ function plotDots(pins, rows, point, colour, open) {
     pins.delete(x)
   }
 }
-function marker(x, fn, color = '#c3ef87') {
+function marker(x, fn, color = '#c3ef87',lon=x.lon) {
   const title = document.createElement('span')
   title.textContent = x.title || x.name
-  return L.marker([x.lat, x.lon], {
+  return L.marker([x.lat, lon], {
     icon: pinIcon(color,x.visited),
     fillColor: color,
+    title: title.textContent+(x.visited?' · Been here':''),
     alt: title.textContent,
     bubblingMouseEvents: false,
   })
@@ -1270,7 +1352,7 @@ function focus(x, exact = false) {
     return
   }
   const target = map.unproject(
-    map.project([x.lat, x.lon], 16).add(exact || $('panel').hidden ? [0, 0] : innerWidth > 820 ? [-186, 0] : [0, 54]),
+    map.project([x.lat, nearestLongitude(+x.lon,map.getCenter().lng)], 16).add(exact || $('panel').hidden ? [0, 0] : compactLandscape() ? [-158,0] : innerWidth > 820 ? [-186, 0] : [0, 54]),
     16,
   )
   map.stop().flyTo(target, 16, { animate: !reduced(), duration: 0.78 })
@@ -1309,6 +1391,7 @@ async function maps(id = active, fit = true, initialHome) {
   if (n !== sequence) return
   user = me
   unreadIndicator(user.unread||0)
+  updateDot(user.newUpdates)
   const m = user.maps.find((m) => m.id === id) || user.maps[0]
   const d = me.snapshot?.id === m.id ? me.snapshot : await api('map', {map:m.id})
   delete me.snapshot
@@ -1318,19 +1401,16 @@ async function maps(id = active, fit = true, initialHome) {
   panel(
     'maps',
     '<div class="mapPicker"><select id="choose" aria-label="Select map">' +
-      mapChoices(active) + '</select>' + btn('new', '+ Map', 'plain') + '</div>' +
-      '<div class="mapActions">' + btn('add','＋ Pin map centre','primary') +
-      btn('import','Import') +
-      (m.kind === 'public' ? '' : btn('manage', d.manage ? 'Manage' : 'Leave map')) +
+      mapChoices(active) + '</select>' + actionButton('new','plus','New map','iconOnly',true) + '</div>' +
+      '<div class="mapActions pinActions">' + actionButton('add','pin','Add spot','primary') +
+      actionButton('import','upload','Import') +
+      (m.kind === 'public' ? '' : actionButton('manage','settings',d.manage?'Manage map':'Leave map','iconOnly',true)) +
       '</div>' +
       (user.inbox.length ? btn('inbox', 'Map invitations · ' + user.inbox.length) : '') +
       (m.description ? '<p>' + esc(m.description) + '</p>' : '') +
-      '<p class="mapHint">Tap the map to preview a pin. ' +
-      (m.kind === 'public' ? 'Public map.' : 'Members only · @'+esc(m.owner)) +
-      '</p>' +
+      (m.kind==='public'?'':'<p class="mapHint">'+(m.kind==='private'?'Private · Only you':'Shared · @'+esc(m.owner))+'</p>') +
       (d.spots.length ? filtersMarkup() :
-        empty('No pins yet', 'Select a location on the map or import your saved places.') +
-        btn('discover', 'Explore nearby →')),
+        blankState('pin','Add your first spot','Tap a place on the map or import a list of pins.',btn('discover','Open Spot Finder','fit'))),
   )
   $('choose').onchange = (e) => maps(e.target.value)
   on('discover', () => research(false))
@@ -1416,6 +1496,7 @@ async function maps(id = active, fit = true, initialHome) {
               )
               .join('')
           : '<p>This map is private to you.</p>') +
+        (m.kind==='private'&&m.owner===user.who&&d.spots.length?actionButton('exportMap','layers','Export private pins','wide'):'')+
         (m.owner === user.who
           ? btn('deleteMap', 'Delete map and pins', 'danger wide')
           : btn('leave', 'Leave map')),
@@ -1453,6 +1534,11 @@ async function maps(id = active, fit = true, initialHome) {
         maps(active, false)
       }),
     )
+    on('exportMap',async()=>{
+      const current=pendingDialog()
+      await loadFeature('import')
+      if(current())exportMap(m,d.spots)
+    })
     on('deleteMap', async () => {
       if (confirm('Permanently delete this map and all its spots?')) {
         await api('deleteMap', { map: active })
@@ -1461,7 +1547,12 @@ async function maps(id = active, fit = true, initialHome) {
       }
     })
   })
-  on('import', importMap)
+  on('import', async e=>{
+    const button=e.currentTarget,current=pendingDialog()
+    button.disabled=true
+    try{await loadFeature('import');if(button.isConnected&&current())importMap()}
+    finally{button.disabled=false}
+  })
   on('add', () => {
     const c = reliefMap?.getCenter() || map.getCenter()
     editSpot({ lat: c.lat, lon: L.Util.wrapNum(c.lng, [-180,180], true) })
@@ -1469,14 +1560,31 @@ async function maps(id = active, fit = true, initialHome) {
   if (fit && d.spots.length && (!reliefMap || changedMap)) fitSpots(d.spots, false)
   searchablePins = d.spots
   if (d.spots.length) bindFilters(d.spots, m)
+  if($('choose')&&m.kind==='public')$('choose').selectedOptions[0].textContent=m.title
 }
 const compactLandscape = () => matchMedia('(min-width:620px) and (max-width:820px) and (max-height:500px)').matches
+// Cut the longitude circle at its largest empty gap. A map of neighbouring
+// Pacific islands should frame the islands rather than the whole world.
+function spotExtent(spots){
+  const edges=L.latLngBounds(spots.map(x=>[x.lat,x.lon]))
+  if(edges.getEast()-edges.getWest()<=180)return edges
+  const sorted=spots.map(x=>x.lon).sort((a,b)=>a-b)
+  let gap=360+sorted[0]-sorted.at(-1),start=sorted[0]
+  for(let i=1;i<sorted.length;i++){
+    const distance=sorted[i]-sorted[i-1]
+    if(distance>gap){gap=distance;start=sorted[i]}
+  }
+  const span=360-gap
+  if(start+span/2>180)start-=360
+  return L.latLngBounds([[edges.getSouth(),start],[edges.getNorth(),start+span]])
+}
 function fitSpots(spots, animate = true) {
+  if(!spots.length)return
   map.fire('manualdestination')
   const mobile = innerWidth <= 820
   const wide = compactLandscape()
   const available = Math.max(0, innerHeight - 275)
-  map.fitBounds(spots.map(x => [x.lat,x.lon]), {
+  map.fitBounds(spotExtent(spots), {
     animate: animate && !reduced(),
     maxZoom: 15,
     paddingTopLeft: [wide ? innerWidth*.43 : mobile ? 22 : 415, Math.min(164,innerHeight*.30)],
@@ -1681,38 +1789,28 @@ function revealResults(results) {
   })
 }
 function research(high) {
-  if (high) return openAtlas(view)
-  panel(
-    'finder',
-    '<small class="accent">Around the crosshair</small><h2>Spot finder</h2><p>' +
-      'UK coverage · Compare local headlines, map tags, photographs and heritage records. Treat results as research leads and check current use.' +
-      '</p><select aria-label="Search width" id="width">' +
-      [2, 5, 10]
-        .map(
-          (n) =>
-            '<option value="' +
-            n +
-            '" ' +
-            (n === 5 ? 'selected' : '') +
-            '>' +
-            n +
-            ' km across</option>',
-        )
-        .join('') +
-      '</select>' +
-      btn('run', 'Research this area', 'primary') +
-      '<div id="results"></div>' +
-      '<p><a class="lab" href="/lab/' + (installed?'?standalone=1':'') + '">Open research tools · Deep scan & Visual →</a></p>',
-  )
+  if(high){
+    if(typeof openAtlas==='function')return openAtlas(view)
+    panel('high','<h2>Climb</h2><p role="status">Opening the structure map…</p><div class="loadingRows"></div>')
+    const current=sequence
+    return loadFeature('atlas').then(()=>{
+      if(sequence===current)openAtlas(view)
+    }).catch(e=>{
+      if(sequence!==current)return
+      panel('high',blankState('cloud','Climb unavailable',e.message,btn('retryClimb','Try again','primary fit')))
+      on('retryClimb',()=>research(true))
+    })
+  }
+  openFinder(view)
   function view(x) {
     focus(x)
     popup(
       x.name,
-      (high ? structureCard(x) : '<p>' + esc(x.info || x.reasons?.join(' · ')) + '</p>') +
+      (high ? structureCard(x) : '<p>' + esc(x.info || x.reasons?.join(' · ')) + '</p><small>Research lead · current use unverified</small>') +
         (x.evidence || [])
           .map(
             (e) =>
-              '<div class="card">' +
+              '<div class="card evidenceCard">' +
               esc(e.text) +
               ' ' +
               ext(e.url, e.title || 'Source') +
@@ -1754,64 +1852,7 @@ function research(high) {
       }),
     )
   }
-  on('run', async () => {
-    const n = ++sequence
-    const c = reliefMap?.getCenter() || map.getCenter(),
-      r = $('results')
-    $('run').disabled = true
-    r.innerHTML = '<div class="busy"></div><p>Checking public sources…</p>'
-    try {
-      const params = { lat: c.lat, lon: c.lng, km: +$('width').value }
-      const d = await api('find', params)
-      if (n !== sequence) return
-      layer.clearLayers()
-      const rows = d.rows
-      r.innerHTML =
-        '<p>' +
-        rows.length +
-        ' mapped results' +
-        (d.status
-          ? ' · ' +
-            d.status.filter((x) => !x.error).length +
-            ' sources responded'
-          : '') +
-        '</p>' +
-        (d.articles?.length
-          ? '<details><summary>Local headlines · ' +
-            d.articles.length +
-            '</summary>' +
-            d.articles
-              .map((x) => '<p>' + ext(x.url, x.title) + '</p>')
-              .join('') +
-            '</details>'
-          : '') +
-        rows
-          .map((x, i) => item('lead' + i, x.name, x.info || x.reasons?.[0]))
-          .join('')
-      rows.forEach((x, i) => {
-        on('lead' + i, () => view(x))
-        marker(x, () => view(x), '#c3ef87')
-      })
-      revealResults(r)
-      if (rows.length)
-        map.fitBounds(
-          rows.map((x) => [x.lat, x.lon]),
-          {
-            paddingTopLeft: [innerWidth > 800 ? 418 : 22, 170],
-            paddingBottomRight: [
-              30,
-              innerWidth > 820 ? 100 : innerHeight * 0.31 + 100,
-            ],
-            maxZoom: 16,
-          },
-        )
-    } catch (e) {
-      r.textContent = e.message
-      revealResults(r)
-    } finally {
-      if (n === sequence) $('run').disabled = false
-    }
-  })
+
 }
 const byline = (u) =>
   '<button class="byline" data-profile="' +
@@ -1819,12 +1860,10 @@ const byline = (u) =>
   '">' +
   avatar(u) +
   '<span><b>' +
-  handleName(u) +
+  handleName(u,false) +
   '</b><small>@' +
   esc(u.id) +
-  '</small></span>' +
-  badges(u) +
-  '</button>'
+  '</small></span></button>'
 const metric = (n, label) =>
   '<div class="metric"><strong>' +
   n +
@@ -1845,108 +1884,100 @@ async function profile(id = user.who) {
   user.ranks = d.ranks
   user.posters = d.posters
   const style = appearance(u)
-  const images = [...d.posts, ...d.spots]
-    .sort((a, b) => (b.created || b.updated) - (a.created || a.updated))
-    .flatMap((x) => x.photos)
-  panel(
-    'profile',
-    '<div class="profilePage theme-' +
-      style.theme +
-      ' shape-' +
-      style.shape +
-      '" style="--tint:' +
-      u.accent +
-      '"><div class="cover" ' +
-      (u.id==='decayindex' && !u.cover ? 'style="background-image:url(/official.jpeg)"' : u.cover
-        ? 'style="background-image:url(' + mediaBase +
-          u.cover +
-          ');background-position:' +
-          coverFocus(style.position) +
-          '"'
-        : '') +
-      '><div class="coverLabel">' +
-      esc(u.region || 'United Kingdom') +
-      '</div></div><div class="identity">' +
-      avatar(u, 112) +
-      '<div class="row tools">' +
-      (own || user.owner ? btn('editProfile', 'Edit profile', '') : '') +
-      (own
-        ? btn('settings', 'Account', '')
-        : btn(
-            'follow',
-            d.following ? 'Following' : 'Follow',
-            d.following ? '' : 'primary fit',
-          )) +
-      '</div></div><div class="bio"><h2>' +
-      handleName(u) +
-      '</h2><div class="handle">@' +
-      esc(u.id) +
-      ' <span>·</span> Joined ' +
-      date(u.created) +
-      '</div>' +
-      (style.tagline
-        ? '<p class="tagline">' + esc(style.tagline) + '</p>'
-        : '') +
-      badges(u) +
-      (!own ? btn('sendDM','Message','primary fit')+btn('reportProfile','Report','plain') : '') +
-      (own ? btn('guide','View all badges','plain') + mediaButton('applyMedia') : '') +
-      socials(u) +
-      '<div class="interests">' +
-      style.interests
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean)
-        .slice(0, 8)
-        .map((t) => '<span>' + esc(t) + '</span>')
-        .join('') +
-      '</div>' +
-      '<p>' +
-      esc(u.bio || (own ? 'Add a bio in Edit profile.' : '')) +
-      '</p></div><div class="stats">' +
-      metric(d.counts.spots, 'Public spots') +
-      metric(d.counts.posts, 'Posts & replies') +
-      metric(d.followers, 'Followers') +
-      '</div><div id="subnav" class="tabs">' +
-      btn('portfolio', 'Photos', 'active') +
-      btn('activity', 'Posts', '') +
-      btn('places', 'Spots', '') +
-      '</div><div id="stream"></div></div>',
-    true,
-    '/profile/' + u.id,
-  )
-  const view = (id, html) => {
-    document
-      .querySelectorAll('#subnav button')
-      .forEach((b) => b.classList.toggle('active', b.id === id))
-    $('stream').innerHTML =
-      html ||
-      empty(
-        'No public activity yet',
-        'Photos from community spots and forum posts appear here. Private maps stay private.',
-      )
+  const official=u.id==='decayindex'&&!u.cover
+  const cover=u.cover?mediaBase+u.cover:official?'/official.jpeg':''
+  const roleTools=own?'<div class="roleTools">'+actionButton('guide','trophy','Badge guide','plain')+mediaButton('applyMedia')+'</div>':''
+  const introduction=style.tagline?'<p class="tagline">'+esc(style.tagline)+'</p>':''
+  const topics=style.interests.split(',').map(t=>t.trim()).filter(Boolean).slice(0,8)
+  panel('profile',
+    '<section class="profilePage theme-'+style.theme+' shape-'+style.shape+'" style="--tint:'+u.accent+'">'+
+    '<div class="cover'+(official?' officialCover':'')+'"'+(cover?' style="background-image:url('+cover+');background-position:'+coverFocus(style.position)+'"':'')+'>'+
+    (u.region?'<div class="coverLabel">'+icon('pin')+esc(u.region)+'</div>':'')+
+    '</div><div class="identity">'+avatar(u,108)+'<div class="row tools">'+
+    (own||user.owner?actionButton('editProfile','edit',own?'Edit profile':'Edit member','',!own):'')+
+    (own?actionButton('settings','settings','Account settings','',true):
+     btn('follow',d.following?'Following':'Follow',d.following?'':'primary fit')+actionButton('sendDM','invite','Message','',true))+
+    actionButton('shareProfile','share','Share profile','',true)+'</div></div>'+
+    '<div class="bio"><h2>'+handleName(u)+'</h2>'+
+    '<div class="handle">@'+esc(u.id)+' <span>·</span> Joined '+date(u.created)+'</div>'+
+    introduction+(u.bio?'<p class="memberBio">'+esc(u.bio)+'</p>':'')+socials(u)+
+    '<div class="interests">'+topics.map(t=>'<span>'+esc(t)+'</span>').join('')+'</div>'+
+    badges(u)+roleTools+'</div>'+
+    '<div class="stats">'+metric(d.counts.spots,'Public spots')+metric(d.counts.posts,'Posts & replies')+
+    metric(d.followers,'Followers')+'</div>'+
+    '<div id="subnav" class="tabs segments">'+btn('portfolio','Photos','')+btn('activity','Posts','')+btn('places','Spots','')+'</div>'+
+    '<div id="stream"></div>'+btn('streamMore','Show more')+
+    (!own?btn('reportProfile','Report profile','plain'):'')+'</section>',true,'/profile/'+u.id)
+  const stream=$('stream'),more=$('streamMore')
+  const album=d.photos||[]
+  const entries={portfolio:album.slice(0,36),activity:d.posts,places:d.spots}
+  const offsets={portfolio:entries.portfolio.length,activity:d.posts.length,places:d.spots.length}
+  const extra={portfolio:album.length>36,activity:d.counts.posts>d.posts.length,places:d.counts.spots>d.spots.length}
+  const sections={portfolio:'photos',activity:'posts',places:'spots'}
+  const labels={portfolio:['camera','No public photos','Photos from public spots and discussions appear here.'],
+    activity:['forum','No posts yet','Public posts, kit and replies appear here.'],
+    places:['maps','No public spots','Pins on private and shared maps stay off this profile.']}
+  let token=0,current
+  function view(tab,append=false){
+    current=tab
+    token++
+    for(const b of document.querySelectorAll('#subnav button')){
+      b.classList.toggle('active',b.id===tab)
+      b.setAttribute('aria-pressed',String(b.id===tab))
+    }
+    more.hidden=!extra[tab]
+    more.disabled=false
+    const rows=entries[tab]
+    if(!rows.length){
+      stream.innerHTML=blankState(...labels[tab],own?btn('profileStart',tab==='activity'?'Browse forum':'Open map','fit'):'')
+      on('profileStart',()=>tab==='activity'?forum():maps())
+      return
+    }
+    if(tab==='portfolio'){
+      const gallery=append&&stream.querySelector('.gallery')
+      const photos=gallery?rows.slice(gallery.childElementCount):rows
+      const grid=photoGrid(photos.map(x=>x.id),'@'+u.id,photos)
+      if(gallery&&grid){
+        const template=document.createElement('template')
+        template.innerHTML=grid
+        gallery.append(...Array.from(template.content.firstChild.children))
+      }else if(!gallery)stream.innerHTML=grid
+      return
+    }
+    const posts=tab==='activity'
+    stream.innerHTML=rows.map((x,i)=>{
+      const label=posts?(x.parent?'Reply':x.kit?'Kit · '+x.kit:'Discussion'):spotTypeLabel(x.placeType)
+      const img=x.photos?.[0]
+      return '<button id="entry'+i+'" type="button" class="streamRow">'+
+        '<span class="rowArt">'+(img?'<img loading="lazy" alt="" src="'+mediaBase+img+'">':icon(posts?(x.kit?'kit':'forum'):'pin'))+'</span>'+
+        '<span><small>'+esc(label)+' · '+timeStamp(posts?x.created:x.updated)+'</small>'+
+        (x.title?'<b>'+esc(x.title)+'</b>':'')+(posts?'<span>'+esc(x.body.slice(0,150))+'</span>':'')+
+        '</span>'+icon('arrow')+'</button>'
+    }).join('')
+    rows.forEach((x,i)=>on('entry'+i,async()=>{
+      if(!posts)return placePage(x.id)
+      await thread(x.parent||x.id)
+      if(x.parent)highlightContribution(x.id)
+    }))
   }
-  on('portfolio', () => view('portfolio', photoGrid(images)))
-  on('activity', () => {
-    view(
-      'activity',
-      d.posts
-        .map((x, i) =>
-          item('entry' + i, x.title || 'Reply', x.body.slice(0, 170)),
-        )
-        .join(''),
-    )
-    d.posts.forEach((x, i) => on('entry' + i, () => thread(x.parent || x.id)))
+  for(const id of Object.keys(entries))on(id,()=>view(id))
+  on('streamMore',async()=>{
+    const tab=current,section=sections[tab],request=++token
+    more.disabled=true
+    try{
+      const result=await api('profile',{name:u.id,section,offset:offsets[tab]})
+      if(request!==token||!stream.isConnected)return
+      const incoming=result[section]
+      const seen=new Set(entries[tab].map(x=>x.id))
+      const rows=tab==='portfolio'?incoming.slice(0,36):incoming
+      offsets[tab]+=rows.length
+      entries[tab].push(...rows.filter(x=>!seen.has(x.id)))
+      extra[tab]=tab==='portfolio'?incoming.length>36:rows.length===30&&offsets[tab]<d.counts[section]
+      view(tab,true)
+    }finally{if(request===token)more.disabled=false}
   })
-  on('places', () => {
-    view(
-      'places',
-      d.spots
-        .map((x, i) => item('entry' + i, x.title, date(x.updated)))
-        .join(''),
-    )
-    d.spots.forEach((x, i) => on('entry' + i, () => placePage(x.id)))
-  })
-  $(style.tab).click()
+  view(Object.hasOwn(entries,style.tab)?style.tab:'portfolio')
+  on('shareProfile',()=>sharePage('@'+u.id))
   on('guide',badgeGuide)
   on('applyMedia', () => mediaForm(true))
   on('settings', account)
@@ -2003,22 +2034,18 @@ function donationDetails(guest=false) {
 function account() {
   popup(
     'My account',
-    '<p>Signed in as @' +
-      esc(user.who) +
-      '</p>' +
-      mediaButton('accountMedia') +
-      preferencesMarkup() +
-      btn('tourAgain', 'Replay introduction') +
-      btn('openShop', 'Coins & style previews', 'primary') +
-      btn('security','Security & recovery key') +
-      btn('devices', 'Switch or add account') +
-      btn(
-        'recoveryEmail',
-        user.recovery ? 'Manage recovery email' : 'Link recovery email',
-      ) +
-      btn('change', 'Change password') +
-      btn('rights','Privacy, reports & account deletion') +
-      btn('logout', 'Sign out', 'wide danger') +
+    '<div class="accountHome"><div class="whoami">'+avatar(user.me,50)+'<span><b>'+handleName(user.me)+'</b><small>@'+esc(user.who)+'</small></span>'+
+      actionButton('devices','people','Switch or add account','',true)+'</div>'+
+      '<div class="accountRows">'+
+      actionButton('security','key','Security & recovery key')+
+      actionButton('recoveryEmail','invite',user.recovery?'Manage recovery email':'Link recovery email')+
+      actionButton('change','lock','Change password')+
+      actionButton('rights','admin','Privacy, reports & account deletion')+'</div>'+
+      preferencesMarkup()+
+      '<div class="accountRows">'+actionButton('openShop','coins','Coins & style previews')+
+      actionButton('tourAgain','compass','Replay introduction')+
+      mediaButton('accountMedia')+actionButton('whatsNew','layers','What’s new in 1.1')+'</div>'+
+      btn('logout','Sign out','wide danger')+'</div>'+
       donationDetails() +
       '<footer><a href="mailto:support@decayindex.co.uk">support@decayindex.co.uk</a>' +
       ext('https://dcd.gg/decayindex', 'Discord') +
@@ -2029,6 +2056,7 @@ function account() {
   on('verifyGift', () => supportForm('Donation verification'))
   donationWallets.forEach(({address}, i) => on('walletCopy' + i, () => copyText(address)))
   on('accountMedia', () => mediaForm(false))
+  on('whatsNew',showRelease)
   bindPreferences()
   on('tourAgain', () => tour(false))
   on('security',securitySettings)
@@ -2212,22 +2240,27 @@ async function people() {
   user.posters = d.posters
   panel(
     'people',
-    '<small class="eyebrow">Community</small><h2>Explorers</h2><input id="memberSearch" type="search" aria-label="Search members" placeholder="Name, @username or region"><div class="tabs">' +
-      btn('everyone', 'All members', 'active') +
-      btn('following', 'Following · ' + d.following.length, '') +
-      '</div><div class="memberGrid" id="directory"></div>' + btn('moreMembers','Show more members'),
+    pageHeading('Community','Members',actionButton('myPage','user','My profile','fit'))+
+      '<div class="directoryTools"><div class="searchField">'+icon('finder')+'<input id="memberSearch" type="search" aria-label="Search members" placeholder="Name, @user or region"></div>'+
+      '<select id="memberOrder" aria-label="Sort members"><option value="new">Newest</option><option value="name">Name A–Z</option><option value="spots">Most pins</option></select>'+
+      '<div class="tabs segments">'+btn('everyone','All · '+d.users.length,'active')+btn('following','Following · '+d.following.length,'')+'</div></div>'+
+      '<div id="directoryEmpty"></div><div class="memberGrid" id="directory"></div>'+btn('moreMembers','Show more members'),
   )
+  on('myPage',()=>profile())
+  const order=$('memberOrder')
   const following = new Set(d.following)
-  const index = d.users.map(u => (u.id+' '+u.display+' '+u.region).toLowerCase())
+  const index = d.users.map(u => [u.id,u.display,u.region].join(' ').toLowerCase())
   let onlyFollowing = false, matches, shown, frame
   function more() {
     const batch = matches.slice(shown, shown+24)
     $('directory').insertAdjacentHTML('beforeend', batch.map(u => {
       const cover = u.cover ? mediaBase+u.cover : u.id==='decayindex' ? '/official.jpeg' : ''
       return '<button data-profile="'+u.id+'" class="memberCard" style="--tint:'+u.accent+'">' +
-        '<div class="miniCover">' + (cover ? '<img alt="" loading="lazy" decoding="async" src="'+cover+
+        '<div class="miniCover'+(u.id==='decayindex'&&!u.cover?' officialCover':'')+'">' + (cover ? '<img alt="" loading="lazy" decoding="async" src="'+cover+
           '" style="object-position:'+coverFocus(appearance(u).position)+'">' : '') + '</div>' +
-        avatar(u,66)+'<strong>'+handleName(u)+'</strong><p>@'+u.id+'</p>'+badges(u)+'</button>'
+        avatar(u,62)+'<strong>'+handleName(u,false)+'</strong><p>@'+esc(u.id)+'</p>'+
+        '<div class="memberDetails"><span>'+icon('pin')+(u.publicPins||0)+' '+(u.publicPins===1?'spot':'spots')+'</span>'+
+        (following.has(u.id)?'<span>'+icon('check')+' Following</span>':'')+'</div></button>'
     }).join(''))
     shown += batch.length
     $('moreMembers').hidden = shown >= matches.length
@@ -2237,9 +2270,14 @@ async function people() {
     const term = $('memberSearch').value.trim().replace(/^@/,'').toLowerCase()
     matches = d.users.filter((u,i) => (!onlyFollowing || following.has(u.id)) && index[i].includes(term))
     shown = 0
-    $('directory').innerHTML = matches.length ? '' : '<p>No matching members.</p>'
+    if(order.value==='name')matches.sort((a,b)=>(a.display||a.id).localeCompare(b.display||b.id))
+    if(order.value==='spots')matches.sort((a,b)=>b.publicPins-a.publicPins)
+    $('directory').replaceChildren()
+    $('directoryEmpty').innerHTML = matches.length ? '' : blankState('people',onlyFollowing&&!term?'Not following anyone yet':'No matching members','Search by a shorter name or browse all members.',btn('everyoneAgain','All members','fit'))
+    on('everyoneAgain',()=>{$('memberSearch').value='';$('everyone').click()})
     more()
   }
+  order.onchange=draw
   on('moreMembers', more)
   $('memberSearch').oninput = e => {
     const input = e.target
@@ -2257,205 +2295,6 @@ async function people() {
 }
 const author = (users, id) =>
   users.find((u) => u.id === id) || { id, display: id }
-const kitTypes=['Full kit','Lighting','Clothing','Photography','Safety','Other']
-function kitItems(x){
-  return '<div class="gearList">'+JSON.parse(x.gear).map(item=>
-    '<div>'+icon('kit')+'<b>'+esc(item.name)+'</b>'+
-    (item.link?ext(item.link,new URL(item.link).hostname):'')+'</div>'
-  ).join('')+'</div>'
-}
-function kitFields(){
-  return '<label>Category<select name="kit">'+kitTypes.map(t=>'<option>'+t+'</option>').join('')+
-    '</select></label><div id="gearRows"></div>'+btn('moreGear','＋ Add another item')+
-    '<p>List up to 10 items. Mention any sponsorship or affiliate benefit in your notes.</p>'
-}
-function addGear(){
-  const list=$('gearRows')
-  const item=document.createElement('div')
-  item.className='gearRow'
-  item.innerHTML='<label>Product or item<input required maxlength="100" placeholder="e.g. Waterproof camera bag"></label>'+
-    '<label>Product link · optional<input type="url" maxlength="1024" placeholder="https://" inputmode="url"></label>'+
-    '<button type="button" class="plain danger" aria-label="Remove item">×</button>'
-  list.append(item)
-  $('moreGear').hidden=list.children.length>=10
-  item.querySelector('button').onclick=()=>{item.remove();$('moreGear').hidden=false}
-  if(list.children.length>1)item.querySelector('input').focus()
-}
-// Preserve loaded photos, likes and keyboard focus while refining a feed.
-function filterFeed(rows, input, category) {
-  if (!rows.length) return
-  const feed = $('feed'), cards = [...feed.children]
-  const haystacks = rows.map(x => [x.title,x.body,'@'+x.author,x.kit,x.gear].join(' ').toLowerCase())
-  feed.insertAdjacentHTML('afterend','<div id="noPosts" hidden role="status">'+
-    empty('No matches','Try a different search or clear your filters.')+btn('resetFeed','Clear filters')+'</div>')
-  function draw() {
-    const q = input.value.trim().toLowerCase()
-    let visible = 0
-    cards.forEach((card,i) => {
-      const hide = !!((category?.value && category.value !== rows[i].kit) || !haystacks[i].includes(q))
-      if (card.hidden !== hide) card.hidden = hide
-      if (!hide) visible++
-    })
-    $('noPosts').hidden = visible > 0
-  }
-  input.oninput = draw
-  if (category) category.onchange = draw
-  on('resetFeed',()=>{
-    input.value = ''
-    if (category) category.value = ''
-    draw()
-    input.focus()
-  })
-}
-async function kitFeed(){
-  const n=++sequence
-  const d = await api('forum',{kit:true,withAuthors:true}), rows = d.rows
-  if(n!==sequence)return
-  user.ranks=d.ranks
-  user.posters=d.posters
-  panel('kit','<section class="kitHead"><div class="row"><div><small class="eyebrow">Community gear</small><h2>Kit</h2></div>'+
-    btn('newKit','＋ Share kit','primary fit')+'</div><p>What’s in your bag? Share a full kit or recommend one useful product.</p></section>'+
-    '<div class="kitFilters"><input id="gearSearch" type="search" aria-label="Search kit" placeholder="Search gear or members"><select id="kitType" aria-label="Filter kit category"><option value="">All categories</option>'+
-    kitTypes.map(t=>'<option>'+t+'</option>').join('')+'</select></div><div id="feed"></div>')
-  $('feed').innerHTML=rows.map((x,i)=>'<article class="kitCard">'+
-      '<div class="row">'+byline(author(d.users,x.author))+'<small class="accent">'+esc(x.kit)+'</small></div>'+
-      '<small>'+date(x.created)+'</small><h3>'+esc(x.title)+'</h3>'+photoGrid(x.photos,x.title)+
-      kitItems(x)+'<p>'+esc(x.body.slice(0,340))+(x.body.length>340?'…':'')+'</p>'+
-      likeButton(x)+btn('kitPost'+i,x.replies+(x.replies===1?' reply':' replies')+' · Open kit →','plain')+'</article>').join('')||
-    empty('Share the first kit','Add your gear, photos and what you like about each item.')
-  rows.forEach((x,i)=>on('kitPost'+i,()=>thread(x.id,true)))
-  on('newKit',()=>compose('',true))
-  filterFeed(rows, $('gearSearch'), $('kitType'))
-}
-function compose(parent = '',kit=false) {
-  popup(
-    parent ? 'Reply' : kit ? 'Share your kit' : 'Start a discussion',
-    form(
-      'compose',
-      (parent ? '' : field('title', kit?'Kit title':'Title', 120)) +
-        (kit?kitFields():'') +
-        field('body', kit?'Why do you recommend it?':'Message', 5000, '', 'note') +
-        '<div id="uploadPost"></div>',
-      'Publish',
-    ),
-  )
-  if(kit){addGear();on('moreGear',addGear)}
-  const photos = picker('uploadPost')
-  submit('compose', async (p) => {
-    if(kit){
-      p.gear=Array.from($('gearRows').children,row=>{
-        const [name,url]=row.querySelectorAll('input')
-        return {name:name.value.trim(),link:url.value.trim()}
-      })
-      if(!p.gear.length)throw Error('Add at least one item')
-    }
-    const r = await api('post', { ...p, parent, photos: photos() })
-    $('modal').close()
-    await thread(r.id)
-    if (parent) $('panel').scrollTop = $('panel').scrollHeight
-  })
-}
-const likeButton = (x) =>
-  '<button type="button" class="like" data-like="' +
-  x.id +
-  '" aria-pressed="' +
-  !!x.liked +
-  '">' +
-  (x.liked ? '♥' : '♡') +
-  ' ' +
-  x.likes +
-  '</button>'
-document.addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-like]')
-  if (!b) return
-  b.disabled = true
-  try {
-    const x = await api('like', {
-      id: b.dataset.like,
-      on: b.getAttribute('aria-pressed') !== 'true',
-    })
-    b.textContent = (x.liked ? '♥ ' : '♡ ') + x.likes
-    b.setAttribute('aria-pressed', !!x.liked)
-  } finally {
-    b.disabled = false
-  }
-})
-async function forum() {
-  const n = ++sequence,
-    d = await api('forum', {withAuthors:true}), rows = d.rows
-  if (n !== sequence) return
-  user.ranks = d.ranks
-  user.posters = d.posters
-  panel(
-    'forum',
-    '<div class="row"><div><small class="eyebrow">Community</small><h2>Field notes</h2></div>' +
-      btn('newPost', '＋ New post', 'primary fit') +
-      '</div><input type="search" id="filterTopics" aria-label="Search discussions" placeholder="Find a discussion"><div id="feed"></div>',
-  )
-  $('feed').innerHTML = rows.map((x,i) =>
-    '<article>' + byline(author(d.users,x.author)) +
-    '<small>' + date(x.created) + '</small><h3>' + esc(x.title) +
-    '</h3><p>' + esc(x.body.slice(0,340)) + (x.body.length>340?'…':'') + '</p>' +
-    photoGrid(x.photos,x.title || 'Member contribution') + likeButton(x) +
-    btn('post'+i, x.replies + (x.replies===1?' reply':' replies')+' · Open discussion →','plain') +
-    '</article>').join('') || empty('No posts here yet','Start a discussion or share your first photo.')
-  rows.forEach((x,i)=>on('post'+i,()=>thread(x.id)))
-  filterFeed(rows, $('filterTopics'))
-  on('newPost', () => compose())
-}
-async function thread(id,fromKit=false) {
-  const n = ++sequence,
-    d = await api('thread', { id, withAuthors:true }), rows = d.rows
-  if (n !== sequence) return
-  if (!rows.length) return fromKit?kitFeed():forum()
-  const kit=rows[0].kit
-  const back=kit?kitFeed:forum
-  user.ranks = d.ranks
-  user.posters = d.posters
-  panel(
-    kit?'kit':'forum',
-    '<div class="row">' +
-      btn('topics', kit?'← Kit':'← Forum', 'plain') + btn('reportTopic','Report','plain') +
-      btn('reply', 'Reply', 'primary fit') +
-      '</div><h2>' +
-      esc(rows[0].title) +
-      '</h2>' +
-      (kit?'<small class="accent">'+esc(kit)+'</small>'+kitItems(rows[0]):'')+
-      rows
-        .map(
-          (x, i) =>
-            '<article>' +
-            byline(author(d.users, x.author)) +
-            '<small>' +
-            date(x.created) +
-            '</small><p>' +
-            esc(x.body) +
-            '</p>' +
-            photoGrid(x.photos,x.title||"Member contribution") +
-            likeButton(x) +
-            (x.author === user.who || allowed('forum')
-              ? btn('del' + i, 'Delete', 'danger plain')
-              : '') +
-            '</article>',
-        )
-        .join('') +
-      btn('answer', 'Write a reply', 'primary'),
-    true,
-    (kit?'/kit/':'/forum/') + id,
-  )
-  on('reply', () => compose(id))
-  on('answer', () => compose(id))
-  on('reportTopic',()=>reportForm('Discussion '+location.pathname))
-  on('topics',back)
-  rows.forEach((x, i) =>
-    on('del' + i, async () => {
-      if (confirm(i ? 'Delete reply?' : 'Delete discussion and all replies?')) {
-        await api('deletePost', { id: x.id })
-        i ? thread(id) : back()
-      }
-    }),
-  )
-}
 function bulkRoles(d,role) {
   const selected = new Set()
   popup('Manage role members',
@@ -2534,9 +2373,17 @@ function adminInsights(box,d){
     return '<article class="adminGraph"><h3>'+title+'</h3>'+rows.map(([label,n])=>
       '<div><span>'+esc(label)+'</span><progress max="'+peak+'" value="'+n+'"></progress><b>'+n+'</b></div>').join('')+'</article>'
   }
-  box.innerHTML='<div class="stats">'+metric(d.users.filter(u=>u.seen>Date.now()-86400000).length,'Active · 24h')+
+  const total=key=>d.users.reduce((n,u)=>n+(u[key]||0),0)
+  const count=d.users.length
+  const blocked=d.users.filter(u=>u.blocked).length
+  const prior=d.users.filter(u=>u.created>=today.getTime()-13*86400000&&u.created<today.getTime()-6*86400000).length
+  const current=days.reduce((n,[,amount])=>n+amount,0)
+  box.innerHTML='<div class="stats">'+metric(d.users.filter(u=>u.seen>Date.now()-86400000&&!u.blocked).length,'Active · 24h')+
     metric(days[6][1],'Joined today')+metric(d.users.filter(u=>u.created>=today.getTime()&&u.sponsor).length,'Referred today')+'</div>'+
-    bars('New accounts · 7 days',days)+bars('Signup countries · Top 10',[...counts].sort((a,b)=>b[1]-a[1]).slice(0,10))+
+    '<div class="stats">'+metric(count-blocked,'Enabled')+metric(blocked,'Suspended')+metric(total('sessions'),'Live sessions')+'</div>'+
+    '<div class="stats">'+metric(total('maps'),'Maps')+metric(total('spots'),'Spots')+metric(total('posts'),'Posts & replies')+'</div>'+
+    bars('New accounts · 7 days',days)+'<p>'+current+' joins including today · '+prior+' in the previous seven days.</p>'+
+    (counts.size?bars('Signup countries · Top 10',[...counts].sort((a,b)=>b[1]-a[1]).slice(0,10)):'')+
     '<small>Estimated from signup networks. '+d.users.filter(u=>!u.signupCountry).length+' accounts have no country recorded.</small>'
 }
 function moderationPanel(box,d){
@@ -2560,48 +2407,39 @@ function moderationPanel(box,d){
     result.textContent=r.blocked?'Blocked · '+r.reason:'Allowed · No rule matched'
   })
 }
-async function admin(section = 'members') {
-  const n = ++sequence,
-    d = await api('admin')
-  if (n !== sequence) return
-  user.ranks = d.ranks
-  user.posters = d.posters
-
-  panel(
-    'admin',
-    '<div class="row"><div><small class="eyebrow">Community workspace</small><h2>Administration</h2></div>' +
-      btn('refresh', 'Refresh', '') +
-      '</div><div class="stats">' +
-      metric(allowed('members') ? d.users.length : '—', 'Accounts') +
-      metric(d.users.filter(u => !u.blocked).length, 'Enabled') +
-      metric(allowed('members') ? d.users.filter((u) => u.blocked).length : '—', 'Suspended') +
-      '</div>' +
-      adminSummary(d) +
-      '<div class="tabs adminTabs">' +
-      [
-
-        ...(d.pendingReports!=null ? [['reports','Reports · '+d.pendingReports]] : []),
-        ...(allowed('members') ? [['members', 'Members']] : []),
-        ...(user.owner
-          ? [
-              ['insights','Insights'],['moderation','Moderation'],
-              ['media', 'Media' + (d.mediaRequests?.length ? ' · ' + d.mediaRequests.length : '')],
-              ['ranks', 'Roles'],
-              ['requests','Requests · '+d.pendingRequests],
-
-            ]
-          : []),
-      ]
-        .map(([id, title]) => btn(id, title, id === section ? 'active' : ''))
-        .join('') +
-      '</div><div id="adminBody"></div>',
+const accountFilters={query:'',scope:'',sort:'created'}
+async function admin(section='members',snapshot,stamp=0){
+  const n=++sequence
+  const reuse=snapshot&&Date.now()-stamp<15000
+  const d=reuse?snapshot:await api('admin')
+  if(n!==sequence)return
+  const updated=reuse?stamp:Date.now()
+  user.ranks=d.ranks
+  user.posters=d.posters
+  const tabs=[
+    ...(allowed('members')?[['members','Members','people']]:[]),
+    ...(d.pendingReports!=null?[['reports','Reports','flag',d.pendingReports]]:[]),
+    ...(user.owner?[
+      ['requests','Requests','invite',d.pendingRequests],
+      ['media','Media','camera',d.mediaRequests?.length],
+      ['insights','Insights','layers'],['moderation','Moderation','admin'],['ranks','Roles','trophy']
+    ]:[])
+  ]
+  panel('admin',pageHeading('Community','Admin',actionButton('refresh','refresh','Refresh','fit'))+
+    adminSummary(d)+'<div class="adminLayout"><div class="adminRail"><div class="tabs adminTabs">'+
+      tabs.map(([id,title,symbol,count])=>'<button type="button" id="'+id+'"'+(section===id?' class="active" aria-current="page"':'')+'>'+
+        icon(symbol)+'<span>'+title+'</span>'+(count?'<b>'+count+'</b>':'')+'</button>').join('')+
+      actionButton('example','eye','Preview','plain')+
+      '</div><p>Preview opens the read-only Example Account.</p></div><div id="adminBody"></div></div>',
     true,
     '/admin/' + section,
   )
+  $('example').setAttribute('aria-label','Example Account · preview new member')
+  $('example').title='Example Account · preview new member'
   on('example', openExample)
   on('refresh', () => admin(section))
   for (const id of ['members', 'media', 'ranks','requests','reports','insights','moderation'])
-    on(id, () => admin(id))
+    on(id, () => admin(id,d,updated))
   const run = async (action, p) => {
     await api(action, p)
     $('modal').close()
@@ -2616,35 +2454,52 @@ async function admin(section = 'members') {
   if (section === 'media') {
     mediaQueue(box, d, run)
   } else if (section === 'members') {
-    box.innerHTML =
-      '<input id="lookup" placeholder="Name, city, country or role"><select aria-label="Member status" id="statusFilter"><option value="">All members</option><option value="active">Active this week</option><option value="suspended">Suspended</option><option value="new">Joined this week</option><option value="posting">Added spots this hour</option><option value="paused">Public posting paused</option></select><select id="adminSort" aria-label="Sort accounts"><option value="created">Newest first</option><option value="seen">Recently active</option><option value="recentPins">Public spots this hour</option><option value="referrals">Most referrals</option></select><small id="adminCount"></small><div id="accounts"></div>'
-    function draw() {
-      const sort=$('adminSort').value
-      d.users.sort((a,b)=>b[sort]-a[sort])
-      $('accounts').innerHTML = d.users
-        .map((u, i) =>
-          [u.id, u.display, u.region, u.signupCountry,signupArea(u), ...d.ranks.filter(r => JSON.parse(u.badges).includes(r.id)).map(r => r.title)]
-            .join(' ').toLowerCase().includes($('lookup').value.trim().toLowerCase()) &&
-          ({ posting:u.recentPins>0,paused:u.pauseUntil>Date.now(),active: !u.blocked && u.seen > Date.now() - 604800000, suspended: !!u.blocked,
-            new: u.created > Date.now() - 604800000, '': true })[$('statusFilter').value]
-            ? '<article>' +
-              byline(u) +
-              '<div class="row"><small>' +
-              (u.blocked ? 'Suspended' : 'Active') +
-              ' · ' +
-              u.spots +
-              ' spots · ' +
-              u.posts +
-              ' posts</small>' + (u.pauseUntil>Date.now()?'<small>Posting paused</small>':'') +
-              btn('manage' + i, 'Manage', '') +
-              '</div></article>'
-            : '',
-        )
-        .join('')
-      $('adminCount').textContent=$('accounts').childElementCount+' of '+d.users.length+' members'
-      d.users.forEach((u, i) => on('manage' + i, () => manage(u)))
+    box.innerHTML='<div class="adminControls"><div class="searchField">'+icon('finder')+'<input id="lookup" type="search" placeholder="Name, city, country or role" aria-label="Filter members"></div>'+
+      '<select aria-label="Member status" id="statusFilter"><option value="">All members</option><option value="active">Active · 7d</option><option value="suspended">Suspended</option><option value="new">New · 7d</option><option value="posting">Posting · 1h</option><option value="paused">Paused</option></select>'+
+      '<select id="adminSort" aria-label="Sort accounts"><option value="created">Newest</option><option value="seen">Last active</option><option value="recentPins">Pins · 1h</option><option value="spots">Most spots</option><option value="posts">Most posts</option><option value="referrals">Referrals</option></select></div>'+
+      '<div class="adminCount"><small id="adminCount" role="status"></small>'+btn('resetAccounts','Clear filters','plain')+'</div>'+
+      '<div id="accounts"></div>'+btn('moreAccounts','More accounts')
+    const list=$('accounts'),search=$('lookup'),scope=$('statusFilter'),order=$('adminSort')
+    search.value=accountFilters.query
+    scope.value=accountFilters.scope
+    order.value=accountFilters.sort
+    const roles=new Map(d.ranks.map(r=>[r.id,r.title]))
+    const entries=d.users.map(u=>({u,index:[u.id,u.display,u.region,u.signupCountry,signupArea(u),
+      ...JSON.parse(u.badges||'[]').map(id=>roles.get(id))].join(' ').toLowerCase()}))
+    let matches=[],shown,frame
+    function more(){
+      const batch=matches.slice(shown,shown+24)
+      list.insertAdjacentHTML('beforeend',batch.map(({u},j)=>{
+        const status=u.blocked?'Suspended':u.pauseUntil>Date.now()?'Posting paused':u.seen>Date.now()-604800000?'Active this week':'Enabled'
+        return '<article class="accountRow">'+byline(u)+
+          '<span class="accountStats"><b class="'+(u.blocked?'danger':u.pauseUntil>Date.now()?'accent':'')+'">'+status+'</b>'+
+          '<span>'+u.spots+' spots · '+u.posts+' posts</span></span>'+
+          btn('manage'+(shown+j),'Manage','')+'</article>'
+      }).join(''))
+      batch.forEach(({u},j)=>on('manage'+(shown+j),()=>manage(u)))
+      shown+=batch.length
+      $('moreAccounts').hidden=shown>=matches.length
+      $('moreAccounts').textContent='More accounts · '+(matches.length-shown)+' left'
     }
-    $('adminSort').onchange = $('statusFilter').onchange = $('lookup').oninput = draw
+    function draw(){
+      if(!list.isConnected)return
+      Object.assign(accountFilters,{query:search.value,scope:scope.value,sort:order.value})
+      const term=search.value.trim().toLowerCase().replace(/^@/,'')
+      const now=Date.now()
+      matches=entries.filter(({u,index})=>index.includes(term)&&({
+        posting:u.recentPins>0,paused:u.pauseUntil>now,active:!u.blocked&&u.seen>now-604800000,
+        suspended:!!u.blocked,new:u.created>now-604800000,'':true
+      })[scope.value]).sort(({u:a},{u:b})=>b[order.value]-a[order.value])
+      shown=0
+      list.innerHTML=matches.length?'':blankState('people','No matching accounts','Try a different status or clear the filters.')
+      $('adminCount').textContent=matches.length+' of '+d.users.length+' members'
+      $('resetAccounts').hidden=!(search.value||scope.value||order.value!=='created')
+      more()
+    }
+    on('moreAccounts',more)
+    on('resetAccounts',()=>{search.value=scope.value='';order.value='created';draw()})
+    order.onchange=scope.onchange=draw
+    search.oninput=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
     draw()
     function manage(u) {
       const own = u.id === user.who
@@ -2670,11 +2525,8 @@ async function admin(section = 'members') {
           (!own&&user.owner? (u.pauseUntil>Date.now()?'<small>Paused until '+new Date(u.pauseUntil).toLocaleString('en-GB')+'</small>':'')+
             btn('pausePublic',u.pauseUntil>Date.now()?'Resume public posting':'Pause public spots · 24h'):'')+
           (user.staff ? '<div class="card"><b>' + u.coins + ' coins</b>' + '</div>' : '') +
-          (user.owner && !own && u.recovery
-            ? '<div class="card">Recovery address · ' +
-              esc(u.recovery) +
-              btn('resetLink', 'Verify and issue reset link') +
-              '</div>'
+          (user.owner && !own && u.hasRecovery
+            ? btn('resetLink', 'Review recovery address')
             : '') +
           (!user.owner
             ? '<p>Only the owner can change profiles and permissions.</p>'
@@ -2715,7 +2567,11 @@ async function admin(section = 'members') {
         if(confirm((pause?'Pause new public spots for 24 hours for @':'Resume public posting for @')+u.id+'?'))
           run('pausePublic',{name:u.id,pause})
       })
-      on('resetLink', () => issueReset(u))
+      on('resetLink',async()=>{
+        const current=pendingDialog()
+        const result=await api('adminRecovery',{name:u.id})
+        if(current())issueReset({...u,recovery:result.recovery})
+      })
       on('editUser', async () =>
         editProfile((await api('profile', { name: u.id })).person, () =>
           admin(section),
@@ -2727,7 +2583,9 @@ async function admin(section = 'members') {
           ranks: new FormData($('assign')).getAll('rank'),
         }),
       )
-      on('expire', () => run('expire', { name: u.id }))
+      on('expire',()=>{
+        if(confirm('Sign @'+u.id+' out of all devices?'))run('expire',{name:u.id})
+      })
 
       on('suspend', () => {
         if (confirm('Change access for @' + u.id + '?'))
@@ -2737,15 +2595,15 @@ async function admin(section = 'members') {
   } else {
     box.innerHTML =
       '<p>Choose a name icon to show a role beside the username. Regular icons appear below. OG goes to the first 100 members. Roles do not grant admin access.</p>' +
-      '<article><b>OG · '+d.pioneers+' / 100</b><progress aria-label="Founding members" value="'+d.pioneers+'" max="100"></progress></article>' +
+      '<article class="ogCounter"><b>OG · '+d.pioneers+' / 100</b><progress aria-label="Founding members" value="'+d.pioneers+'" max="100"></progress></article>' +
       btn('createRank', '＋ Create role', 'primary') +
       d.ranks
         .map(
           (r, i) =>
-            '<div class="row card rankItem">' +
+            '<div class="card rankItem"><div class="roleDetail">' +
             badge(r) +
             '<small>' + d.users.filter(u => JSON.parse(u.badges).includes(r.id)).length +
-            ' assigned · ' + (nameRole(r)?'Beside name':'Profile') + '</small>' +
+            ' assigned · ' + (nameRole(r)?'Beside name':'Profile') + '</small></div>' +
             btn('bulkRank' + i, 'Members', 'fit') + btn('editRank' + i, 'Edit', 'plain') +
             '</div>',
         )
@@ -2870,7 +2728,7 @@ function go(path) {
       location.pathname === '/' || location.pathname === '/login'
         ? 'replaceState'
         : 'pushState'
-    ]({}, '', path+(installed&&!appHost?'?standalone=1':''))
+    ](lastList()?{priorList:history.state.listKey}:{}, '', path+(installed&&!appHost?'?standalone=1':''))
 }
 async function badgeGuide(){
   const current=++sequence
@@ -2902,17 +2760,22 @@ async function badgeGuide(){
     '<h2>Community roles</h2>'+(roles||'<p>No custom roles yet.</p>')+btn('myBadges','Back to my profile')+'</section>')
   on('myBadges',()=>profile())
 }
-async function route(initialHome) {
+let mapReturnId=0
+const mapReturns=new Map()
+async function route(initialHome,fromHistory=false) {
   $('directoryMenu').close()
   $('modal').close()
   $('viewer').close()
   const [, k, id] = location.pathname.split('/')
+  const list=fromHistory?lastList():null
+  if (k === 'library') return myPlaces(id,list)
+  if (k === 'updates') return showUpdates()
   if (k === 'messages') return messages(id?.toLowerCase())
   if (k === 'badges') return badgeGuide()
   if (k === 'profile') return profile(id || user.who)
   if (k === 'places' && id) return placePage(id)
-  if (k === 'kit') return id ? thread(id,true) : kitFeed()
-  if (k === 'forum') return id ? thread(id) : forum()
+  if (k === 'kit') return id ? thread(id,true) : openBoard(true,list)
+  if (k === 'forum') return id ? thread(id) : openBoard(false,list)
   if (k === 'members') return people()
   if (k === 'admin' && user.admin)
     return admin(
@@ -2922,11 +2785,19 @@ async function route(initialHome) {
     )
   if (['finder', 'climb', 'high-points'].includes(k))
     return research(k !== 'finder')
-  await maps(k === 'maps' && id ? id : active, true, initialHome)
+  const restore=fromHistory&&k==='maps'&&mapReturns.get(history.state?.returnKey)
+  await maps(k === 'maps' && id ? id : active, !restore, initialHome)
+  if(restore&&page==='maps'&&active===restore.map&&$('pinList')){
+    map.setView(restore.centre,restore.zoom,{animate:false})
+    if(restore.expanded)$('grip')?.dispatchEvent(new Event('expand'))
+    const pins=$('pinList')
+    while(pins.children.length<restore.shown&&!$('morePins').hidden)$('morePins').click()
+    requestAnimationFrame(()=>{if(pins.isConnected)panelScroll().scrollTop=restore.scroll})
+  }
   if (k === 'invites' || k === 'wallet') openWallet()
 }
 window.addEventListener('popstate', () => {
-  if (user) route().catch(() => maps('public'))
+  if (user) route(undefined,true).catch(() => maps('public'))
 })
 async function boot() {
   if(!appHost && location.pathname==='/login/') history.replaceState({},'', '/login'+location.search+location.hash)
@@ -2957,7 +2828,7 @@ async function boot() {
   }
   if(appHost) return signInPage()
   $('auth').innerHTML =
-    '<small>ON THIS DEVICE · ' +
+    '<small class="deviceCount">ON THIS DEVICE · ' +
     devices.length +
     ' / 3</small><h2>Quick Log In</h2>' +
     devices
@@ -2965,28 +2836,38 @@ async function boot() {
         (u, i) =>
           '<div class="deviceRow"><button id="quick' +
           (i || '') +
-          '">' +
-          avatar(u, 42) +
-          '<span><b>' +
-          handleName(u) +
+          '" aria-label="Log in as @' + esc(u.id) + '">' +
+          avatar(u, 44) +
+          '<span class="quickDetails"><b>' +
+          esc(u.display || u.id) +
           '</b><small>@' +
           u.id +
-          '</small></span> →</button><button class="plain" id="forget' +
+          '</small></span>'+icon('arrow')+'</button><button class="plain" id="forget' +
           i +
           '" aria-label="Sign out ' +
           u.id +
-          '">×</button></div>',
+          '" title="Sign out of this account">'+icon('close')+'</button></div>',
       )
       .join('') +
     (devices.length < 3
       ? btn('switchUser', '＋ Add account', 'wide')
       : '<p>Sign out of one account to add another.</p>') +
-    '<p>Anyone using this device can open these accounts. Use × to sign out.</p>'
+    '<p class="deviceNotice">'+icon('lock')+'<span>Anyone on this device can log in here. Use × to sign out of an account.</span></p>'
   devices.forEach((u, i) => {
-    on('quick' + (i || ''), async () => {
-      await api('switch', { name: u.id })
-      sessionStorage.clear()
-      await start()
+    on('quick' + (i || ''), async e => {
+      const choices=[...$('auth').querySelectorAll('button')]
+      const selected=e.currentTarget
+      for(const choice of choices)choice.disabled=true
+      selected.setAttribute('aria-busy','true')
+      try{
+        await api('switch',{name:u.id})
+        sessionStorage.clear()
+        await start()
+      }catch(error){
+        notify(error.message)
+        for(const choice of choices)choice.disabled=false
+        selected.removeAttribute('aria-busy')
+      }
     })
     on('forget' + i, async () => {
       if (confirm('Sign out @' + u.id + ' on this device?')) {
@@ -3035,7 +2916,7 @@ function previewAccount() {
 function previewPin(p) {
   const mobile = innerWidth <= 820
   const sheet = $('panel')
-  if (mobile) sheet.classList.remove('expanded')
+  if(mobile&&sheet.classList.contains('expanded'))$('grip')?.dispatchEvent(new Event('lower'))
   const bottom = innerHeight - $('nav').getBoundingClientRect().top + 12
   const x = { lat: p.lat, lon: L.Util.wrapNum(p.lng, [-180,180], true) },
     div = document.createElement('div')
@@ -3079,7 +2960,7 @@ function riskMeter(x) {
               '"></i>',
           )
           .join('') +
-        '</div><small>Member assessment only. Conditions and access can change.</small></div>'
+        '</div><small>Member assessment. Conditions and access can change.</small></div>'
 }
 function visitorList(names) {
   if (!names.length) return '<small>No shared visits yet</small>'
@@ -3088,45 +2969,53 @@ function visitorList(names) {
 }
 const visitNotice='Your username will appear here for all members.'
 async function placePage(id) {
+  if(page==='maps'&&$('pinList')&&location.pathname.startsWith('/maps/')){
+    const key=++mapReturnId
+    history.replaceState({...history.state,returnKey:key},'')
+    if(mapReturns.size>=8)mapReturns.delete(mapReturns.keys().next().value)
+    mapReturns.set(key,{map:active,centre:map.getCenter(),zoom:map.getZoom(),scroll:panelScroll().scrollTop,
+      expanded:$('panel').classList.contains('expanded'),shown:$('pinList').children.length})
+  }
   const n = ++sequence,
     d = await api('placePage', { id })
   if (n !== sequence) return
   const x = d.spot
   active = x.map
-  const risk = riskMeter(x)
+  x.saved=d.saved
+  const editable=x.map!=='public'||x.author===user.who||allowed('spots')
+  const collection=user.maps.find(m=>m.id===x.map)
+  const open=x.map==='public'
+  const preview=open&&!x.photos.length&&Math.abs(x.lat)<85&&!(navigator.connection?.saveData)
+  const visibility=collection?.kind==='private'?'Private':'Shared'
   panel(
     'places',
-    '<div class="row">' +
-      btn('backMap', '← Show on map', 'plain') +
-      btn('reportSpot','Report','plain')+btn('copySpot', 'Copy pin', 'plain') +
-      '</div><h2>' +
-      esc(x.title) +
-      '</h2><p class="accent">'+esc(spotTypeLabel(x.placeType))+'</p><button data-profile="' +
-      x.author +
-      '">@' +
-      x.author +
-      '</button> · ' +
-      date(x.updated) +
-      '<p>' +
-      x.lat.toFixed(5) +
-      ', ' +
-      x.lon.toFixed(5) +
-      '</p>' +
-      photoGrid(x.photos,x.title||"Member contribution") +
-      '<p>' +
-      esc(x.note) +
-      '</p>' +
-      risk +
+    '<div class="placeActions">'+
+      actionButton('backMap','back','Show on map','plain')+
+      '<div>'+bookmarkButton(x)+
+      (x.map==='public'?actionButton('shareSpot','share','Share place','iconOnly',true):'')+
+      actionButton('morePlace','more','More options','iconOnly',true)+'</div></div>'+
+    '<div class="placeTitle"><small class="eyebrow">'+placeTypeIcon(x.placeType)+esc(spotTypeLabel(x.placeType))+'</small>'+
+    '<h2>'+esc(x.title)+'</h2>'+
+    '<div class="placeBy"><button class="plain" data-profile="'+esc(x.author)+'">@'+esc(x.author)+'</button>'+
+    timeStamp(x.updated)+(editable?actionButton('edit','edit','Edit spot','plain'):'')+'</div></div>'+
+    '<div class="placeContent'+(open?'':' restrictedPlace')+'"><div class="placeRecord">'+
+    (preview?'<button type="button" id="placeMap" aria-label="Show this spot on the community map"><span class="tileView" aria-hidden="true"></span>'+
+      '<i style="--level:'+riskColors[x.risk||0]+'"></i><b>'+icon('maps')+'Open map</b><small>Imagery © Esri, Maxar, Earthstar Geographics</small></button>':
+      photoGrid(x.photos,x.title||'Member contribution'))+
+    (x.note?'<p class="notes">'+esc(x.note)+'</p>':'')+
+    '<button type="button" id="pinCoords" title="Copy coordinates">'+icon('compass')+
+      x.lat.toFixed(5)+', '+x.lon.toFixed(5)+icon('copy')+'</button>'+
+    riskMeter(x)+'</div><div class="placeSocial">'+
       (x.map === 'public' ? '<button type="button" id="beenHere" class="wide" aria-pressed="'+d.visited+'">'+
         (d.visited?'✓ Been here · Undo':'I’ve been here')+'</button><small id="visitHint" aria-live="polite">'+
         (d.visited?(d.visitors.includes(user.who)?'Visible to all members.':'This earlier visit is private.'):visitNotice)+'</small>'+
         (d.visited&&!d.visitors.includes(user.who)?'<button type="button" id="shareVisit" class="wide">Share visit with all members</button>':'')+
         '<div id="visitorList">'+visitorList(d.visitors)+'</div>'+
-        ratingWidget(d.rating,x.author===user.who) : '') +
-      (x.map !== 'public' || x.author === user.who || allowed('spots')
-        ? btn('edit', 'Edit spot')
-        : '') +
-      '<h3>Field notes · ' +
+        ratingWidget(d.rating,x.author===user.who) :
+        '<div class="mapPrivacy"><small>'+icon(visibility==='Private'?'lock':'people')+visibility+' map</small><h3>'+esc(collection?.title||'Map')+'</h3><p>'+
+        (visibility==='Private'?'This spot and its notes are visible only to you.':'This spot and its notes are visible to members of this map.')+'</p>'+
+        actionButton('seeCollection','maps','Open map','wide')+'</div>') +
+      '</div></div><h3 class="noteTitle">Field notes · ' +
       d.comments.length +
       '</h3>' +
       form(
@@ -3138,7 +3027,7 @@ async function placePage(id) {
       d.comments
         .map(
           (c, i) =>
-            '<article><button data-profile="' +
+            '<article class="noteEntry" data-contribution="'+esc(c.id)+'"><button class="plain" data-profile="' +
             c.author +
             '">@' +
             c.author +
@@ -3157,7 +3046,18 @@ async function placePage(id) {
     true,
     '/places/' + x.id,
   )
+  if(preview)bindPlaceMap(x)
+  on('seeCollection',()=>$('backMap').click())
   bindRating(id)
+  bindBookmark(document.querySelector('.placeActions .bookmark'),x)
+  on('pinCoords',()=>copyText(x.lat.toFixed(6)+', '+x.lon.toFixed(6)))
+  on('shareSpot',()=>sharePage(x.title))
+  on('morePlace',()=>{
+    popup('Place options',actionButton('copySpot','copy','Copy pin to a map','wide')+
+      actionButton('reportSpot','flag','Report this spot','wide'))
+    on('reportSpot',()=>reportForm('Spot '+location.pathname))
+    on('copySpot',()=>editSpot({...x,id:null,photos:[]}))
+  })
   on('beenHere',()=>saveVisit(!d.visited))
   on('shareVisit',()=>saveVisit(true,true))
   async function saveVisit(next,sharing=false){
@@ -3189,12 +3089,13 @@ async function placePage(id) {
       }
     }finally{button.disabled=false;if(share)share.disabled=false}
   }
-  on('reportSpot',()=>reportForm('Spot '+location.pathname))
   const photos = picker('commentPhotos')
   submit('comment', async (p) => {
+    const composer=$('comment')
     await api('comment', { ...p, id, photos: photos() })
+    if(!composer.isConnected)return
     await placePage(id)
-    $('comment').nextElementSibling?.scrollIntoView({
+    $('comment')?.nextElementSibling?.scrollIntoView({
       block: 'center',
       behavior: reduced() ? 'instant' : 'smooth',
     })
@@ -3209,10 +3110,18 @@ async function placePage(id) {
   )
   on('backMap', async () => {
     await maps(x.map, false)
-    focus(x)
+    if(page==='maps'&&active===x.map){
+      const list=$('pinList')
+      map.once('moveend',()=>{
+        if(list?.isConnected&&list.visibleIds&&!list.visibleIds.has(x.id)){
+          $('clearFilters').click()
+          notify('Filters cleared to show this place.')
+        }
+      })
+      focus(x)
+    }
   })
   on('edit', () => editSpot(x))
-  on('copySpot', () => editSpot({ ...x, id: null, photos: [] }))
 }
 
 function coverFocus(position) {

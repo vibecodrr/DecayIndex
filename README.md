@@ -1,18 +1,27 @@
 [![Join the DecayIndex Discord](https://img.shields.io/badge/dcd.gg%2Fdecayindex%20-%20%235865F2?style=for-the-badge&logo=Discord&logoColor=%23808080&color=%235865F2)](https://dcd.gg/decayindex) [![Open DecayIndex](https://img.shields.io/badge/Open-DecayIndex-cdfb80?style=for-the-badge)](https://decayindex.co.uk) [![Download for Android](https://img.shields.io/badge/Android-Download_APK-78AB46?style=for-the-badge)](https://github.com/vibecodrr/DecayIndex/releases/latest/download/DecayIndex-Android.apk)
 
-# DecayIndex
+# DecayIndex 1.1
 
-**DecayIndex** is a UK urban exploration community for finding and researching potentially abandoned buildings. Compare satellite imagery, street photographs and historical records, then keep a private map of your finds or share photos and field notes with other members.
+**DecayIndex** is an urban exploration community for adults. Mark places on a worldwide map, plan with friends and share photos and field notes. In the UK, compare satellite imagery, street photographs and historical records to research buildings that may have fallen out of use.
 
 <a href="https://decayindex.co.uk"><img width="1621" alt="DecayIndex_Banner" src="https://github.com/user-attachments/assets/ead20d26-be1d-48d8-a8ae-6bad80aaa1a1" /></a>
 
 [Open the website](https://decayindex.co.uk) · [Get the latest release](https://github.com/vibecodrr/DecayIndex/releases/latest) · [Join Discord](https://dcd.gg/decayindex) · [GitHub](https://github.com/vibecodrr/DecayIndex)
 
+## New in 1.1
+
+- **[My places](https://app.decayindex.co.uk/library/saved)** brings together your private bookmarks, visits and pins. Tap the bookmark on a map card or spot to save it. A bookmark stays private and never marks a visit.
+- **[Updates](https://app.decayindex.co.uk/updates)** shows replies to your Forum and Kit posts and comments on your spots. Open a row to jump to the contribution. The feed shows up to 60 recent replies from the past 30 days.
+- **Maps** includes quick filters for what’s in view, saved places, photos, your pins and visits. Combine them with place types, risk, distance or rating, sort by distance from the map centre and fit the matches on screen. Use **Manage visits** to update your own public pins together.
+- **Forum and Kit** can search older discussions and show posts with photos or no replies. Filter to your posts or sort by likes and replies. Text drafts for posts, replies and chats stay in the open page. Reloading clears them. Reattach photos when reopening a post draft.
+- **[Climb](https://app.decayindex.co.uk/climb)** groups records in the background on supported browsers. Combine structure types and filter by reported height above ground. Electrical records carry a separate warning. Counts describe map records and can include multiple records at the same site.
+- **Faster navigation** lets you press **Ctrl + K** or **⌘ + K** to find a feature. On the map, press **/** to search. On mobile, drag across the bottom bar to choose a section. The menu includes the 1.1 release notes.
+
 ## How it works
 
 A boarded-up mill might have closed years ago, or it might be halfway through a conversion. DecayIndex brings the clues together on one interactive map so you can check what happened and when.
 
-1. **Choose an area.** Search for a town, postcode or landmark in **Finder**. Open **Research tools** to set the search width or draw a boundary.
+1. **Choose an area.** Search for a town, postcode or landmark in **Spot Finder**. Set the width and choose **Search area**. Open **Deep scan & visual tools** to take the same selection into detailed research.
 2. **Find leads.** Start with **Research** to compare local reporting, heritage records, geotagged photos and map data. DecayIndex ranks buildings by signs of disuse and active use, grouping nearby results to show more of the area.
 3. **Look beyond published reports.** Use **Visual** to review available street photos for clues such as boarded windows, overgrowth or roof damage. Compare the surroundings on satellite imagery and open Google Street View for a closer look.
 4. **Check the history.** Use **Deep scan** to research individual names and addresses. Check closure dates against newer reports of redevelopment or reuse. A street-level match can give you a lead, but it can’t identify a particular building.
@@ -28,9 +37,9 @@ DecayIndex is for adults aged 18 or over. The app uses self-declaration. Read th
 
 ## Joining the community
 
-[![DecayIndex sign-in screen overlooking an old mill](assets/DecayIndex-v6.webp)](https://decayindex.co.uk)
+[![DecayIndex 1.1 sign-in page with Android and iOS options](assets/DecayIndex-1.1.jpg)](https://decayindex.co.uk)
 
-**Public registration is open in v1.0.0.** The website and signed [Android app](https://decayindex.co.uk/android.apk) use the same live service.
+**Registration is open to adults aged 18 and over.** The website and signed [Android app](https://decayindex.co.uk/android.apk) use the same live service. Install the new APK over the previous version to get native sharing, map backups and improved Back navigation.
 
 1. [Create an account](https://decayindex.co.uk/login) with a username and a unique password of at least 12 characters. Complete Cloudflare Turnstile to join immediately.
 2. Enter an optional affiliate code when joining. Your username is your own code. Open the coin balance to copy your link. Each eligible signup earns the referrer **10 coins**. Same-device referrals and repeated rewards for one referrer from one network within a day are restricted.
@@ -49,7 +58,7 @@ Open [DecayIndex in Safari](https://decayindex.co.uk/login) and tap **iOS** for 
 
 ## Kit
 
-Open [Kit](https://app.decayindex.co.uk/kit) from **All features**. Share a complete loadout or a single recommendation with photos, notes and up to ten products. Product links are optional and must use HTTPS. Disclose sponsorships and affiliate benefits. Search by product or username, filter by category and open posts to reply or report concerns.
+Open [Kit](https://app.decayindex.co.uk/kit) from **Explore**. Share a complete loadout or a single recommendation with photos, notes and up to ten products. Product links are optional and must use HTTPS. Disclose sponsorships and affiliate benefits. Search by product or username, filter by category and open posts to reply or report concerns.
 
 ## Messages
 
@@ -61,7 +70,7 @@ Drag the handle above Spots down to minimise the panel. Tap it to raise it again
 
 ## Badge guide
 
-Sign in at [DecayIndex](https://decayindex.co.uk/login) to open the [member app](https://app.decayindex.co.uk/). Choose **All features → Badge guide** or [open your badges](https://app.decayindex.co.uk/badges). The guide shows your progress, how forum rankings work and which roles the owner assigns. A profile badge shows its name when tapped or hovered.
+Sign in at [DecayIndex](https://decayindex.co.uk/login) to open the [member app](https://app.decayindex.co.uk/). Choose **Explore → Badge guide** or [open your badges](https://app.decayindex.co.uk/badges). The guide shows your progress, how forum rankings work and which roles the owner assigns. A profile badge shows its name when tapped or hovered.
 
 The login domain keeps the session cookie. The app requests account data from that domain. Browser preferences and research keys stored on the previous origin may need setting again. Install the latest Android APK to open the new domain inside the app.
 
@@ -73,12 +82,12 @@ Attach up to four photos to a spot, place comment, topic or reply. Tap a thumbna
 
 ## Core capabilities
 
-- **Satellite view** opens by default. Switch to **Streets** for road labels, or tap ◎ to centre on your location after granting permission. On mobile, tap or swipe the panel handle for extra space.
+- **Satellite view** opens by default. Choose **Layers** for streets or 3D. Tap **My location** to follow your position after granting permission. Tap again to stop. On mobile, tap or drag the panel handle for extra space.
 - **Place pages** open when you select a marker. Add comments and photographs, or copy the pin to another map. Review the destination, audience, coordinates, text and photos before publishing. From the preview, choose **Continue editing** to revise anything. Public spots can carry a member-reported risk level from 1 to 5. Unrated means no assessment. Members can also rate a public spot from one to five stars. Each account gets one vote per spot and can change or clear it. Stars and risk reports are independent. No rating guarantees safe access.
-- **Maps** has a community map for registered members, private maps for your own use and shared maps for invited editors. Select a map, then tap a location or use **Pin map centre**. Shared editors must accept before adding, changing or removing spots. Photos and comments follow the same map permissions. **Manage** lets you rename a map, set a description and pin colour, enable sharing and promote accepted editors to map admins. Map admins can edit settings and invite members. Only the owner can promote map admins or delete the map.
+- **Maps** has a community map for registered members, private maps for your own use and shared maps for invited editors. Select a map, then tap a location or use **Add spot**. Shared editors must accept before adding, changing or removing spots. Photos and comments follow the same map permissions. **Manage map** lets you rename a map, set a description and pin colour, enable sharing and promote accepted editors to map admins. Map admins can edit settings and invite members. Only the owner can promote map admins or delete the map.
 - **Layers** switches between satellite, streets and optional 3D terrain. The terrain viewer uses [MapLibre GL JS 5.15.0](community/public/terrain/LICENSE.txt), Esri imagery and [Mapzen elevation on AWS](https://registry.opendata.aws/terrain-tiles/). It requires WebGL and shows terrain with 1.3× elevation. Zoom in for buildings from [OpenFreeMap](https://openfreemap.org/) and [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Outlines and heights vary in coverage and can be approximate. These are geometric models without photographic façades. Search, location, filters, map selection, Finder and Climb work in 3D. Tap a building or open ground to preview a pin, or select a marker to open its place page. Choose **Back to 2D** to keep your current position. The normal map works independently. Pins reflect member-reported difficulty, with filters for photos, rating and author.
-- **Import markers from a file** previews points worldwide from KML, KMZ, GPX waypoints, GeoJSON and CSV. Export markers from Google My Maps, Google Earth or Map Marker. Choose a new private map or an existing destination. Files stay on your device. Confirmed points upload in batches. Identical titles and coordinates are skipped. Use up to 5,000 markers and 16 MB per file. Export coordinates if a Google list only contains links. Attached media, custom styles, tracks and folder hierarchy are omitted.
-- **Finder** compares UK map records, public photographs, local reporting and heritage sources. Open **Research tools** to inspect a smaller area, review imagery and save leads to your map.
+- **Import markers from a file** previews points worldwide from KML, KMZ, GPX waypoints, GeoJSON and CSV. Export markers from Google My Maps, Google Earth or Map Marker. Choose a new private map or an existing destination. Files stay on your device. Confirmed points upload in batches. Identical titles and coordinates are skipped. Use up to 5,000 markers and 16 MB per file. Export coordinates if a Google list only contains links. Attached media, custom styles, tracks and folder hierarchy are omitted. On a private map you own, use **Manage map → Export private pins** to download your own pins as GeoJSON, in batches of up to 1,500. A backup includes exact coordinates, titles, notes, place types and risk levels. Keep it private.
+- **Finder** compares UK map records, public photographs, local reporting and heritage sources. Open **Deep scan & visual tools** to inspect a smaller area, review imagery and save leads to your map.
 - **Deep scan** builds a list of buildings and groups unnamed properties by street where possible. Review the planned search count before starting. Searching for disuse, history and reuse through Serper can use a large number of credits.
 - **Climb** opens a continuous worldwide map. Pan to load records, select a category or tap **World view** for an overview. Zoom in for names, reported heights, sources and additional local OpenStreetMap results. A dot records a structure, not permission or an assessment of its condition. Check records from public places only.
 - **Location search** suggests towns, addresses, postcodes and landmarks as you type. Search your current map’s saved spots too. Choosing a match drops a temporary red pin. Clear the search box to remove it.
@@ -87,9 +96,9 @@ Attach up to four photos to a spot, place comment, topic or reply. Tap a thumbna
 
 ## Owner tools
 
-**Admin → Members** shows join dates, last activity, sessions and contributions.
+**Admin → Members** shows join dates, last activity, sessions, public contributions and approximate signup area where available. Search by name or role, review activity in **Insights** and test sample text in **Moderation**. The owner can check a linked recovery address on request from the member management screen.
 
-Use **Admin → Roles** to create badges with a custom name, solid colour or two-colour gradient and one of 24 icons. Assign them in **Members → Manage**. Permissions add up across roles and cover access decisions, member activity, forum moderation and public spot moderation. Leave every permission off for a cosmetic badge. Removing a role revokes its grants. Only the owner can manage roles, account security and site admins. Permission to moderate public spots never opens private maps.
+Use **Admin → Roles** to create a name badge or a profile role. Choose an icon, a solid colour or a two-colour gradient for regular roles. **Members** on each role lets you assign or remove it in bulk. Profile roles are cosmetic. Only the official **@decayindex** account has site administration access. Map admins have separate permissions on individual shared maps.
 
 **Media applications** are available on your own profile and in Account settings. Submit your platform and username for owner review in **Admin → Media**. Approval assigns the existing Media role or creates a badge without permissions if the role does not exist. The submitted handle stays out of your public profile.
 
@@ -105,11 +114,11 @@ Only the owner can issue a reset link for another account. Under **Admin → Mem
 
 ## Research services and privacy
 
-Basic maps and discovery work without a personal API key. Under **Finder → Research tools → API keys**, optional services include [Serper](https://serper.dev/) for Google results, [Tavily](https://tavily.com/) for web research, [Mapillary](https://www.mapillary.com/) for street photos, [Gemini](https://aistudio.google.com/) for visual evidence and Google Maps Embed for manual Street View review. Google Street View imagery is excluded from Gemini analysis.
+Basic maps and discovery work without a personal API key. Under **Spot Finder → Deep scan & visual tools → API keys**, optional services include [Serper](https://serper.dev/) for Google results, [Tavily](https://tavily.com/) for web research, [Mapillary](https://www.mapillary.com/) for street photos, [Gemini](https://aistudio.google.com/) for visual evidence and Google Maps Embed for manual Street View review. Google Street View imagery is excluded from Gemini analysis.
 
 Personal provider keys are saved for the browser tab session and sent over HTTPS to the hosted research service. Enabled providers can receive searches, coordinates, building information and selected photos. Check their terms and quotas first. Deep scan progress is stored locally only when enabled. Avoid shared devices.
 
-The Cloudflare service stores profiles, optional recovery addresses, spot ratings, password verifiers, sessions, referral and coin records, purchases, giveaway entries, historic invitations and requests, permissions, coordinates, photos and community activity. Private maps use server-side access controls and have no end-to-end encryption. Map and search providers receive location queries. Email [support@decayindex.co.uk](mailto:support@decayindex.co.uk) or contact the owner on [Discord](https://dcd.gg/decayindex) for account help or data removal.
+The Cloudflare service stores profiles, optional recovery addresses, private bookmarks, read status, spot ratings, password verifiers, sessions, referral and coin records, purchases, giveaway entries, historic invitations and requests, permissions, coordinates, photos and community activity. Private maps use server-side access controls and have no end-to-end encryption. Map and search providers receive location queries. Email [support@decayindex.co.uk](mailto:support@decayindex.co.uk) or contact the owner on [Discord](https://dcd.gg/decayindex) for account help or data removal.
 
 Production uses Cloudflare rate limit bindings for API and media traffic alongside per-account limits for messages and other writes. Registration requires a managed Cloudflare Turnstile widget for decayindex.co.uk. Configure TURNSTILE_SITE_KEY and TURNSTILE_SECRET alongside PEPPER and BOOTSTRAP outside Git. Local tests use Cloudflare test keys on loopback with production routes disabled on port 8768.
 
@@ -117,7 +126,7 @@ Production uses Cloudflare rate limit bindings for API and media traffic alongsi
 
 - [community](community) contains the website, research service and Cloudflare Worker. The Hub Durable Object stores membership, maps and discussions in SQLite. Deployment uses `community/wrangler.json` and private Worker secrets.
 - [android](android) contains the Android WebView client and build script. Production signing keys are kept outside this repository.
-- [Community tests](community/test.mjs) exercise the API on an isolated local server. The root Worker returns HTTP 410 to retired Windows clients. Older desktop files remain for historical reference.
+- [Community tests](community/test.mjs) exercise the API on an isolated local server. The root Worker returns HTTP 410 to retired Windows clients. Older desktop files remain for historical reference. The [browser checks](community/browser-smoke.mjs) cover navigation, saved places, filters, location, drafts and the Android handoff. The [cluster tests](community/cluster-engine.test.mjs) use synthetic records.
 
 ### Refreshing the UK structure index
 

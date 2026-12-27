@@ -67,7 +67,7 @@ async function requestQueue(box,reports=false){
   const d=await api(reports?'reportQueue':'requestQueue')
   if(!box.isConnected)return
   box.innerHTML=(reports?'<p>Open reports · Safety first. Replies close the report and appear in My reports.</p>':'<p>Check email too. Acknowledge privacy complaints within 30 days and normally answer rights requests within one month. Responding closes a ticket and does not delete data. Keep a separate record of action taken.</p>')+
-    (d.items.map(t=>requestCard(t,true)).join('')||'<p>No open requests.</p>')
+    (d.items.map(t=>requestCard(t,true)).join('')||blankState(reports?'flag':'invite',reports?'No open reports':'No open requests',reports?'New reports from members will appear here.':'New privacy and support requests will appear here.'))
   for(const t of d.items)on('case'+t.id,()=>{
     popup('Reply to @'+t.who,form('answerCase','<p>'+esc(t.category)+' · '+esc(t.details)+'</p>'+(t.category==='Donation verification'?'<label><input type="checkbox" name="grant" value="yes"> I verified this donation and the sender. Award the Donator badge.</label>':'')+'<label>Reply shown to the sender<textarea required maxlength="1400" name="answer"></textarea></label><p>Complete the requested action or explain the decision and how to challenge it before closing.</p>','Reply & close'))
     submit('answerCase',async p=>{

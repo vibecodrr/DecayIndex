@@ -1,3 +1,4 @@
+const androidBuild=Number(/\bDecayIndexApp\/(\d+)/.exec(navigator.userAgent)?.[1]||0)
 const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches
 const installHelp = () => {
   if(location.hostname==='app.decayindex.co.uk') return location.assign('https://decayindex.co.uk/login?install=ios')
@@ -11,7 +12,12 @@ const installHelp = () => {
 function adaptDownload(){
   const download=document.querySelector('#modal .androidDownload') || document.querySelector('#gate .androidDownload')
   if(!download)return
-  if(installed){download.hidden=true;return}
+  if(installed||androidBuild>=10){download.hidden=true;return}
+  if(androidBuild){
+    download.innerHTML='Update Android'
+    download.setAttribute('aria-label','Download DecayIndex 1.1 for Android')
+    return
+  }
 
   const button=document.createElement('button')
   button.className='download iosInstall'
